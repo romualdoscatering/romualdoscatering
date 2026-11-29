@@ -1259,3 +1259,8 @@ html.night .dup-if{background-color:#bdc9df!important}html.night .dup-f tr.diff 
 html.night .t2-regular{background:#d0d9e9}
 html.night .t2-premium{background:#efe0bd}
 html.night .mp-bar .reg{background:#bdc9df}
+
+/* Phone fixes (Nov 30 check): nothing wider than the screen */
+.pk-chip input,.pk-face input{width:1px!important;height:1px!important;min-width:0!important;margin:0!important;padding:0!important}
+@media (max-width:760px){header#top .bar{gap:8px}.brand{min-width:0;flex-shrink:1}}
+@media (max-width:430px){.mn-cur{max-width:26vw}.brand{gap:8px}.brand img{height:22px}.brand em{font-size:14px;padding-left:8px}.mnav>summary{padding:6px 6px 6px 11px;gap:6px}}
