@@ -1526,8 +1526,8 @@ routes['c/recipe'] = async id => {
    Shown inside the app only (chef, manager, finance). Change the numbers here and every screen follows. */
 // trayCost: the large disposable tray, added on top of every tray price (not to buffet or restaurant prices)
 const HOUSE = { markup: 3, pax: 10, servingsPerTray: 3, trayCost: 45, get buffetLess() { return buffetLessPct() / 100; } };
-// Buffet deduction: 35% by default, up to 50% for volume events (kept per device)
-const buffetLessPct = () => { try { const v = num(localStorage.getItem('rom-buffet-less')); return v >= 35 && v <= 50 ? v : 35; } catch (e) { return 35; } };
+// Buffet deduction: 40% by default, up to 50% for volume events (kept per device)
+const buffetLessPct = () => { try { const v = num(localStorage.getItem('rom-buffet-less')); return v >= 35 && v <= 50 ? v : 40; } catch (e) { return 40; } };
 const portionPct = () => { try { const v = num(localStorage.getItem('rom-buffet-portion')); return v >= 20 && v <= 100 ? v : 60; } catch (e) { return 60; } };
 const FC_TARGET = 100 / HOUSE.markup;                       // 33.3% food cost on a tray
 const fcTone = pct => pct > FC_TARGET + 10 ? 'bad-t' : pct > FC_TARGET + 2 ? 'warn-t' : 'ok-t';
@@ -1569,7 +1569,7 @@ function costingTab(recipes, rl) {
   const usedItems = [...new Set(rl.map(l => l.item_id))].filter(i => S.itemsById[i]).sort((a, b) => itemName(a).localeCompare(itemName(b)));
   const hasTier = S.dishes.some(d => 'tier' in d);
   return `<div class="card ctools">
-    <p class="small mut hf1"><b>House formula</b> · tray = ingredient cost (10–12 pax) × ${HOUSE.markup} + ₱${HOUSE.trayCost} large tray · buffet per head = (tray − 35 to 50% of the cost) ÷ ${HOUSE.pax} · restaurant serving (3–4 pax) = tray ÷ ${HOUSE.servingsPerTray}, both without the ₱${HOUSE.trayCost} tray. Rounded up: food part of the tray to ₱10, serving to ₱5, per head to ₱1.</p>
+    <p class="small mut hf1"><b>House formula</b> · tray = ingredient cost (10–12 pax) × ${HOUSE.markup} + ₱${HOUSE.trayCost} large tray · buffet per head = (tray − 40% of the cost by default, adjustable 35 to 50%) ÷ ${HOUSE.pax} · restaurant serving (3–4 pax) = tray ÷ ${HOUSE.servingsPerTray}, both without the ₱${HOUSE.trayCost} tray. Rounded up: food part of the tray to ₱10, serving to ₱5, per head to ₱1.</p>
     <div class="ct-row"><label>Buffet deduction<span><input id="ktLess" type="number" min="35" max="50" step="1" value="${buffetLessPct()}"> % of cost (35–50)</span></label>
      <label>All ingredient prices<span><input id="ktInfl" type="number" step="1" value="0"> % change</span></label>
      <label class="wide">One ingredient's new price<span><input id="ktItem" list="dl-citems" placeholder="e.g. Pork kasim" autocomplete="off"> ₱<input id="ktPrice" type="number" step="any" min="0" placeholder="new price"></span></label></div>
