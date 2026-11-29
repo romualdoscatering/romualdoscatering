@@ -82,9 +82,22 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 const $ = (id) => document.getElementById(id);
 const say = (el, text, ok) => { el.textContent = text; el.className = "msg " + (ok ? "ok" : "err"); };
 
+// Sign in again when the saved session has expired or was ended elsewhere
+async function expired(text) {
+  await sb.auth.signOut({ scope: "local" }).catch(() => {});
+  await show();
+  say($("login-msg"), text || "Your sign-in has expired. Please sign in again.");
+}
+
 async function show() {
-  const { data } = await sb.auth.getSession();
-  const user = data.session?.user;
+  // Ask the server, not just the saved copy: a saved session can be stale
+  const { data: s } = await sb.auth.getSession();
+  let user = null;
+  if (s.session) {
+    const { data, error } = await sb.auth.getUser();
+    if (error) await sb.auth.signOut({ scope: "local" }).catch(() => {});
+    else user = data.user;
+  }
   $("login").classList.toggle("hidden", !!user);
   $("reset").classList.toggle("hidden", !user);
   if (user) $("who").textContent = user.email;
@@ -116,11 +129,17 @@ $("btn-reset").onclick = async () => {
   if (!email || new_password.length < 8) return say($("reset-msg"), "Enter the staff email and a password of 8+ characters.");
   if (!confirm("Set a new password for " + email + "?")) return;
   $("btn-reset").disabled = true; say($("reset-msg"), "Working…", true);
-  const { data, error } = await sb.functions.invoke(FUNCTION_NAME, { body: { email, new_password } });
+  // Make sure the sign-in is still alive and send a fresh token with the request
+  const { data: fresh, error: refErr } = await sb.auth.refreshSession();
+  const token = fresh?.session?.access_token;
+  if (refErr || !token) { $("btn-reset").disabled = false; return expired(); }
+  const { data, error } = await sb.functions.invoke(FUNCTION_NAME, {
+    body: { email, new_password }, headers: { Authorization: "Bearer " + token } });
   $("btn-reset").disabled = false;
   if (error) {
-    let detail = error.message;
+    let detail = error.message, status = error.context?.status;
     try { detail = (await error.context.json()).error || detail; } catch (_) {}
+    if (status === 401) return expired("Your sign-in has expired. Please sign in again, then set the password.");
     return say($("reset-msg"), "Failed: " + detail);
   }
   if (!data || data.ok !== true) {
