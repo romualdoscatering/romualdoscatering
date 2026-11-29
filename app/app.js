@@ -77,7 +77,7 @@ const nick = () => (S.me?.nickname || '').trim() || (S.me?.full_name || '').spli
 async function loadMaster() {
   const [items, dishes, aliases, packs] = await Promise.all([
     db.select('items', { cols: 'id,name,category,stock_unit,purchase_unit,units_per_purchase,last_cost,waste_pct,active', eq: { active: true }, order: [['category'], ['name']] }),
-    db.select('dishes', { cols: 'id,name,category,course,tray_price,tray_serves,standard,times_booked,active,sold_as,tier', order: [['times_booked', false], ['name']] })
+    db.select('dishes', { cols: 'id,name,category,course,tray_price,tray_serves,standard,times_booked,active,sold_as,tier,price_tier', order: [['times_booked', false], ['name']] })
       .catch(() => db.select('dishes', { cols: 'id,name,category,course,tray_price,tray_serves,standard,times_booked,active,sold_as', order: [['times_booked', false], ['name']] })),
     db.select('dish_aliases', { cols: 'alias,dish_id' }),
     db.select('pack_sets', { cols: 'id,name,price,active', eq: { active: true }, order: [['name']] }),
@@ -639,6 +639,7 @@ routes['c/event'] = async id => {
      <button class="pri">Add</button></form><datalist id="dl-dishes">${dishOptions(S.lastCourse || 'Main', (S.lastCourse || 'Main') === 'Main' ? S.lastCat || '' : '')}</datalist>
      <p class="small mut">Pick the course first to shorten the list. Unknown dishes are kept as off-menu for the chef.${ev.kind === 'buffet' ? ' Buffet quantities come from the guest count.' : ''}</p></div>` : ''}
   </section>
+  ${await menuPricingHtml({ ...ev, contract_price: (await contractOf([ev.id]))[ev.id] }, menu)}
 
   ${(menu.some(m => m.custom_name && !m.dish_id && !m.pack_id) || extras.length) ? `<section class="card"><h2>Off-menu ingredients</h2>
     <p class="small mut">For off-menu dishes the chef lists the extra ingredients to buy.</p>
@@ -1423,7 +1424,7 @@ routes['c/recipes'] = async arg => {
   const list = S.dishes.filter(d => d.active).filter(d => tab === 'all' || (tab === 'standard' ? d.standard : tab === 'none' ? !recipes[d.id] && d.standard : recipes[d.id]?.status === tab));
   return `<h1>Dishes & recipes</h1><p class="lede">A dish's recipe lists what to buy for one batch: one large tray (10–12 guests, planned at 10), or one guest for rice, drinks and fruit. Only <b>verified</b> recipes are used for purchase requests.</p>
    <div class="seg">${tabs.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
-   ${tab === 'cleanup' ? await cleanupHtml() : tab === 'costing' ? costingTab(recipes, rl) : `<input class="search" placeholder="Search dishes…" data-filter=".dgroup .li">
+   ${tab === 'cleanup' ? await cleanupHtml() : tab === 'costing' ? (await tierCardHtml()) + costingTab(recipes, rl) : `<input class="search" placeholder="Search dishes…" data-filter=".dgroup .li">
    ${(g => g.length > 2 ? `<div class="jump">${g.map(([head], i) => `<button type="button" data-jump="g${i}">${esc(head.replace('Main · ', ''))}</button>`).join('')}</div>` : '')(dishGroups(list))}
    ${dishGroups(list).map(([head, ds], i) => `<section class="dgroup" data-group id="g${i}"><h3>${esc(head)} <span class="cnt">${ds.length}</span></h3><div class="list">${ds.map(d => `<a class="li" href="#/c/recipe/${d.id}"><div class="li-main"><b>${esc(d.name)}</b><span class="mut small">chosen ${d.times_booked}×${d.tray_price ? ' · tray ' + peso(d.tray_price) : ''}${costTag(d)}</span></div>${recipes[d.id] ? chip(recipes[d.id].status === 'verified' ? 'Verified' : 'Draft', recipes[d.id].status === 'verified' ? 'ok' : 'warn') : chip('No recipe', 'mut')}</a>`).join('')}</div></section>`).join('') || '<div class="empty">None.</div>'}`}`;
 };
@@ -3895,6 +3896,74 @@ async function homeClean() {
     return `<section class="hw-panel"><div class="hp-h"><h2>Cleaning today</h2><span class="sp"></span></div>${out.filter(([, , n]) => n).map(([w, d, n]) => `<a class="pk-nl" href="#/${w === 'restaurant' ? 'r' : 'c'}/clean"><span class="rn-mini">${d}/${n}</span><span><b>${w === 'restaurant' ? 'Restaurant' : 'Catering kitchen'}</b><small>${d === n ? 'All done' : n - d + ' still to do'}</small></span></a>`).join('')}</section>`;
   } catch (e) { return ''; }
 }
+
+/* ================= MENU PRICING: price per head from recipes, Regular / Premium worked out from cost ================= */
+// Share of a full portion each guest takes when several dishes are on the buffet (blueprint course shares)
+const COURSE_SHARE = { 'Soup': 1, 'Rice': 1, 'Salad / appetizer': 0.8, 'Dessert': 0.8, 'Pasta / noodles': 0.7, 'Main': 0.6, 'Vegetables': 0.6, 'Drinks': 1.5, 'Station': 1 };
+const shareOf = c => COURSE_SHARE[c] ?? 0.6;
+const canPrice = () => isAdmin() || canSeeCost() || can('catering', 'manager', 'event_specialist', 'coordinator');
+async function pricing(force) {
+  if (!force && S.pricing && Date.now() - S.pricing.at < 120000 && S.pricing.less === buffetLessPct()) return S.pricing;
+  const rows = await db.rpc('dish_pricing', { p_less: buffetLessPct() / 100 }).catch(() => []);
+  const by = Object.fromEntries(rows.map(r => [r.dish_id, { ...r, head: num(r.head), cost10: r.cost_10 == null ? null : num(r.cost_10) }]));
+  // auto tier: within each course, the costliest third per head is Premium (courses with fewer than 3 priced dishes stay Regular)
+  const courses = {}; rows.forEach(r => (courses[r.course || 'Other'] ||= []).push(by[r.dish_id]));
+  Object.values(courses).forEach(list => { list.sort((a, b) => a.head - b.head); const cut = list.length >= 3 ? list.length - Math.ceil(list.length / 3) : list.length; list.forEach((x, i) => x.auto = i >= cut ? 'premium' : 'regular'); });
+  S.pricing = { at: Date.now(), less: buffetLessPct(), by, courses };
+  return S.pricing;
+}
+const tierOfDish = (d, P) => d?.price_tier || P.by[d?.id]?.auto || null;
+const TIER2 = { regular: 'Regular', premium: 'Premium' };
+const tier2Chip = (t, manual) => t ? `<span class="tier2 t2-${t}">${TIER2[t]}${manual ? '' : ' · auto'}</span>` : '';
+// Per-head price range for one course and tier, at that course's share
+function courseRange(P, course, tier) {
+  const xs = (P.courses[course] || []).filter(x => tierOfDish(S.dishById[x.dish_id], P) === tier).map(x => x.head * shareOf(course));
+  return xs.length ? [Math.min(...xs), Math.max(...xs)] : null;
+}
+// Event page: live price per head for a buffet menu, its Regular / Premium range and food cost
+async function menuPricingHtml(ev, menu) {
+  if (ev.kind !== 'buffet' || !menu.length || !canPrice()) return '';
+  const P = await pricing(), seeCost = isAdmin() || canSeeCost();
+  const lines = menu.map(m => ({ m, d: S.dishById[m.dish_id], c: m.course || S.dishById[m.dish_id]?.course || 'Main' })).map(x => ({ ...x, p: x.d ? P.by[x.d.id] : null }));
+  const priced = lines.filter(x => x.p && x.p.head > 0), unpriced = lines.filter(x => !(x.p && x.p.head > 0));
+  if (!priced.length) return `<section class="card mprice"><h2>Price per head</h2><p class="small mut">None of these dishes has a recipe with prices yet, so the menu can't be priced. ${unpriced.length} dish${unpriced.length > 1 ? 'es' : ''} waiting for recipes.</p></section>`;
+  const head = priced.reduce((a, x) => a + x.p.head * shareOf(x.c), 0), cost = seeCost ? priced.reduce((a, x) => a + (x.p.cost10 || 0) / 10 * shareOf(x.c), 0) : null;
+  const rng = t => priced.reduce((acc, x) => { const r = courseRange(P, x.c, t) || courseRange(P, x.c, t === 'regular' ? 'premium' : 'regular'); return acc && r ? [acc[0] + r[0], acc[1] + r[1]] : null; }, [0, 0]);
+  const reg = rng('regular'), prem = rng('premium');
+  const label = reg && head <= reg[1] + 0.5 ? 'regular' : 'premium', nPrem = priced.filter(x => tierOfDish(x.d, P) === 'premium').length;
+  const sug = roundUp(head, 10), contract = ev.contract_price != null && ev.pax ? num(ev.contract_price) / num(ev.pax) : null;
+  const pos = reg && prem ? Math.max(0, Math.min(100, (head - reg[0]) / ((prem[1] - reg[0]) || 1) * 100)) : null;
+  return `<section class="card mprice"><div class="row"><h2>Price per head</h2>${tier2Chip(label, true)}<span class="sp"></span><span class="small mut">house formula · buffet deduction ${buffetLessPct()}%</span></div>
+    <div class="kpis kp3"><div><span>Menu at the formula</span><b>${pesoR(roundUp(head, 1))}</b><small>suggested price ${pesoR(sug)} per head</small></div>
+      <div><span>Regular range for these courses</span><b>${reg ? `${pesoR(roundUp(reg[0], 10))} to ${pesoR(roundUp(reg[1], 10))}` : '—'}</b><small>Premium: ${prem ? `${pesoR(roundUp(prem[0], 10))} to ${pesoR(roundUp(prem[1], 10))}` : '—'}</small></div>
+      <div><span>${contract != null ? 'Contract per head' : 'Premium dishes'}</span><b class="${contract != null && contract < head ? 'bad-t' : ''}">${contract != null ? pesoR(contract) : nPrem + ' of ' + priced.length}</b><small>${contract != null ? (contract < head ? `${pesoR(roundUp(head - contract, 1))} below the formula` : `${pesoR(roundUp(contract - head, 1))} above the formula`) : 'decides the label with the price'}</small></div></div>
+    ${pos != null ? `<div class="mp-bar"><i class="reg" style="width:${Math.max(0, Math.min(100, (reg[1] - reg[0]) / ((prem[1] - reg[0]) || 1) * 100))}%"></i><b style="left:${pos}%"></b><span>Regular</span><span>Premium</span></div>` : ''}
+    <details class="mp-det"><summary>How each dish adds up</summary><table class="mp-t"><thead><tr><th>Dish</th><th>Course</th><th class="n">Share</th><th class="n">Per head</th>${seeCost ? '<th class="n">Food cost</th>' : ''}</tr></thead><tbody>
+      ${priced.map(x => `<tr><td>${esc(x.d.name)} ${tier2Chip(tierOfDish(x.d, P), !!x.d.price_tier)}${x.p.missing ? ` <span class="small warn-t">${x.p.missing} line${x.p.missing > 1 ? 's' : ''} without price</span>` : ''}</td><td>${esc(x.c)}</td><td class="n">${Math.round(shareOf(x.c) * 100)}%</td><td class="n">${pesoR(roundUp(x.p.head * shareOf(x.c), 1))}</td>${seeCost ? `<td class="n">${peso((x.p.cost10 || 0) / 10 * shareOf(x.c))}</td>` : ''}</tr>`).join('')}
+    </tbody><tfoot><tr><td colspan="3">Total</td><td class="n">${pesoR(roundUp(head, 1))}</td>${seeCost ? `<td class="n">${peso(cost)}</td>` : ''}</tr></tfoot></table>
+    <p class="small mut">Each guest takes part of a full portion when several dishes are served: soup and rice 100%, salad and dessert 80%, pasta 70%, mains and vegetables 60%, drinks 150%.${seeCost && contract ? ` Food cost at the contract price: <b class="${fcTone(cost / contract * 100)}">${(cost / contract * 100).toFixed(0)}%</b>.` : ''}</p></details>
+    ${unpriced.length ? `<p class="small warn-t">Not counted, no priced recipe yet: ${unpriced.map(x => esc(x.d?.name || x.m.custom_name || 'item')).join(', ')}.</p>` : ''}</section>`;
+}
+// Recipes → Costing: Regular and Premium per course, with the auto choice and an override per dish
+const rngTxt = r => !r ? '—' : roundUp(r[0], 1) === roundUp(r[1], 1) ? pesoR(roundUp(r[0], 1)) : `${pesoR(roundUp(r[0], 1))} to ${pesoR(roundUp(r[1], 1))}`;
+async function tierCardHtml() {
+  const P = await pricing(true), edit = canEditMenu() || isAdmin();
+  const courses = COURSES.filter(c => P.courses[c]?.length);
+  if (!courses.length) return '';
+  return `<section class="card tiers"><div class="row"><h2>Regular and Premium, per course</h2><span class="sp"></span><span class="small mut">price per head at the course share · deduction ${buffetLessPct()}%</span></div>
+    <p class="small mut">Worked out from cost: in each course, the costliest third per head is Premium. ${edit ? 'Change any dish with its menu; "Auto" follows the cost again.' : ''}</p>
+    <div class="tw"><table class="tier-t"><thead><tr><th>Course</th><th class="n">Regular per head</th><th class="n">Premium per head</th><th>Dishes</th></tr></thead><tbody>
+    ${courses.map(c => { const r = courseRange(P, c, 'regular'), p = courseRange(P, c, 'premium');
+      return `<tr><td><b>${esc(c)}</b><div class="small mut">${Math.round(shareOf(c) * 100)}% portion</div></td><td class="n">${rngTxt(r)}</td><td class="n">${rngTxt(p)}</td>
+        <td>${P.courses[c].map(x => { const d = S.dishById[x.dish_id]; if (!d) return ''; const t = tierOfDish(d, P);
+          return `<div class="tier-d"><a href="#/c/recipe/${d.id}">${esc(d.name)}</a> <span class="small mut">${pesoR(roundUp(x.head * shareOf(c), 1))}</span> ${edit ? `<select data-ptier="${d.id}" class="t2sel t2-${t}">${opt('', 'Auto: ' + TIER2[x.auto], !d.price_tier)}${opt('regular', 'Regular', d.price_tier === 'regular')}${opt('premium', 'Premium', d.price_tier === 'premium')}</select>` : tier2Chip(t, !!d.price_tier)}</div>`; }).join('')}</td></tr>`; }).join('')}
+    </tbody></table></div></section>`;
+}
+document.addEventListener('change', async e => {
+  const s = e.target.closest('[data-ptier]'); if (!s) return;
+  try { await db.update('dishes', { price_tier: s.value || null }, { id: s.dataset.ptier }); const d = S.dishById[s.dataset.ptier]; if (d) d.price_tier = s.value || null; S.pricing = null; toast('Saved'); refresh(); }
+  catch (err) { toast(err.message, true); }
+});
 
 /* ================= Profile photos ================= */
 // Small square JPEGs kept in the database; each phone keeps a copy and only downloads photos that changed.
