@@ -3503,19 +3503,45 @@ const linkTxt = l => [l.menu && `${l.menu} menu line${l.menu > 1 ? 's' : ''}`, l
   l.advances && `${l.advances} cash advance${l.advances > 1 ? 's' : ''}`, l.stock && 'stock issued', l.equipment && 'equipment list', l.inquiry && 'website inquiry'].filter(Boolean);
 routes['c/duplicates'] = async () => {
   if (!eventAdmin()) return '<div class="card">Only the owner, catering managers and event specialists can merge or delete events.</div>';
-  const groups = await db.rpc('event_duplicates');
+  const groups = await db.rpc('event_duplicates'), ids = groups.flatMap(g => g.events.map(e => e.id));
+  const [full, menu, money] = ids.length ? await Promise.all([db.select('events', { cols: 'id,serve_time,pax,venue,venue_place,coordinator,sheet,kitchen', in: { id: ids } }),
+    db.select('event_menu', { in: { event_id: ids }, order: [['sort']] }), contractOf(ids)]) : [[], [], {}];
+  const F = Object.fromEntries(full.map(e => [e.id, e])), M = {};
+  menu.forEach(m => (M[m.event_id] ||= []).push(m));
+  const nm = m => m.dish_id ? (S.dishById[m.dish_id]?.name || 'Dish') : m.pack_id ? (S.packs?.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : (m.custom_name || 'Item');
+  const lineKey = m => (m.course || '') + '|' + nm(m).toLowerCase() + '|' + (m.qty ?? '') + '|' + (m.servings ?? '');
+  const facts = e => { const f = F[e.id] || {}, s = f.sheet || {}; return [['Serve time', e.serve_time ? fmtClock(e.serve_time) : ''], ['Guests', e.pax || ''], ['Venue', f.venue_place || e.venue || ''],
+    ['Contact', [s.contact, s.mobile].filter(Boolean).join(' · ')], ['Coordinator', f.coordinator || s.coord || ''], ['Package', s.pkg || ''], ['Setup', s.setup || ''], ['Allergies', s.allergy || ''], ['Special', s.special || ''],
+    ...(e.id in money ? [['Contract price', money[e.id] != null ? peso(money[e.id]) : '']] : [])]; };
+  const preview = (e, g) => {
+    const others = g.events.filter(x => x.id !== e.id), mine = M[e.id] || [], otherKeys = new Set(others.flatMap(o => (M[o.id] || []).map(lineKey)));
+    const of = others.map(facts), rows = facts(e).filter(([k, v]) => v || of.some(o => (o.find(x => x[0] === k) || [])[1]));
+    const courses = [...new Set(mine.map(m => m.course || 'Other'))];
+    const myKeys = new Set(mine.map(lineKey)), lost = o => (M[o.id] || []).filter(m => !myKeys.has(lineKey(m))).map(nm);
+    const keepLines = others.map(o => { const lk = linkTxt(o.links), om = (M[o.id] || []).length; const moved = lk.filter(t => !/menu line/.test(t));
+      return `${esc(o.ref)} is removed.${moved.length ? ' Its ' + esc(moved.join(', ')) + ' move here.' : ''}${om ? (mine.length ? ` Its ${om} menu line${om > 1 ? 's are' : ' is'} dropped: this copy keeps its own menu.${lost(o).length ? ` <span class="bad-t">Not on this copy and would be lost: ${esc(lost(o).join(', '))}.</span>` : ''}` : ` Its ${om} menu line${om > 1 ? 's move' : ' moves'} here.`) : ''}`; }).join(' ');
+    return `<div class="dup-pv" role="region" aria-label="Preview of ${esc(e.ref)}"><div class="dup-pv-h">Preview · ${esc(e.ref)}</div>
+      <table class="dup-f">${rows.map(([k, v]) => { const diff = of.some(o => ((o.find(x => x[0] === k) || [])[1] || '') !== (v || '')); return `<tr class="${diff ? 'diff' : ''}"><th>${k}</th><td>${v ? esc(String(v)) : '<span class="mut">—</span>'}${diff ? ' <em>differs</em>' : ''}</td></tr>`; }).join('')}</table>
+      <div class="dup-pv-s">Menu · ${mine.length} line${mine.length === 1 ? '' : 's'}</div>
+      ${mine.length ? courses.map(c => `<div class="dup-c"><span>${esc(c)}</span><div>${mine.filter(m => (m.course || 'Other') === c).map(m => `<div class="${otherKeys.has(lineKey(m)) ? '' : 'only'}">${esc(nm(m))}${m.qty ? ' × ' + fq(m.qty) : ''}${m.note ? ` <span class="mut">(${esc(m.note)})</span>` : ''}${otherKeys.has(lineKey(m)) ? '' : ' <em>only here</em>'}</div>`).join('')}</div></div>`).join('') : '<p class="mut small">No menu yet.</p>'}
+      <div class="dup-pv-s">What happens</div>
+      <p class="dup-if keep"><b>Keep this one:</b> ${keepLines}</p>
+      <p class="dup-if del"><b>Delete:</b> ${esc(e.ref)}${mine.length ? ` and its ${mine.length} menu line${mine.length > 1 ? 's' : ''}` : ''} ${mine.length ? 'are' : 'is'} deleted. A full copy is kept in Activity.${(e.links?.payments || e.links?.requests || e.links?.orders || e.links?.stock) ? ' <span class="bad-t">It has money or purchases attached, so the app will refuse: use Keep instead.</span>' : ''}</p></div>`;
+  };
   return `<div class="row"><a href="#/c/events" class="back">‹ Events</a></div><h1>Duplicate events</h1>
-    <p class="lede">Events on the same day for the same client. Tap <b>Keep this one</b> on the right copy: everything attached to the others (payments, purchases, menu if the kept one has none) moves to it, then the others are removed. A copy of anything removed is kept in Activity.</p>
+    <p class="lede">Events on the same day for the same client. Hover a copy (or tap Preview on a phone) to see its details, its menu and what Keep or Delete would do. Lines and details that differ are marked.</p>
     ${groups.length ? groups.map(g => `<section class="card dup-g"><h2>${esc(g.who)} · ${esc(fmtD(g.date))}</h2><div class="dup-row">${g.events.map(e => {
       const lk = linkTxt(e.links), others = g.events.filter(x => x.id !== e.id).map(x => x.id).join(',');
-      return `<div class="dup-ev"><div class="row"><a href="#/c/event/${e.id}"><b>${esc(e.ref)}</b></a><span class="sp"></span>${chip(EVENT_STATUS[e.status] || e.status, statusTone(e.status))}</div>
+      return `<div class="dup-ev" tabindex="0"><div class="row"><a href="#/c/event/${e.id}"><b>${esc(e.ref)}</b></a><span class="sp"></span>${chip(EVENT_STATUS[e.status] || e.status, statusTone(e.status))}</div>
         <div class="small">${esc([KIND[e.kind], e.serve_time ? fmtClock(e.serve_time) : '', e.pax ? e.pax + ' guests' : '', e.venue].filter(Boolean).join(' · ') || '—')}</div>
         <div class="small mut">${esc(e.title || '')}${e.ops_id ? ' · moved from /ops' : ''} · made ${esc(fmtT(e.created_at))}</div>
         <div class="small dup-l">${lk.length ? 'Has ' + esc(lk.join(', ')) : '<span class="mut">Nothing attached</span>'}</div>
-        <div class="row mt"><button class="pri" data-act="evKeep" data-keep="${e.id}" data-drop="${others}" data-ref="${esc(e.ref)}">Keep this one</button>
-          <button class="ghost danger" data-act="evDelete" data-id="${e.id}" data-ref="${esc(e.ref)}" data-back="dups">Delete</button></div></div>`; }).join('')}</div></section>`).join('')
+        <div class="row mt"><button class="pri dup-keep" data-act="evKeep" data-keep="${e.id}" data-drop="${others}" data-ref="${esc(e.ref)}">Keep this one</button>
+          <button class="ghost danger dup-del" data-act="evDelete" data-id="${e.id}" data-ref="${esc(e.ref)}" data-back="dups">Delete</button><span class="sp"></span><button class="lnk dup-pvbtn" data-act="dupPv">Preview</button></div>
+        ${preview(e, g)}</div>`; }).join('')}</div></section>`).join('')
       : '<div class="card"><b>No duplicates found.</b> <span class="mut">Checked events from the last 60 days onward.</span></div>'}`;
 };
+ACT.dupPv = el => { const c = el.closest('.dup-ev'); c.classList.toggle('pv-open'); el.textContent = c.classList.contains('pv-open') ? 'Hide preview' : 'Preview'; };
 ACT.evKeep = async el => {
   const drop = el.dataset.drop.split(',').filter(Boolean);
   if (!confirm(`Keep ${el.dataset.ref} and merge the other ${drop.length > 1 ? drop.length + ' copies' : 'copy'} into it? The other copy is removed. This can't be undone from the app.`)) return;
