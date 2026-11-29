@@ -1219,3 +1219,5 @@ html.night .cl-row,html.night .cl-prog{background-color:#d0d9e9!important}html.n
 @media (max-width:760px){.pp-grid{grid-template-columns:1fr}.pp-stats{grid-template-columns:repeat(2,1fr)}.pp-roles{max-width:100%;justify-content:flex-start}.pp-link{flex-wrap:wrap}.pp-g{grid-template-columns:1fr}.pp-g>span{padding-top:0}}
 html.night .pp-stats>div,html.night .pill span,html.night .pp-wsbox{background-color:#d0d9e9!important}html.night .pill input:checked+span{background-color:#14213f!important;color:#fff!important}html.night .pp-ws{background-color:#bdc9df!important}
 @media (max-width:760px){.pp-q .pp-who{flex:1 1 calc(100% - 48px)}.pp-q select{flex:1 1 auto;max-width:none}.pp-link .pp-roles{flex:1 1 100%;padding-left:42px}}
+.pp-login{display:flex;gap:8px}.pp-login input{flex:1;background:#f6f2e7}.pp-login button{flex:0 0 auto}
+html.night .pp-login input{background-color:#bdc9df!important}

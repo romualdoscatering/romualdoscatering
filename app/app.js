@@ -2625,7 +2625,8 @@ function ppPerson(people, id) {
   return `<div class="row"><a href="#/people" class="back">‹ Everyone</a><span class="sp"></span>${list.length > 1 ? `<a class="btn ghost" href="#/people/${prev.id}">‹ ${esc(ppName(prev).split(' ')[0])}</a><a class="btn ghost" href="#/people/${next.id}">${esc(ppName(next).split(' ')[0])} ›</a>` : ''}</div>
   <form class="card" data-form="savePerson" data-email="${esc(sel.email)}" data-id="${sel.id}">
     <div class="row" style="gap:12px">${av(sel.id, ppName(sel), 'md')}<div><h2 style="margin:0">${esc(ppName(sel))}</h2><span class="small mut">${esc(sel.email)} · ${esc(ppSeen(sel.seen))}${sel.created ? ' · login made ' + esc(fmtD(sel.created.slice(0, 10))) : ''}</span></div>${AV.img[sel.id] ? `<span class="sp"></span><button type="button" class="lnk" data-act="avatarClear" data-id="${sel.id}">Remove photo</button>` : ''}</div>
-    <div class="grid mt"><label>Full name<input name="full_name" value="${esc(sel.full_name || '')}" required></label><label>Username<input name="username" value="${esc(sel.username || sel.email.split('@')[0])}" required pattern="[a-z0-9._\\-]{2,40}" title="lower-case letters, numbers, . _ -"><span class="small mut">Shown in the app only. To change what they type to log in, ask Claude: the login email changes with it.</span></label>
+    <div class="grid mt"><label>Full name<input name="full_name" value="${esc(sel.full_name || '')}" required></label>${/@staff\.romualdos\.ph$/i.test(sel.email) ? `<label>Login name<span class="pp-login"><input name="username" value="${esc(sel.email.split('@')[0].toLowerCase())}" readonly><button type="button" class="ghost" data-act="renameLogin" data-id="${sel.id}" data-cur="${esc(sel.email.split('@')[0].toLowerCase())}" data-name="${esc(ppName(sel))}">Change</button></span><span class="small mut">What they type to log in. Changing it keeps their password, roles and history.</span></label>`
+      : `<label>Username<input name="username" value="${esc(sel.username || sel.email.split('@')[0])}" required pattern="[a-z0-9._\\-]{2,40}" title="lower-case letters, numbers, . _ -"><span class="small mut">They log in with their email, ${esc(sel.email)}.</span></label>`}
       <label>Nickname<input name="nickname" value="${esc(sel.nickname || '')}" maxlength="30" placeholder="${esc((sel.full_name || '').split(' ')[0] || 'e.g. Chef Jas')}"><span class="small mut">What the app calls them. Blank = first name.</span></label></div>
     <div class="row mt pp-copy"><h3 style="margin:0">Roles</h3><span class="sp"></span><select data-ppcopy>${opt('', 'Copy roles from…')}${people.filter(p => p.id !== id && (p.roles || []).length).map(p => opt(p.id, `${ppName(p)}: ${(p.roles || []).map(r => (r.ws === 'catering' ? 'C ' : 'R ') + roleName(r.role)).join(', ')}`)).join('')}</select></div>
     <div class="pp-grid">${['catering', 'restaurant'].map(ws => `<div class="pp-wsbox"><h3>${WSL[ws]}</h3>${ROLE_GROUPS.map(([g, ks]) => `<div class="pp-g"><span>${g}</span><div>${ks.map(k => { const r = ROLES.find(x => x[0] === k); return `<label class="pill" title="${esc(r[2])}"><input type="checkbox" name="r_${ws}_${k}" ${has(ws, k) ? 'checked' : ''}><span>${esc(r[1])}</span></label>`; }).join('')}</div></div>`).join('')}</div>`).join('')}</div>
@@ -2634,6 +2635,12 @@ function ppPerson(people, id) {
     <label class="tick"><input type="checkbox" name="active" ${!sel.username || sel.active ? 'checked' : ''}> Can log in</label>
     <div class="row end"><a class="btn ghost" href="#/people">Close</a><button class="pri">Save</button></div></form>`;
 }
+ACT.renameLogin = async el => {
+  const v = prompt(`New login name for ${el.dataset.name}?\n\nLower-case letters, numbers, dots or dashes. They will log in with it from now on, with the same password.`, el.dataset.cur);
+  if (v == null || !v.trim() || v.trim().toLowerCase() === el.dataset.cur) return;
+  try { const u = await db.rpc('admin_rename_login', { p_user: el.dataset.id, p_new_username: v.trim() }); toast(`${el.dataset.name} now logs in as "${u}". Tell them before their next login.`); refresh(); }
+  catch (err) { toast(err.message, true); }
+};
 ACT.ppFilter = el => { PP.f = el.dataset.f; refresh(); };
 ACT.ppGive = async el => {
   const v = document.querySelector(`[data-ppq="${el.dataset.id}"]`)?.value; if (!v) return toast('Pick a role first.', true);
