@@ -165,7 +165,7 @@ async function route() {
   const arg = pre ? rest.slice(1).join('/') : rest.join('/');
   const r = routes[key] || routes.home;
   current = key;
-  document.body.classList.toggle('pos-mode', key === 'r/pos'); applyTheme();
+  document.body.classList.toggle('pos-mode', key === 'r/pos' || key === 'r/kds'); document.body.classList.toggle('kds-mode', key === 'r/kds'); if (key !== 'r/kds') kdsStop(); readyWatch(); applyTheme();
   renderShell(key);
   $('#main').innerHTML = '<div class="loading">Loading…</div>';
   try { $('#main').innerHTML = await r(arg); afterRender(); }
@@ -190,7 +190,7 @@ function renderShell(key) {
   const nav = utilityOnly() ? [[P() + '/clean', 'Cleaning'], [P() + '/equipment', 'Equipment'], [P() + '/supplies', 'Supplies']] : inCat ? (waiterOnly() ? [['reservations', 'Reservations'], ['events', 'Events']] : driverOnly() ? [['c/runs', 'Runs'], ['c/equipment', 'Equipment'], ['c/production', 'Production']] : [['c/events', 'Events'], ...(runTeam() ? [['c/runs', 'Runs']] : []), ['c/production', 'Production'], ['c/inquiries', 'Inquiries'], ['c/requests', 'Requests'], ['c/orders', 'Orders & receiving'], ['c/stock', 'Stock'], ['c/equipment', 'Equipment'], ['c/clean', 'Cleaning'], ['c/recipes', 'Recipes'], ...(can('catering', 'manager', 'finance') ? [['c/billing', 'Billing']] : [])])
     : inRes ? (waiterOnly() ? [['reservations', 'Reservations'], ['r/kitchen', '86 & running low']]
       : resFront() ? [...(can('restaurant', 'cashier', 'staff') ? [['r/pos', 'POS']] : []), ...(can('restaurant', 'cashier') ? [['r/sales', 'Sales']] : []), ['reservations', 'Reservations'], ['r/kitchen', '86 & running low'], ['r/clean', 'Cleaning'], ...(can('restaurant', 'cashier', 'staff') ? [['r/requests', 'Requests']] : [])]
-      : [['r/pos', 'POS'], ['r/sales', 'Sales'], ['reservations', 'Reservations'], ['r/kitchen', 'Kitchen stocks'], ...(canProd() ? [['c/production', 'Production']] : []), ['r/requests', 'Requests'], ['r/orders', 'Orders & receiving'], ['r/stock', 'Store & par'], ['r/equipment', 'Equipment'], ['r/clean', 'Cleaning']]) : [];
+      : [['r/pos', 'POS'], ['r/kds', 'Kitchen screen'], ['r/sales', 'Sales'], ['reservations', 'Reservations'], ['r/kitchen', 'Kitchen stocks'], ...(canProd() ? [['c/production', 'Production']] : []), ['r/requests', 'Requests'], ['r/orders', 'Orders & receiving'], ['r/stock', 'Store & par'], ['r/equipment', 'Equipment'], ['r/clean', 'Cleaning']]) : [];
   $('#top').innerHTML = `<div class="bar"><a class="brand" href="#/"><img src="../assets/logo.png" alt="Romualdo's"><em>${inCat ? 'Catering' : inRes ? 'Restaurant' : 'Staff'}</em></a>
     <div class="who">${[['tasks', 'Tasks'], ['pokes', 'Pokes'], ['events', 'Events']].map(([k, l]) => `<a href="#/${k}" class="hn${key === k ? ' on' : ''}">${l}</a>`).join('')}<span class="bell-slot">${bellHtml()}</span>${acctMenu(key)}</div>
     ${mobileMenu(key, nav, inCat, inRes)}</div>
@@ -2290,7 +2290,7 @@ function posHtml() {
        <label>Senior / PWD<span class="step"><button type="button" data-posstep="seniors|-1">−</button><b>${o.seniors}</b><button type="button" data-posstep="seniors|1">＋</button></span></label>
        <p class="small mut">${fq(POS.settings?.senior_pct ?? 20)}% off each Senior/PWD's share of the bill. Check their ID.</p></div>`,
     print: `<div class="ptab-grid two"><button type="button" class="pbtn" data-act="posPreBill"${o.lines.length ? '' : ' disabled'}>Print bill</button>
-       <button type="button" class="pbtn" data-act="posBill"${o.lines.length && posCash() ? '' : ' disabled'}>Card / split</button>${o.id && (!o.lines.some(l => l.sent_at) || can('restaurant', 'manager')) ? '<button type="button" class="pbtn danger" data-act="posVoid">✕ Void order</button>' : ''}</div>`
+       <button type="button" class="pbtn" data-act="posBill"${o.lines.length && posCash() ? '' : ' disabled'}>Card / split</button>${o.id && (!o.lines.some(l => l.sent_at) || can('restaurant', 'manager')) ? '<button type="button" class="pbtn danger" data-act="posVoid">✕ Void order</button>' : ''}<button type="button" class="pbtn" data-act="kSlip" title="Print a kitchen slip on this tablet each time you tap Send">Kitchen slip: ${kSlipOn() ? 'On' : 'Off'}</button></div>`
   }[POS.tab] || '';
   return `<div class="pos2 pos3">
    <div class="p-left">
@@ -2303,6 +2303,7 @@ function posHtml() {
      <span class="sp"></span>${unpriced ? `<span>${unpriced} hidden — no price yet${can('restaurant', 'manager', 'chef') ? ' · <a href="#/r/kitchen/dishes">set prices</a>' : ''}</span>` : ''}</div>
    </div>
    <div class="p-right">
+    <div id="posReady">${readyStrip()}</div>
     <div class="p-head"><div class="p-ono"><small>${o.id ? 'Order' : 'New order'}</small><b>#${nextNo}</b></div>
      <div class="p-kind">${Object.entries(KIND_L).map(([k, l]) => `<button type="button" class="${o.kind === k ? 'on' : ''}" data-poskind="${k}"><span>${KIND_I[k]}</span>${l}</button>`).join('')}</div></div>
     <div class="p-meta">${o.kind === 'dine_in' ? `<label>Table<input data-posf="table_no" value="${esc(o.table_no || '')}" inputmode="numeric" placeholder="—"></label>` : `<label class="wide">Name<input data-posf="customer" value="${esc(o.customer || '')}" placeholder="Customer"></label>`}
@@ -2469,9 +2470,11 @@ ACT.posPreBill = async () => {
    <div class="tl"><span>Subtotal</span><span>${peso(o.subtotal)}</span></div>${num(o.sc_amount) ? `<div class="tl"><span>Service charge</span><span>${peso(o.sc_amount)}</span></div>` : ''}${num(o.discount) ? `<div class="tl"><span>Senior/PWD discount</span><span>−${peso(o.discount)}</span></div>` : ''}
    <div class="tl big"><span>TOTAL</span><span>${peso(o.total)}</span></div><hr><p class="foot">${esc(POS.settings?.slip_footer || '')}</p>`);
 };
+const kSlipOn = () => { try { return localStorage.getItem('rom-kslip') !== '0'; } catch (e) { return true; } };
+ACT.kSlip = () => { try { localStorage.setItem('rom-kslip', kSlipOn() ? '0' : '1'); } catch (e) {} toast(kSlipOn() ? 'Kitchen slips will print on Send' : 'Kitchen slips off: the kitchen screen gets the orders'); posPaint(); };
 ACT.posSend = async () => {
-  const o = await posSave(); const lines = await db.rpc('pos_send', { p_order: o.id });
-  if (lines.length) posPrint(`<h2>KITCHEN · ${o.table_no ? 'Table ' + esc(o.table_no) : KIND_L[o.kind]}</h2><p>Order #${o.order_no} · ${new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })} · ${esc(who())}</p><hr>
+  const addon = POS.order.lines.some(l => l.sent_at), o = await posSave(); const lines = await db.rpc('pos_send', { p_order: o.id });
+  if (lines.length && kSlipOn()) posPrint(`<h2>${addon ? 'ADD-ON · ' : ''}KITCHEN · ${o.table_no ? 'Table ' + esc(o.table_no) : KIND_L[o.kind]}</h2><p>Order #${o.order_no} · ${new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })} · ${esc(who())}</p><hr>
     ${lines.map(l => `<div class="tk"><b>${fq(l.qty)} × ${esc(l.name)}</b>${l.note ? `<div>→ ${esc(l.note)}</div>` : ''}</div>`).join('')}`);
   toast(lines.length ? `Sent ${lines.length} item${lines.length === 1 ? '' : 's'} to the kitchen` : 'Nothing new to send'); POS.order.lines.forEach(l => l.sent_at = l.sent_at || new Date().toISOString()); posPaint();
 };
@@ -2515,6 +2518,127 @@ function posPrint(html) {
   f.contentDocument.write(`<!doctype html><html><head><style>@page{size:80mm auto;margin:3mm}body{font:13px/1.35 monospace;width:72mm;margin:0}h2{font-size:16px;margin:0 0 4px;text-align:center}p{margin:2px 0;text-align:center}hr{border:0;border-top:1px dashed #000;margin:6px 0}.tk{font-size:15px;margin:4px 0}.tl{display:flex;justify-content:space-between}.big{font-weight:700;font-size:15px}.foot{font-size:11px}</style></head><body>${html}</body></html>`);
   f.contentDocument.close(); setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) {} setTimeout(() => f.remove(), 2000); }, 250);
 }
+
+/* ================= RESTAURANT · KITCHEN SCREEN (tickets from the POS; Ready → cashier and waiters are alerted) ================= */
+const KDS = { board: null, sig: '', seen: null, cseen: null, started: false, timer: null, tick: null, recent: false, sound: (() => { try { return localStorage.getItem('rom-kds-sound') !== '0'; } catch (e) { return true; } })(), lock: null, err: 0 };
+const kCook = () => isAdmin() || can('restaurant', 'manager', 'head_chef', 'chef', 'rnd_chef');
+const kServe = () => isAdmin() || can('restaurant', 'manager', 'cashier', 'staff', 'waiter');
+const kWho = t => t.kind === 'dine_in' ? (t.table_no ? 'Table ' + esc(t.table_no) : 'Dine-in #' + t.order_no) : `${KIND_L[t.kind]}${t.customer ? ' · ' + esc(t.customer) : ''}`;
+const kKey = t => t.order_id + '|' + t.sent_at;
+const kMin = (s, now = Date.now()) => Math.max(0, Math.floor((now - new Date(s)) / 60000));
+const kClock = s => { const sec = Math.max(0, Math.floor((Date.now() - new Date(s)) / 1000)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+let kAudio = null;
+function kChime(kind = 'new') {
+  try { navigator.vibrate?.(kind === 'cancel' ? [200, 100, 200, 100, 200] : [160, 80, 160]); } catch (e) {}
+  if (!KDS.sound && current === 'r/kds') return;
+  try {
+    kAudio ||= new (window.AudioContext || window.webkitAudioContext)();
+    const notes = kind === 'cancel' ? [440, 330, 440, 330] : kind === 'ready' ? [660, 880] : [880, 1175, 880];
+    notes.forEach((f, i) => { const o = kAudio.createOscillator(), g = kAudio.createGain(), t0 = kAudio.currentTime + i * 0.18;
+      o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
+      o.connect(g); g.connect(kAudio.destination); o.start(t0); o.stop(t0 + 0.17); });
+  } catch (e) {}
+}
+async function kLoad() { const b = await db.rpc('kitchen_board', { p_recent: 45 }); KDS.err = 0; return b; }
+function kTicket(t) {
+  const m = kMin(t.sent_at), tone = m >= 20 ? 'late' : m >= 10 ? 'warn' : '';
+  return `<div class="kd ${tone}${t.addon ? ' add' : ''}" data-kt="${esc(kKey(t))}">
+    <div class="kd-h"><b>${kWho(t)}</b>${t.addon ? '<span class="kd-tag">ADD-ON</span>' : ''}${t.kind !== 'dine_in' ? `<span class="kd-tag ko">${KIND_L[t.kind].toUpperCase()}</span>` : ''}
+      <span class="sp"></span><span class="kd-age" data-since="${esc(t.sent_at)}">${kClock(t.sent_at)}</span></div>
+    <div class="kd-m">#${t.order_no} · ${new Date(t.sent_at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}${t.by ? ' · ' + esc(t.by) : ''}${t.kind === 'dine_in' && t.pax ? ` · ${t.pax} guest${t.pax > 1 ? 's' : ''}` : ''}</div>
+    <div class="kd-l">${(t.lines || []).map(l => `<div class="kdl"><b>${fq(l.qty)}</b><span>${esc(l.name)}${l.note ? `<em>${esc(l.note)}</em>` : ''}</span></div>`).join('')}</div>
+    ${t.order_note && !t.addon ? `<div class="kd-n">${esc(t.order_note)}</div>` : ''}
+    ${kCook() ? `<button type="button" class="kd-go" data-kready="${esc(kKey(t))}">Ready</button>` : ''}</div>`;
+}
+function kdsHtml() {
+  const b = KDS.board || { tickets: [], cancels: [] };
+  const cooking = b.tickets.filter(t => !t.ready_at), ready = b.tickets.filter(t => t.ready_at && !t.served_at), done = b.tickets.filter(t => t.served_at).reverse();
+  if (!KDS.started) return `<div class="kds"><div class="kds-start"><h1>Kitchen screen</h1>
+    <p>Orders sent from the POS show up here within a few seconds, with a sound. Tap <b>Ready</b> when a ticket is up; the cashier and waiters are told right away.</p>
+    <button type="button" class="pri big" data-act="kdsStart">Start kitchen screen</button>
+    <p class="small mut">Keep this tablet plugged in. The screen stays on while this page is open.${kCook() ? '' : ' You can watch the tickets; only the kitchen team or a manager can mark them ready.'}</p>
+    <a href="#/" class="small">Back to the app</a></div></div>`;
+  return `<div class="kds">
+   <div class="kds-bar"><b class="kds-t">Kitchen</b><span class="kds-c"><b>${cooking.length}</b> cooking</span><span class="kds-c rd"><b>${ready.length}</b> ready</span>
+    ${KDS.err ? '<span class="kds-off">Connection lost, retrying…</span>' : ''}<span class="sp"></span>
+    <span class="kds-clock" id="kdsClock">${new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}</span>
+    <button type="button" class="kb" data-act="kdsSound">${KDS.sound ? 'Sound on' : 'Sound off'}</button>
+    <button type="button" class="kb${KDS.recent ? ' on' : ''}" data-act="kdsRecent">Served (${done.length})</button>
+    <a class="kb" href="#/">Exit</a></div>
+   ${b.cancels.length ? `<div class="kds-x">${b.cancels.map(c => `<div class="kx"><b>${c.whole ? 'VOID' : 'CANCEL'}</b><span><b>${fq(c.qty)} × ${esc(c.name)}</b> · ${kWho(c)} · #${c.order_no}${c.reason ? ` · ${esc(c.reason)}` : ''}</span><span class="sp"></span>${kCook() ? `<button type="button" data-kack="${c.id}">Got it</button>` : ''}</div>`).join('')}</div>` : ''}
+   <div class="kds-grid">${cooking.map(kTicket).join('') || '<div class="kds-empty">No orders waiting. New orders appear here with a sound.</div>'}</div>
+   ${ready.length ? `<div class="kds-ready"><h3>Ready, waiting to be served</h3>${ready.map(t => `<div class="kr"><b>${kWho(t)}</b><span>#${t.order_no}${t.addon ? ' add-on' : ''} · ready ${kMin(t.ready_at)} min ago${t.ready_by ? ' · ' + esc(t.ready_by) : ''}</span><span class="sp"></span>
+      ${kCook() ? `<button type="button" class="ghost" data-kback="${esc(kKey(t))}">Back to cooking</button>` : ''}<button type="button" data-kserve="${esc(kKey(t))}">Served</button></div>`).join('')}</div>` : ''}
+   ${KDS.recent ? `<div class="kds-ready done"><h3>Served in the last 45 minutes</h3>${done.map(t => `<div class="kr"><b>${kWho(t)}</b><span>#${t.order_no} · ${(t.lines || []).map(l => fq(l.qty) + '× ' + esc(l.name)).join(', ')}</span><span class="sp"></span>${kCook() ? `<button type="button" class="ghost" data-kback="${esc(kKey(t))}">Back to cooking</button>` : ''}</div>`).join('') || '<p class="small mut">Nothing yet.</p>'}</div>` : ''}
+  </div>`;
+}
+function kdsPaint() { if (current !== 'r/kds') return; const y = $('.kds-grid')?.scrollTop || 0; $('#main').innerHTML = kdsHtml(); const g = $('.kds-grid'); if (g) g.scrollTop = y; }
+async function kdsPoll() {
+  if (current !== 'r/kds') return kdsStop();
+  if (document.hidden) return;
+  try {
+    const b = await kLoad(), sig = JSON.stringify([b.tickets.map(t => [kKey(t), t.ready_at, t.served_at]), b.cancels.map(c => c.id)]);
+    const ids = new Set(b.tickets.filter(t => !t.ready_at).map(kKey)), cids = new Set(b.cancels.map(c => c.id));
+    if (KDS.seen && [...cids].some(i => !KDS.cseen.has(i))) kChime('cancel');
+    else if (KDS.seen && [...ids].some(i => !KDS.seen.has(i))) kChime('new');
+    KDS.seen = new Set([...(KDS.seen || []), ...ids]); KDS.cseen = new Set([...(KDS.cseen || []), ...cids]);
+    KDS.board = b; if (sig !== KDS.sig) { KDS.sig = sig; kdsPaint(); }
+  } catch (e) { if (!KDS.err++) kdsPaint(); }
+}
+async function kdsLock() { try { if (navigator.wakeLock && !KDS.lock) { KDS.lock = await navigator.wakeLock.request('screen'); KDS.lock.addEventListener?.('release', () => KDS.lock = null); } } catch (e) {} }
+function kdsStop() { clearInterval(KDS.timer); clearInterval(KDS.tick); KDS.timer = KDS.tick = null; try { KDS.lock?.release(); } catch (e) {} KDS.lock = null; }
+function kdsRun() {
+  kdsStop(); KDS.timer = setInterval(kdsPoll, 4000); kdsLock();
+  KDS.tick = setInterval(() => {   // timers and colours tick every second without a redraw
+    if (current !== 'r/kds') return kdsStop();
+    document.querySelectorAll('.kd-age[data-since]').forEach(el => { el.textContent = kClock(el.dataset.since); const m = kMin(el.dataset.since), card = el.closest('.kd');
+      card?.classList.toggle('warn', m >= 10 && m < 20); card?.classList.toggle('late', m >= 20); });
+    const c = $('#kdsClock'); if (c) c.textContent = new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+  }, 1000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && current === 'r/kds' && KDS.started) { kdsLock(); kdsPoll(); } });
+routes['r/kds'] = async () => {
+  if (!member('restaurant') && !isAdmin()) return '<div class="card">The kitchen screen is for the restaurant team.</div>';
+  KDS.board = await kLoad().catch(e => { if (/kitchen_board|function/i.test(e.message)) throw new Error('The kitchen screen needs the latest database update (SQL 30).'); throw e; });
+  KDS.sig = ''; KDS.seen = new Set(KDS.board.tickets.filter(t => !t.ready_at).map(kKey)); KDS.cseen = new Set(KDS.board.cancels.map(c => c.id));
+  if (KDS.started) setTimeout(kdsRun, 0);
+  return kdsHtml();
+};
+ACT.kdsStart = async () => {
+  KDS.started = true; kChime('ready');   // a tap is needed once so the tablet allows sound
+  try { await document.documentElement.requestFullscreen?.(); } catch (e) {}
+  kdsPaint(); kdsRun();
+};
+ACT.kdsSound = () => { KDS.sound = !KDS.sound; try { localStorage.setItem('rom-kds-sound', KDS.sound ? '1' : '0'); } catch (e) {} if (KDS.sound) kChime('ready'); kdsPaint(); };
+ACT.kdsRecent = () => { KDS.recent = !KDS.recent; kdsPaint(); };
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-kready],[data-kback],[data-kserve],[data-kack]'); if (!b || b.disabled) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.kack) await db.rpc('kitchen_cancel_ack', { p_id: b.dataset.kack });
+    else { const [o, s] = (b.dataset.kready || b.dataset.kback || b.dataset.kserve).split('|');
+      if (b.dataset.kserve) await db.rpc('kitchen_served', { p_order: o, p_sent_at: s });
+      else await db.rpc('kitchen_ready', { p_order: o, p_sent_at: s, p_ready: !!b.dataset.kready }); }
+    if (current === 'r/kds') { KDS.sig = ''; await kdsPoll(); } else if (current === 'r/pos') readyPoll(true); else refresh();
+  } catch (err) { toast(err.message, true); b.disabled = false; }
+});
+
+/* Ready alerts outside the kitchen: the POS shows a "Ready" strip; servers get a toast and a buzz anywhere in the app */
+const READY = { seen: null, timer: null, list: [] };
+function readyStrip() {
+  const l = READY.list; if (!l.length) return '';
+  return `<div class="p-ready"><span class="pr-h">Ready</span>${l.map(t => `<span class="pr-i"><b>${kWho(t)}</b><small>#${t.order_no}${t.addon ? ' add-on' : ''} · ${kMin(t.ready_at)}m</small><button type="button" data-kserve="${esc(kKey(t))}">Served</button></span>`).join('')}</div>`;
+}
+async function readyPoll(force) {
+  if (!S.user || !kServe() || !member('restaurant') || current === 'r/kds' || (document.hidden && !force)) return;
+  let b; try { b = await db.rpc('kitchen_board', { p_recent: 0 }); } catch (e) { return; }
+  READY.list = b.tickets.filter(t => t.ready_at && !t.served_at);
+  const ids = READY.list.map(kKey), fresh = READY.seen ? READY.list.filter(t => !READY.seen.has(kKey(t))) : [];
+  READY.seen = new Set(ids);
+  if (fresh.length) { kChime('ready'); toast(`Ready: ${fresh.map(t => kWho(t).replace(/&amp;/g, '&')).join(', ')}`); }
+  const slot = $('#posReady'); if (slot) slot.innerHTML = readyStrip();
+}
+function readyWatch() { if (READY.timer || !S.user) return; READY.timer = setInterval(() => readyPoll(), current === 'r/pos' ? 5000 : 10000); readyPoll(); }
 
 /* ================= RESTAURANT · SALES (daily report) ================= */
 routes['r/sales'] = async arg => {
