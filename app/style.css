@@ -1414,7 +1414,8 @@ html.night .fe,html.night .fl-wrap .fl-in{background-color:#d0d9e9}
 .fe.fw.sel .fe-rs{opacity:1}
 .fl-wrap.drawing .fl-in{cursor:crosshair}
 .fl-wrap.drawing .fe{pointer-events:none;opacity:.75}
-.fl-hint{background:#fff3c4;color:#5c4200;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:14px;font-weight:600}
+.fl-hint{background:#fff3c4;color:#5c4200;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.fl-hint span{flex:1;min-width:220px}
+.fl-tools .fl-ur{min-width:0}.fl-tools .fl-ur:disabled{opacity:.4}
 .fl-it.lab{font-size:clamp(9px,1.1vw,13px);letter-spacing:.04em;overflow:hidden;white-space:nowrap;padding:0 4px}
 .fe.lab b{font-size:clamp(10px,1.2vw,14px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;padding:0 4px}
 html.night .fl-hint{background:#efe0bd}

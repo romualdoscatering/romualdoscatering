@@ -3111,7 +3111,11 @@ document.addEventListener('click', e => {
 });
 
 /* Floor editor (#/r/floor): drag tables, resize from the corner, edit number, seats and shape; Save writes the whole layout */
-const FL = { items: [], sel: null, area: 'Dining', dirty: false, draw: null, draftAt: null };
+const FL = { items: [], sel: null, area: 'Dining', dirty: false, draw: null, draftAt: null, undo: [], redo: [] };
+// Undo / Redo: a copy of the layout is kept before every change (up to 100 steps)
+function flSnap(prev) { FL.undo.push(prev || JSON.stringify(FL.items)); if (FL.undo.length > 100) FL.undo.shift(); FL.redo = []; }
+function flStep(from, to) { if (!from.length) return; to.push(JSON.stringify(FL.items)); FL.items = JSON.parse(from.pop()); FL.sel = null; FL.dirty = true; flPaint(); }
+const flResetHistory = () => { FL.undo = []; FL.redo = []; FL._pre = null; };
 // Drafts: every change is kept on this device, so a reload, an app update or a closed tab loses nothing before Save layout
 const FL_DRAFT = () => 'rom-floor-draft:' + (S.user?.id || '');
 function flDraftSave() { try { FL.draftAt = Date.now(); localStorage.setItem(FL_DRAFT(), JSON.stringify({ at: FL.draftAt, area: FL.area, items: FL.items })); } catch (e) {} }
@@ -3125,7 +3129,7 @@ routes['r/floor'] = async () => {
     const d = flDraftLoad();
     if (d && Array.isArray(d.items)) { FL.items = d.items; FL.area = d.area || FL.area; FL.dirty = true; FL.draftAt = d.at; FL.restored = true; }
     else FL.items = items.map(t => ({ ...t, x: num(t.x), y: num(t.y), w: num(t.w), h: num(t.h) }));
-    FL.sel = null;
+    FL.sel = null; flResetHistory();
   }
   const areas = floorAreas(FL.items); if (!areas.includes(FL.area)) FL.area = areas[0] || 'Dining';
   return flEditorHtml();
@@ -3139,9 +3143,9 @@ function flEditorHtml() {
     ${FL.dirty ? `<div class="fl-draft"><span>${FL.restored ? `<b>Your unsaved draft is back</b> (last change ${new Date(FL.draftAt || Date.now()).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}).` : '<b>Draft saved on this device.</b>'} The POS keeps the old layout until you tap Save layout.</span><button type="button" class="ghost" data-act="flDiscard">Discard draft</button></div>` : ''}
     <p class="small mut">Drag a table to move it, drag its corner to resize. Tap it to change its number, seats or shape. ${nT} table${nT === 1 ? '' : 's'}.</p>
     <div class="fl-tools"><div class="seg">${areas.map(a => `<button type="button" class="${FL.area === a ? 'on' : ''}" data-flarea="${esc(a)}">${esc(a)}</button>`).join('')}<button type="button" data-act="flNewArea" title="Another room or floor">＋ Area</button></div>
-      <span class="sp"></span><button type="button" data-act="flAdd" data-kind="table">＋ Table</button><button type="button" data-act="flAdd" data-kind="label">＋ Label</button><button type="button" class="${FL.draw === 'wall' ? 'pri' : ''}" data-act="flDraw" data-kind="wall">${FL.draw === 'wall' ? 'Done drawing' : '＋ Wall'}</button><button type="button" class="${FL.draw === 'divider' ? 'pri' : ''}" data-act="flDraw" data-kind="divider">${FL.draw === 'divider' ? 'Done drawing' : '＋ Divider'}</button><button type="button" class="ghost" data-act="flQuick">Quick add…</button></div>
-    <div class="fl-ed">
-      ${FL.draw ? `<div class="fl-hint">Drag on the floor to draw a ${FL.draw}. Lines snap straight across or straight down. Tap Done drawing when finished.</div>` : ''}<div class="fl-wrap${FL.draw ? ' drawing' : ''}" id="flCanvas">${floorCanvas(FL.items, FL.area, t => isWall(t) ? `<div class="fe fw ${t.shape}${(t.id || t._k) === FL.sel ? ' sel' : ''}" data-fl="${t.id || t._k}" title="${t.shape === 'divider' ? 'Divider' : 'Wall'}"><i class="fe-rs" data-flrs></i></div>` : `<div class="fe ${t.kind === 'label' ? 'lab' : t.shape}${(t.id || t._k) === FL.sel ? ' sel' : ''}" data-fl="${t.id || t._k}"><b>${esc(t.label)}</b>${t.kind !== 'label' && t.seats ? `<small>${t.seats} seats</small>` : ''}<i class="fe-rs" data-flrs></i></div>`)}</div>
+      <span class="sp"></span><button type="button" class="ghost fl-ur" data-act="flUndo" title="Undo the last change (Ctrl+Z)"${FL.undo.length ? '' : ' disabled'}>↶ Undo</button><button type="button" class="ghost fl-ur" data-act="flRedo" title="Redo (Ctrl+Y)"${FL.redo.length ? '' : ' disabled'}>↷ Redo</button><button type="button" data-act="flAdd" data-kind="table">＋ Table</button><button type="button" data-act="flAdd" data-kind="label">＋ Label</button><button type="button" class="${FL.draw === 'wall' ? 'pri' : ''}" data-act="flDraw" data-kind="wall">${FL.draw === 'wall' ? 'Done drawing' : '＋ Wall'}</button><button type="button" class="${FL.draw === 'divider' ? 'pri' : ''}" data-act="flDraw" data-kind="divider">${FL.draw === 'divider' ? 'Done drawing' : '＋ Divider'}</button><button type="button" class="ghost" data-act="flQuick">Quick add…</button></div>
+    ${FL.draw ? `<div class="fl-hint"><span>Drag on the floor to draw a ${FL.draw}. Lines snap straight across or straight down. Made a mistake? Tap <b>Undo</b>. Tap Done drawing when finished.</span><button type="button" class="ghost" data-act="flUndo"${FL.undo.length ? '' : ' disabled'}>↶ Undo last line</button></div>` : ''}
+    <div class="fl-ed"><div class="fl-wrap${FL.draw ? ' drawing' : ''}" id="flCanvas">${floorCanvas(FL.items, FL.area, t => isWall(t) ? `<div class="fe fw ${t.shape}${(t.id || t._k) === FL.sel ? ' sel' : ''}" data-fl="${t.id || t._k}" title="${t.shape === 'divider' ? 'Divider' : 'Wall'}"><i class="fe-rs" data-flrs></i></div>` : `<div class="fe ${t.kind === 'label' ? 'lab' : t.shape}${(t.id || t._k) === FL.sel ? ' sel' : ''}" data-fl="${t.id || t._k}"><b>${esc(t.label)}</b>${t.kind !== 'label' && t.seats ? `<small>${t.seats} seats</small>` : ''}<i class="fe-rs" data-flrs></i></div>`)}</div>
       <div class="card fl-side">${s && isWall(s) ? `<h3>${s.shape === 'divider' ? 'Divider' : 'Wall'}</h3>
         <div class="fl-shape">${[['wall', 'Wall'], ['divider', 'Divider']].map(([k, l]) => `<button type="button" class="${s.shape === k ? 'on' : ''}" data-flwall="${k}">${l}</button>`).join('')}</div>
         <p class="small mut">Drag it to move. Drag its end to make it longer or shorter.</p>
@@ -3168,41 +3172,50 @@ function flFree(w, h) {   // first empty spot on a 5% grid
 ACT.flAdd = el => {
   const lab = el.dataset.kind === 'label', w = lab ? 16 : 10, h = lab ? 7 : 14, p = flFree(w, h);
   const t = { _k: flKey(), area: FL.area, kind: lab ? 'label' : 'table', label: lab ? 'Counter' : flNextNo(), seats: lab ? null : 4, shape: 'square', w, h, ...p };
-  FL.items.push(t); FL.sel = t._k; FL.dirty = true; flPaint();
+  flSnap(); FL.items.push(t); FL.sel = t._k; FL.dirty = true; flPaint();
 };
 ACT.flQuick = () => {
   const n = parseInt(prompt('How many tables to add?', '8'), 10); if (!n || n < 1 || n > 60) return;
   const seats = parseInt(prompt('Seats per table?', '4'), 10) || 4;
-  for (let i = 0; i < n; i++) { const p = flFree(10, 14); FL.items.push({ _k: flKey(), area: FL.area, kind: 'table', label: flNextNo(), seats, shape: 'square', w: 10, h: 14, ...p }); }
+  flSnap(); for (let i = 0; i < n; i++) { const p = flFree(10, 14); FL.items.push({ _k: flKey(), area: FL.area, kind: 'table', label: flNextNo(), seats, shape: 'square', w: 10, h: 14, ...p }); }
   FL.dirty = true; flPaint();
 };
-ACT.flDiscard = () => { if (!confirm('Discard the unsaved changes and go back to the saved layout?')) return; flDraftClear(); FL.dirty = false; FL.restored = false; FL.sel = null; FL.draw = null; refresh(); };
+ACT.flDiscard = () => { if (!confirm('Discard the unsaved changes and go back to the saved layout?')) return; flDraftClear(); FL.dirty = false; FL.restored = false; FL.sel = null; FL.draw = null; flResetHistory(); refresh(); };
+ACT.flUndo = () => flStep(FL.undo, FL.redo);
+ACT.flRedo = () => flStep(FL.redo, FL.undo);
+document.addEventListener('keydown', e => {
+  if (current !== 'r/floor' || !(e.ctrlKey || e.metaKey) || e.target.closest('input,textarea,select')) return;
+  const k = e.key.toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); ACT.flUndo(); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); ACT.flRedo(); }
+});
 ACT.flDraw = el => { FL.draw = FL.draw === el.dataset.kind ? null : el.dataset.kind; FL.sel = null; flPaint(); };
-ACT.flTurn = () => { const s = flGet(FL.sel); if (!s) return; const cx = s.x + s.w / 2, cy = s.y + s.h / 2, horiz = wallH(s);
+ACT.flTurn = () => { const s = flGet(FL.sel); if (!s) return; flSnap(); const cx = s.x + s.w / 2, cy = s.y + s.h / 2, horiz = wallH(s);
   const len = horiz ? s.w * 16 / 10 : s.h * 10 / 16, th = horiz ? s.h : s.w * 16 / 10;   // keep the same length and thickness on screen
   if (horiz) { s.w = Math.max(0.3, th * 10 / 16); s.h = Math.min(100, len); } else { s.h = Math.max(0.3, th); s.w = Math.min(100, len * 10 / 16); }
   s.x = Math.max(0, Math.min(100 - s.w, cx - s.w / 2)); s.y = Math.max(0, Math.min(100 - s.h, cy - s.h / 2)); FL.dirty = true; flPaint(); };
 ACT.flNewArea = () => { const a = (prompt('Name of the area (e.g. Al fresco, 2nd floor)') || '').trim().slice(0, 30); if (!a) return; FL.area = a; FL.sel = null; flPaint(); };
-ACT.flDup = () => { const s = flGet(FL.sel); if (!s) return; const p = flFree(s.w, s.h); const t = { ...s, id: undefined, _k: flKey(), ...p, label: isTbl(s) ? flNextNo() : s.label }; FL.items.push(t); FL.sel = t._k; FL.dirty = true; flPaint(); };
-ACT.flDel = () => { const s = flGet(FL.sel); if (!s) return; FL.items = FL.items.filter(t => t !== s); FL.sel = null; FL.dirty = true; flPaint(); };
+ACT.flDup = () => { const s = flGet(FL.sel); if (!s) return; flSnap(); const p = flFree(s.w, s.h); const t = { ...s, id: undefined, _k: flKey(), ...p, label: isTbl(s) ? flNextNo() : s.label }; FL.items.push(t); FL.sel = t._k; FL.dirty = true; flPaint(); };
+ACT.flDel = () => { const s = flGet(FL.sel); if (!s) return; flSnap(); FL.items = FL.items.filter(t => t !== s); FL.sel = null; FL.dirty = true; flPaint(); };
 ACT.flSave = async () => {
   const bad = FL.items.find(t => !String(t.label || '').trim()); if (bad) return toast('Every table needs a number or name', true);
   await db.rpc('floor_save', { p_items: FL.items.map(t => ({ id: t.id || null, area: t.area || 'Dining', kind: t.kind, label: String(t.label).trim(), seats: t.seats || null, shape: t.shape, x: +t.x.toFixed(2), y: +t.y.toFixed(2), w: +t.w.toFixed(2), h: +t.h.toFixed(2) })) });
-  FL.dirty = false; FL.restored = false; flDraftClear(); POS.tables = null; toast('Floor plan saved'); refresh();
+  FL.dirty = false; FL.restored = false; flDraftClear(); flResetHistory(); POS.tables = null; toast('Floor plan saved'); refresh();
 };
 document.addEventListener('click', e => {
   if (current !== 'r/floor') return;
-  const wl = e.target.closest('[data-flwall]'); if (wl) { const s = flGet(FL.sel); if (s) { s.shape = wl.dataset.flwall; s.label = s.shape === 'divider' ? 'Divider' : 'Wall'; FL.dirty = true; flPaint(); } return; }
+  const wl = e.target.closest('[data-flwall]'); if (wl) { const s = flGet(FL.sel); if (s && s.shape !== wl.dataset.flwall) { flSnap(); s.shape = wl.dataset.flwall; s.label = s.shape === 'divider' ? 'Divider' : 'Wall'; FL.dirty = true; flPaint(); } return; }
   const a = e.target.closest('[data-flarea]'), sh = e.target.closest('[data-flshape]');
   if (a) { FL.area = a.dataset.flarea; FL.sel = null; flPaint(); }
-  else if (sh) { const s = flGet(FL.sel); if (s) { s.shape = sh.dataset.flshape; if (s.shape === 'long' && s.w < 18) s.w = Math.min(100 - s.x, 22); FL.dirty = true; flPaint(); } }
+  else if (sh) { const s = flGet(FL.sel); if (s && s.shape !== sh.dataset.flshape) { flSnap(); s.shape = sh.dataset.flshape; if (s.shape === 'long' && s.w < 18) s.w = Math.min(100 - s.x, 22); FL.dirty = true; flPaint(); } }
 });
 document.addEventListener('input', e => {
   const f = e.target.dataset?.flf; if (!f || current !== 'r/floor') return; const s = flGet(FL.sel); if (!s) return;
+  if (FL._pre) { flSnap(FL._pre); FL._pre = null; }
   s[f] = f === 'seats' ? (parseInt(e.target.value, 10) || null) : e.target.value; FL.dirty = true; flDraftSave();
+  const ub = document.querySelector('[data-act="flUndo"]'); if (ub) ub.disabled = false;
   const el = document.querySelector(`[data-fl="${FL.sel}"] b`); if (el && f === 'label') el.textContent = e.target.value;
   const sv = document.querySelector('[data-act="flSave"]'); if (sv) { sv.disabled = false; sv.textContent = 'Save layout'; }
 });
+document.addEventListener('focusin', e => { if (e.target.dataset?.flf && current === 'r/floor') FL._pre = JSON.stringify(FL.items); });
 document.addEventListener('change', e => { if (e.target.dataset?.flf === 'area' && current === 'r/floor') { const s = flGet(FL.sel); if (s) { s.area = (e.target.value || 'Dining').trim(); FL.area = s.area; flPaint(); } } });
 // Drag to move, drag the corner to resize (mouse, finger or pen); snaps to whole percents
 document.addEventListener('pointerdown', e => {
@@ -3216,14 +3229,14 @@ document.addEventListener('pointerdown', e => {
     g = Math.abs(dx) >= Math.abs(dy) ? { x: Math.min(x0, x1), y: Math.max(0, y0 - thH / 2), w: Math.abs(x1 - x0), h: thH } : { x: Math.max(0, x0 - thW / 2), y: Math.min(y0, y1), w: thW, h: Math.abs(y1 - y0) };
     Object.assign(pv.style, { left: g.x + '%', top: g.y + '%', width: g.w + '%', height: g.h + '%' }); };
   const up = () => { removeEventListener('pointermove', mv, true); removeEventListener('pointerup', up, true); pv.remove();
-    if (g && Math.max(g.w * 16 / 10, g.h) >= 2) { const t = { _k: flKey(), area: FL.area, kind: 'wall', label: kind === 'divider' ? 'Divider' : 'Wall', seats: null, shape: kind, x: +g.x.toFixed(2), y: +g.y.toFixed(2), w: +Math.max(0.3, g.w).toFixed(2), h: +Math.max(0.3, g.h).toFixed(2) }; FL.items.push(t); FL.dirty = true; flPaint(); } };
+    if (g && Math.max(g.w * 16 / 10, g.h) >= 2) { const t = { _k: flKey(), area: FL.area, kind: 'wall', label: kind === 'divider' ? 'Divider' : 'Wall', seats: null, shape: kind, x: +g.x.toFixed(2), y: +g.y.toFixed(2), w: +Math.max(0.3, g.w).toFixed(2), h: +Math.max(0.3, g.h).toFixed(2) }; flSnap(); FL.items.push(t); FL.dirty = true; flPaint(); } };
   addEventListener('pointermove', mv, true); addEventListener('pointerup', up, true);
 }, true);
 document.addEventListener('pointerdown', e => {
   if (current !== 'r/floor' || FL.draw) return;
   const box = e.target.closest('[data-fl]'); if (!box) return;
   const t = flGet(box.dataset.fl), cv = $('#flCanvas .fl-in'); if (!t || !cv) return;
-  e.preventDefault(); const r = cv.getBoundingClientRect(), rs = !!e.target.closest('[data-flrs]'), x0 = e.clientX, y0 = e.clientY, o = { ...t }; let moved = false;
+  e.preventDefault(); const r = cv.getBoundingClientRect(), rs = !!e.target.closest('[data-flrs]'), x0 = e.clientX, y0 = e.clientY, o = { ...t }, before = JSON.stringify(FL.items); let moved = false;
   if (FL.sel !== box.dataset.fl) { FL.sel = box.dataset.fl; document.querySelectorAll('.fe.sel').forEach(n => n.classList.remove('sel')); box.classList.add('sel'); }
   const wrap = box.parentElement;
   const mv = ev => {
@@ -3232,7 +3245,7 @@ document.addEventListener('pointerdown', e => {
     else if (rs) { t.w = Math.round(Math.max(3, Math.min(100 - t.x, o.w + dx))); t.h = Math.round(Math.max(3, Math.min(100 - t.y, o.h + dy))); wrap.style.width = t.w + '%'; wrap.style.height = t.h + '%'; }
     else { t.x = Math.round(Math.max(0, Math.min(100 - t.w, o.x + dx))); t.y = Math.round(Math.max(0, Math.min(100 - t.h, o.y + dy))); wrap.style.left = t.x + '%'; wrap.style.top = t.y + '%'; }
   };
-  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); if (moved) FL.dirty = true; flPaint(); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); if (moved) { flSnap(before); FL.dirty = true; } flPaint(); };
   addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
 });
 window.addEventListener('beforeunload', e => { if (FL.dirty && current === 'r/floor') { e.preventDefault(); e.returnValue = ''; } });
