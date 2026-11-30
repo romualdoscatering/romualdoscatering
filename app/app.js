@@ -1443,7 +1443,7 @@ routes['c/recipes'] = async arg => {
   const list = S.dishes.filter(d => d.active).filter(d => tab === 'all' || (tab === 'standard' ? d.standard : tab === 'none' ? !recipes[d.id] && d.standard : recipes[d.id]?.status === tab));
   return `<h1>Dishes & recipes</h1><p class="lede">A dish's recipe lists what to buy for one batch: one large tray (10–12 guests, planned at 10), or one guest for rice, drinks and fruit. Only <b>verified</b> recipes are used for purchase requests.</p>
    <div class="seg">${tabs.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${(k === 'standard' ? isDish : tab === k) ? 'on' : ''}">${l}</a>`).join('')}</div>
-   ${tab === 'cleanup' ? await cleanupHtml() : tab === 'costing' ? (await tierCardHtml()) + costingTab(recipes, rl) : `<div class="seg rfil"><span class="mut small">Show</span>${filters.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><input class="search" placeholder="Search dishes…" data-filter=".dgroup .li">
+   ${tab === 'cleanup' ? await cleanupHtml() : tab === 'costing' ? costSheetCard() + (await tierCardHtml()) + costingTab(recipes, rl) : `<div class="seg rfil"><span class="mut small">Show</span>${filters.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><input class="search" placeholder="Search dishes…" data-filter=".dgroup .li">
    ${(g => g.length > 2 ? `<div class="jump">${g.map(([head], i) => `<button type="button" data-jump="g${i}">${esc(head.replace('Main · ', ''))}</button>`).join('')}</div>` : '')(dishGroups(list))}
    ${dishGroups(list).map(([head, ds], i) => `<section class="dgroup" data-group id="g${i}"><h3>${esc(head)} <span class="cnt">${ds.length}</span></h3><div class="list">${ds.map(d => `<a class="li" href="#/c/recipe/${d.id}"><div class="li-main"><b>${esc(d.name)}</b><span class="mut small">chosen ${d.times_booked}×${d.tray_price ? ' · tray ' + peso(d.tray_price) : ''}${costTag(d)}</span></div>${recipes[d.id] ? chip(recipes[d.id].status === 'verified' ? 'Verified' : 'Draft', recipes[d.id].status === 'verified' ? 'ok' : 'warn') : chip('No recipe', 'mut')}</a>`).join('')}</div></section>`).join('') || '<div class="empty">None.</div>'}`}`;
 };
@@ -1578,6 +1578,235 @@ const PACKAGES = [
   { k: 'p990', tier: 'premium', price: 990, slots: ['Soup', 'Assorted appetizers', 'Chicken', 'Pork', 'Beef / fish', 'Veggies', 'Pasta / noodle', 'Rice', 'Dessert'], note: '2–3 desserts · min. 50 pax' },
 ];
 let COST_ROWS = [], KSORT = ['name', true], KFILT = 'all';
+/* ================= Costing worksheet: download all dishes + ingredients as one Excel file, edit, upload back ================= */
+// Tiny .xlsx writer/reader (no library): the writer stores files uncompressed; the reader also unpacks Excel's / Google Sheets' compressed files.
+const XL = (() => {
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const enc = s => new TextEncoder().encode(s), dec = b => new TextDecoder().decode(b);
+  function zip(files) {   // files: [[name, string]] → Uint8Array (stored)
+    const parts = [], cd = []; let off = 0;
+    files.forEach(([name, text]) => {
+      const n = enc(name), d = enc(text), c = crc32(d), h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+      h.setUint32(14, c, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, n.length, true);
+      parts.push(new Uint8Array(h.buffer), n, d);
+      const e = new DataView(new ArrayBuffer(46)); e.setUint32(0, 0x02014b50, true); e.setUint16(4, 20, true); e.setUint16(6, 20, true); e.setUint16(8, 0x0800, true);
+      e.setUint32(16, c, true); e.setUint32(20, d.length, true); e.setUint32(24, d.length, true); e.setUint16(28, n.length, true); e.setUint32(42, off, true);
+      cd.push(new Uint8Array(e.buffer), n); off += 30 + n.length + d.length;
+    });
+    const cdLen = cd.reduce((a, x) => a + x.length, 0), end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, cdLen, true); end.setUint32(16, off, true);
+    const all = [...parts, ...cd, new Uint8Array(end.buffer)], out = new Uint8Array(all.reduce((a, x) => a + x.length, 0)); let p = 0; all.forEach(x => { out.set(x, p); p += x.length; }); return out;
+  }
+  async function unzip(buf) {   // → { name: Uint8Array }
+    const b = new Uint8Array(buf), v = new DataView(b.buffer, b.byteOffset, b.byteLength); let e = b.length - 22;
+    while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('This is not an Excel (.xlsx) file.');
+    const count = v.getUint16(e + 10, true); let p = v.getUint32(e + 16, true); const out = {};
+    for (let i = 0; i < count; i++) {
+      const method = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true), lo = v.getUint32(p + 42, true);
+      const name = dec(b.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
+      const ds = lo + 30 + v.getUint16(lo + 26, true) + v.getUint16(lo + 28, true), raw = b.subarray(ds, ds + size);
+      out[name] = method === 0 ? raw : new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    }
+    return out;
+  }
+  const xe = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const col = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; };
+  // cell: string | number | null | {f: formula, s: style} | {v, s}
+  function sheetXml(sh) {
+    const rows = sh.rows.map((r, ri) => `<row r="${ri + 1}">${r.map((c, ci) => {
+      if (c === null || c === undefined || c === '') return ''; const ref = col(ci) + (ri + 1), o = typeof c === 'object' ? c : { v: c }, s = o.s ? ` s="${o.s}"` : '';
+      if (o.f) return `<c r="${ref}"${s}><f>${xe(o.f)}</f></c>`;
+      return typeof o.v === 'number' ? `<c r="${ref}"${s}><v>${o.v}</v></c>` : `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xe(o.v)}</t></is></c>`;
+    }).join('')}</row>`).join('');
+    const cols = sh.widths ? `<cols>${sh.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : '';
+    const pane = sh.freeze ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${sh.freeze}" topLeftCell="A${sh.freeze + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` : '';
+    const dv = sh.list ? `<dataValidations count="1"><dataValidation type="list" allowBlank="1" showErrorMessage="0" sqref="${sh.list.ref}"><formula1>${xe(sh.list.src)}</formula1></dataValidation></dataValidations>` : '';
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${pane}${cols}<sheetData>${rows}</sheetData>${sh.filter ? `<autoFilter ref="${sh.filter}"/>` : ''}${dv}</worksheet>`;
+  }
+  // styles: 0 normal · 1 header · 2 money · 3 percent · 4 formula money (grey) · 5 title · 6 wrap text · 7 qty
+  const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="0.0%"/></numFmts>
+<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="14"/><color rgb="FF1A2C54"/><name val="Calibri"/></font></fonts>
+<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1A2C54"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1EEE4"/></patternFill></fill></fills>
+<borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>
+<cellXfs count="8"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/><xf numFmtId="164" fillId="3" applyNumberFormat="1" applyFill="1"/><xf fontId="2" applyFont="1"/><xf applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf><xf numFmtId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  function build(sheets) {
+    const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`;
+    const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+    const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s, i) => `<sheet name="${xe(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>${sheets.some(s => s.filter) ? `<definedNames>${sheets.map((s, i) => s.filter ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${xe(s.name)}'!$${s.filter.replace(':', ':$').replace(/([A-Z]+)(\d+)/g, '$1$$$2')}</definedName>` : '').join('')}</definedNames>` : ''}<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`;
+    const wbr = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+    return zip([['[Content_Types].xml', ct], ['_rels/.rels', rels], ['xl/workbook.xml', wb], ['xl/_rels/workbook.xml.rels', wbr], ['xl/styles.xml', STYLES], ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s)])]);
+  }
+  async function read(buf) {   // → { sheetName: [[cell values]] } (formulas give their last computed value)
+    const f = await unzip(buf), X = s => new DOMParser().parseFromString(dec(s), 'application/xml'), T = el => [...el.getElementsByTagName('t')].map(t => t.textContent).join('');
+    if (!f['xl/workbook.xml']) throw new Error('This is not an Excel (.xlsx) file.');
+    const ss = f['xl/sharedStrings.xml'] ? [...X(f['xl/sharedStrings.xml']).getElementsByTagName('si')].map(T) : [];
+    const rel = {}; if (f['xl/_rels/workbook.xml.rels']) [...X(f['xl/_rels/workbook.xml.rels']).getElementsByTagName('Relationship')].forEach(r => rel[r.getAttribute('Id')] = r.getAttribute('Target'));
+    const out = {};
+    [...X(f['xl/workbook.xml']).getElementsByTagName('sheet')].forEach(sh => {
+      const id = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'), tgt = (rel[id] || '').replace(/^\/?(xl\/)?/, '');
+      const file = f['xl/' + tgt]; if (!file) return; const rows = [];
+      [...X(file).getElementsByTagName('row')].forEach(r => {
+        const ri = +r.getAttribute('r') - 1, row = rows[ri] = [];
+        [...r.getElementsByTagName('c')].forEach(c => {
+          const ref = c.getAttribute('r') || '', ci = [...ref.replace(/\d+/g, '')].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1, t = c.getAttribute('t'), vEl = c.getElementsByTagName('v')[0];
+          row[ci] = t === 's' ? ss[+vEl?.textContent] ?? '' : t === 'inlineStr' ? T(c) : t === 'str' || t === 'b' ? (vEl?.textContent ?? '') : vEl ? Number(vEl.textContent) : '';
+        });
+      });
+      out[sh.getAttribute('name')] = rows;
+    });
+    return out;
+  }
+  return { build, read, col };
+})();
+
+// Sheets: How to use · Ingredients (name, unit, price) · Recipes (one row per ingredient, cost by formula) · Dish costs (totals by formula)
+async function costSheetBuild() {
+  const [rs, rl] = await Promise.all([db.select('recipes', { cols: 'dish_id,status,batch_serves' }), db.select('recipe_lines', { cols: 'dish_id,item_id,qty' })]);
+  const R = Object.fromEntries(rs.map(r => [r.dish_id, r])), by = {}; rl.forEach(l => (by[l.dish_id] ||= []).push(l));
+  const NFC = new Set(NONFOOD_CATS), items = S.items.filter(i => i.active !== false && !NFC.has(i.category)).sort((a, b) => a.name.localeCompare(b.name));
+  const dishes = dishGroups(S.dishes.filter(d => d.active)).flatMap(([g, ds]) => ds.map(d => [g, d]));
+  const H = l => ({ v: l, s: 1 }), N = items.length + 1;
+  const ing = [['Ingredient', 'Unit', 'Price per unit (₱)', 'Category'].map(H), ...items.map(i => [i.name, i.stock_unit, { v: num(i.last_cost), s: 2 }, i.category || ''])];
+  const rec = [['Dish', 'Group', 'Batch serves', 'Ingredient', 'Qty', 'Unit', 'Price (₱)', 'Line cost (₱)', 'Recipe status'].map(H)];
+  dishes.forEach(([g, d]) => {
+    const r = R[d.id], ls = (by[d.id] || []).sort((a, b) => itemName(a.item_id).localeCompare(itemName(b.item_id))), st = r ? (r.status === 'verified' ? 'Verified' : 'Draft') : 'No recipe';
+    (ls.length ? ls : [null]).forEach(l => { const n = rec.length + 1;
+      rec.push([d.name, g, { v: num(r?.batch_serves) || HOUSE.pax, s: 7 }, l ? itemName(l.item_id) : '', l ? { v: num(l.qty), s: 7 } : '',
+        { f: `IF(D${n}="","",IFERROR(VLOOKUP(D${n},Ingredients!$A$2:$C$5000,2,FALSE),"new?"))` }, { f: `IF(D${n}="","",IFERROR(VLOOKUP(D${n},Ingredients!$A$2:$C$5000,3,FALSE),0))`, s: 4 },
+        { f: `IF(D${n}="","",IFERROR(E${n}*G${n},0))`, s: 4 }, st]); });
+  });
+  const cost = [['Dish', 'Group', 'Batch serves', 'Food cost per batch (₱)', 'Food cost per guest (₱)', 'Tray price now (₱)', 'Food cost % of tray', 'Ingredients listed', 'Recipe status'].map(H)];
+  dishes.forEach(([g, d]) => { const n = cost.length + 1, r = R[d.id];
+    cost.push([d.name, g, { f: `IFERROR(INDEX(Recipes!$C:$C,MATCH(A${n},Recipes!$A:$A,0)),"")` }, { f: `SUMIF(Recipes!$A:$A,A${n},Recipes!$H:$H)`, s: 4 }, { f: `IFERROR(D${n}/C${n},"")`, s: 4 },
+      num(d.tray_price) ? { v: num(d.tray_price), s: 2 } : '', { f: `IF(OR(F${n}="",F${n}=0),"",D${n}/F${n})`, s: 3 }, { f: `COUNTIFS(Recipes!$A:$A,A${n},Recipes!$D:$D,"<>")` }, r ? (r.status === 'verified' ? 'Verified' : 'Draft') : 'No recipe']); });
+  const how = [[{ v: "Romualdo's · Costing worksheet", s: 5 }], [`Downloaded ${fmtLong(today())} by ${who()}. ${items.length} ingredients, ${dishes.length} dishes.`], [],
+    ['1. Ingredients tab: fix prices here. One price per ingredient, per its unit (per kg, per L, per pc). A price changed here changes every recipe that uses it.'],
+    ['2. New ingredient? Add a row at the bottom of the Ingredients tab with its name, unit and price, then use that exact name in Recipes.'],
+    ['3. Recipes tab: one row per ingredient. Keep the dish name exactly as it is. To add ingredients to a dish, insert rows under it and copy the dish name.'],
+    ['   Qty is in the ingredient\'s unit (0.25 for 250 g when the unit is kg). Batch serves = guests one batch feeds (a large tray = 10).'],
+    ['   Unit, Price and Line cost fill in by themselves. "new?" in Unit means the name is not on the Ingredients tab: check the spelling.'],
+    ['4. Dish costs tab: totals per dish and food cost % of the current tray price. Read only: it updates as you type.'],
+    ['5. Save as Excel (.xlsx). In Google Sheets: File → Download → Microsoft Excel. Then in the app: Recipes → Costing → Upload worksheet.'],
+    ['   The app shows every change before saving. Changed recipes go back to Draft until the head chef verifies them. Delete a row to remove that ingredient from the dish.'],
+    ['Do not rename the tabs or the column headings.']];
+  return XL.build([
+    { name: 'How to use', rows: how, widths: [140] },
+    { name: 'Ingredients', rows: ing, widths: [34, 9, 18, 22], freeze: 1, filter: `A1:D${N}` },
+    { name: 'Recipes', rows: rec, widths: [32, 18, 12, 30, 9, 9, 11, 13, 13], freeze: 1, filter: `A1:I${rec.length}`, list: { ref: 'D2:D6000', src: `Ingredients!$A$2:$A$5000` } },
+    { name: 'Dish costs', rows: cost, widths: [32, 18, 12, 20, 20, 16, 16, 16, 13], freeze: 1, filter: `A1:I${cost.length}` }]);
+}
+ACT.costSheetDl = async el => {
+  el.disabled = true;
+  try { const b = await costSheetBuild(), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([b], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = `Romualdos costing worksheet ${today()}.xlsx`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); toast('Worksheet downloaded'); }
+  catch (err) { toast(err.message, true); } finally { el.disabled = false; }
+};
+ACT.costSheetUp = () => document.getElementById('costSheetFile')?.click();
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'costSheetFile' || !e.target.files[0]) return; const file = e.target.files[0]; e.target.value = '';
+  try { toast('Reading the worksheet…'); costSheetPreview(costSheetPlan(await XL.read(await file.arrayBuffer())), file.name); }
+  catch (err) { toast(err.message, true); }
+});
+// Compare the file with the app → a plan of changes and a list of problems (nothing is saved yet)
+let CS_PLAN = null;
+function costSheetPlan(wb) {
+  const sh = n => wb[Object.keys(wb).find(k => k.trim().toLowerCase() === n.toLowerCase())];
+  const ING = sh('Ingredients'), REC = sh('Recipes'); if (!ING || !REC) throw new Error('The file needs the "Ingredients" and "Recipes" tabs. Start from Download worksheet.');
+  const hdr = rows => (rows[0] || []).map(x => String(x ?? '').trim().toLowerCase()), at = (h, word) => h.findIndex(x => x.startsWith(word));
+  const s = x => String(x ?? '').trim().replace(/\s+/g, ' '), probs = [], prices = [], newItems = [], changes = [];
+  const ih = hdr(ING), iN = at(ih, 'ingredient'), iU = at(ih, 'unit'), iP = at(ih, 'price'), iC = at(ih, 'category');
+  if (iN < 0 || iP < 0) throw new Error('The Ingredients tab needs its Ingredient and Price columns.');
+  const fileItems = {};   // normName → {name, unit, price, cat, id}
+  ING.slice(1).forEach((r, k) => { if (!r) return; const name = s(r[iN]); if (!name) return; const row = k + 2, key = normName(name);
+    if (fileItems[key]) return probs.push(`Ingredients row ${row}: "${name}" is listed twice; the first one is used.`);
+    const priceTxt = r[iP], price = priceTxt === '' || priceTxt == null ? null : Number(String(priceTxt).replace(/[₱,\s]/g, ''));
+    if (price !== null && !(price >= 0)) return probs.push(`Ingredients row ${row}: "${name}" has a price that is not a number.`);
+    const id = itemIdFromName(name), unit = iU >= 0 ? s(r[iU]) : '';
+    fileItems[key] = { name, unit, price, cat: iC >= 0 ? s(r[iC]) : '', id, row };
+    if (id) { const it = S.itemsById[id]; if (price !== null && Math.abs(price - num(it.last_cost)) > 0.004) prices.push({ id, name: it.name, unit: it.stock_unit, from: num(it.last_cost), to: price });
+      if (unit && normName(unit) !== normName(it.stock_unit)) probs.push(`Ingredients row ${row}: ${it.name} is counted in ${it.stock_unit} in the app; the unit "${unit}" was ignored (change units in the app, not the worksheet).`); }
+    else if (!unit) probs.push(`Ingredients row ${row}: new ingredient "${name}" needs a unit (kg, g, L, pc…); it was skipped.`);
+    else newItems.push(fileItems[key]);
+  });
+  const rh = hdr(REC), cD = at(rh, 'dish'), cB = at(rh, 'batch'), cI = at(rh, 'ingredient'), cQ = at(rh, 'qty');
+  if (cD < 0 || cI < 0 || cQ < 0) throw new Error('The Recipes tab needs its Dish, Ingredient and Qty columns.');
+  const dishOf = {}; S.dishes.filter(d => d.active).forEach(d => dishOf[normName(d.name)] = d);
+  const want = {}; const order = [];
+  REC.slice(1).forEach((r, k) => { if (!r) return; const dn = s(r[cD]), row = k + 2; if (!dn) return;
+    const d = dishOf[normName(dn)]; if (!d) { if (s(r[cI])) probs.push(`Recipes row ${row}: no dish called "${dn}" in the app (dish names must match); skipped.`); return; }
+    const w = want[d.id] ||= (order.push(d.id), { d, serves: null, lines: {} });
+    const bs = cB >= 0 ? Number(r[cB]) : NaN; if (bs > 0 && w.serves === null) w.serves = bs;
+    const iname = s(r[cI]); if (!iname) return;
+    const qTxt = r[cQ], q = qTxt === '' || qTxt == null ? 0 : Number(String(qTxt).replace(/,/g, ''));
+    if (!(q >= 0)) return probs.push(`Recipes row ${row}: ${d.name} · ${iname}: Qty is not a number; skipped.`);
+    const key = normName(iname), id = itemIdFromName(iname) || null, fi = fileItems[key];
+    if (!id && !(fi && fi.unit)) return probs.push(`Recipes row ${row}: ${d.name} · "${iname}" is not an ingredient in the app or on the Ingredients tab; skipped.`);
+    const ref = id || 'new:' + key; if (w.lines[ref] !== undefined) probs.push(`Recipes row ${row}: ${d.name} lists ${iname} twice; the quantities were added up.`);
+    w.lines[ref] = (w.lines[ref] || 0) + q;
+  });
+  return { want, order, prices, newItems, probs, dishOf, fileItems };
+}
+async function costSheetDiff(P) {
+  const [rs, rl] = await Promise.all([db.select('recipes', { cols: 'dish_id,status,batch_serves' }), db.select('recipe_lines', { cols: 'dish_id,item_id,qty' })]);
+  const R = Object.fromEntries(rs.map(r => [r.dish_id, r])), cur = {}; rl.forEach(l => (cur[l.dish_id] ||= {})[l.item_id] = num(l.qty));
+  const out = [];
+  P.order.forEach(id => { const w = P.want[id], has = cur[id] || {}, r = R[id], wl = w.lines, keys = Object.keys(wl);
+    if (!keys.length) return;   // a dish with no ingredient rows is left as it is
+    const add = keys.filter(k => !(k in has)), rm = Object.keys(has).filter(k => !(k in wl)), qty = keys.filter(k => k in has && Math.abs(has[k] - wl[k]) > 0.00005);
+    const serves = w.serves && (!r || Math.abs(num(r.batch_serves) - w.serves) > 0.004) ? w.serves : null;
+    if (!r || add.length || rm.length || qty.length || serves) out.push({ d: w.d, isNew: !r, verified: r?.status === 'verified', add, rm, qty, serves, wl, has }); });
+  return out;
+}
+async function costSheetPreview(P, fname) {
+  P.changes = await costSheetDiff(P); CS_PLAN = P;
+  const nm = k => k.startsWith('new:') ? P.fileItems[k.slice(4)]?.name + ' (new)' : itemName(k);
+  const nothing = !P.prices.length && !P.newItems.length && !P.changes.length;
+  const html = `<div class="modal" id="csModal"><div class="card wide"><div class="row"><h2>Upload: ${esc(fname)}</h2><span class="sp"></span><button type="button" class="ghost" data-act="csClose">Close</button></div>
+   ${nothing ? '<p>No changes: the worksheet matches the app.</p>' : `<p class="small mut">Nothing is saved until you tap <b>Save these changes</b>.${P.changes.some(c => c.verified) ? ' Verified recipes that change go back to <b>Draft</b> until the head chef verifies them again.' : ''}</p>`}
+   ${P.prices.length ? `<h3>Ingredient prices (${P.prices.length})</h3><div class="tw"><table><thead><tr><th>Ingredient</th><th class="n">Now</th><th class="n">New</th></tr></thead><tbody>${P.prices.map(p => `<tr><td>${esc(p.name)} <span class="mut small">per ${esc(p.unit)}</span></td><td class="n">${peso(p.from)}</td><td class="n"><b>${peso(p.to)}</b>${p.from && (p.to / p.from > 1.5 || p.to / p.from < 0.67) ? ' ' + chip('big change: check', 'warn') : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+   ${P.newItems.length ? `<h3>New ingredients (${P.newItems.length})</h3><ul class="small">${P.newItems.map(i => `<li>${esc(i.name)} · ${esc(i.unit)} · ${i.price === null ? 'no price yet' : peso(i.price)}</li>`).join('')}</ul>` : ''}
+   ${P.changes.length ? `<h3>Recipes (${P.changes.length})</h3><div class="cs-list">${P.changes.map(c => `<div class="cs-d"><b>${esc(c.d.name)}</b> ${c.isNew ? chip('new recipe', 'info') : c.verified ? chip('verified → draft', 'warn') : ''}${c.serves ? ` <span class="small mut">serves ${fq(c.serves)}</span>` : ''}
+      <div class="small">${[...c.add.map(k => `<span class="ok-t">+ ${esc(nm(k))} ${fq(c.wl[k])}</span>`), ...c.qty.map(k => `${esc(nm(k))} ${fq(c.has[k])} → <b>${fq(c.wl[k])}</b>`), ...c.rm.map(k => `<span class="bad-t">− ${esc(nm(k))}</span>`)].join(' · ')}</div></div>`).join('')}</div>` : ''}
+   ${P.probs.length ? `<h3>Check these (${P.probs.length})</h3><ul class="small warn-t">${P.probs.slice(0, 80).map(x => `<li>${esc(x)}</li>`).join('')}${P.probs.length > 80 ? `<li>…and ${P.probs.length - 80} more</li>` : ''}</ul>` : ''}
+   <div class="row end">${nothing ? '' : '<button type="button" class="pri" data-act="csApply">Save these changes</button>'}</div></div></div>`;
+  document.getElementById('csModal')?.remove(); document.body.insertAdjacentHTML('beforeend', html);
+}
+ACT.csClose = () => { document.getElementById('csModal')?.remove(); CS_PLAN = null; };
+ACT.csApply = async el => {
+  const P = CS_PLAN; if (!P) return; el.disabled = true; el.textContent = 'Saving…'; let done = 0; const fails = [];
+  try {
+    const newId = {};
+    for (const i of P.newItems) {
+      const row = { name: i.name, category: i.cat || 'Others', stock_unit: i.unit, purchase_unit: i.unit, units_per_purchase: 1, last_cost: i.price || 0 };
+      try { newId[normName(i.name)] = (await db.insert('items', row))[0]?.id; }
+      catch (err) { if (!/duplicate|unique/i.test(err.message || '')) { fails.push(`${i.name}: ${err.message}`); continue; }
+        const [old] = await db.select('items', { cols: 'id', eq: { name: i.name } }); if (old) { await db.update('items', { ...row, active: true }, { id: old.id }); newId[normName(i.name)] = old.id; } }
+    }
+    for (const p of P.prices) { try { await db.update('items', { last_cost: p.to }, { id: p.id }); done++; } catch (err) { fails.push(`${p.name} price: ${err.message}`); } }
+    const idOf = k => k.startsWith('new:') ? newId[k.slice(4)] : k;
+    for (const c of P.changes) {
+      try {
+        if (c.isNew) await db.insert('recipes', { dish_id: c.d.id, batch_serves: c.serves || HOUSE.pax, status: 'draft' });
+        else if (c.serves || c.verified) await db.update('recipes', { ...(c.serves ? { batch_serves: c.serves } : {}), ...(c.verified ? { status: 'draft', verified_by: null, verified_at: null } : {}) }, { dish_id: c.d.id });
+        for (const k of c.rm) await db.remove('recipe_lines', { dish_id: c.d.id, item_id: k });
+        const up = [...c.add, ...c.qty].map(k => ({ dish_id: c.d.id, item_id: idOf(k), qty: c.wl[k] })).filter(x => x.item_id);
+        if (up.length) await db.upsert('recipe_lines', up, 'dish_id,item_id');
+        done++;
+      } catch (err) { fails.push(`${c.d.name}: ${err.message}`); }
+    }
+    await loadMaster(); ACT.csClose();
+    toast(fails.length ? `Saved ${done}; ${fails.length} could not be saved: ${fails.slice(0, 3).join(' · ')}` : `Saved: ${P.prices.length} price${P.prices.length === 1 ? '' : 's'}, ${P.newItems.length} new ingredient${P.newItems.length === 1 ? '' : 's'}, ${P.changes.length} recipe${P.changes.length === 1 ? '' : 's'}`, !!fails.length);
+    refresh();
+  } catch (err) { el.disabled = false; el.textContent = 'Save these changes'; toast(err.message, true); }
+};
+function costSheetCard() {
+  return `<div class="card cs-card"><div class="row"><div><h3 style="margin:0">Costing worksheet</h3><p class="small mut" style="margin:2px 0 0">Every dish and ingredient in one Excel file: fix prices and encode recipes on a computer, then upload it back. You see every change before it is saved.</p></div><span class="sp"></span>
+    <button type="button" class="ghost" data-act="costSheetDl">Download worksheet</button>${canEditMenu() ? '<button type="button" class="pri" data-act="costSheetUp">Upload worksheet</button><input type="file" id="costSheetFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>' : ''}</div></div>`;
+}
+
 function costingTab(recipes, rl) {
   const by = {}; rl.forEach(l => (by[l.dish_id] = by[l.dish_id] || []).push(l));
   COST_ROWS = S.dishes.filter(d => d.active && recipes[d.id] && by[d.id]).map(d => {

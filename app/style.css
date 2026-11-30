@@ -1508,3 +1508,6 @@ nav .ng:first-child{margin-left:0;padding-left:0;border-left:0}
 button.ev-done{background:#2f6b45;border-color:#2f6b45;color:#fff}
 .evb-foot{gap:8px}.evb-foot .sm{margin-left:auto}
 .qt-tot{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end}.qt-tot b{font-size:20px;color:var(--navy)}
+.modal .card.wide{width:min(820px,100%)}
+.cs-card .row{flex-wrap:wrap;gap:8px}.cs-list{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 10px}
+.cs-d{padding:7px 0;border-bottom:1px solid #eee7d6}.cs-d:last-child{border:0}.cs-d .small{margin-top:2px;line-height:1.6}
