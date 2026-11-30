@@ -1398,3 +1398,26 @@ html.night .fe,html.night .fl-wrap .fl-in{background-color:#d0d9e9}
 .kds-sec{display:flex;align-items:center;gap:6px;padding:8px 0;border-top:1px solid #e5e9f0;flex-wrap:wrap}
 .kds-sec button{border-radius:999px;padding:6px 12px;font-size:13px}
 .kds-sec button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+
+/* Floor plan: walls and dividers; labels that fit their box */
+.fl-it.wall{pointer-events:none}
+.fl-it.wall.wall{background:#c9d2e6;border-radius:2px}
+.fl-it.wall.divider.h{background:repeating-linear-gradient(90deg,#9aa6c2 0 8px,transparent 8px 13px)}
+.fl-it.wall.divider.v{background:repeating-linear-gradient(180deg,#9aa6c2 0 8px,transparent 8px 13px)}
+.fl-wrap .fl-it.wall{pointer-events:auto}
+.fe.fw{border:0;border-radius:2px;background:#14213f;padding:0;cursor:grab;overflow:visible;min-width:2px;min-height:2px}
+.fl-it.h .fe.fw.divider{background:repeating-linear-gradient(90deg,#14213f 0 8px,transparent 8px 13px)}
+.fl-it.v .fe.fw.divider{background:repeating-linear-gradient(180deg,#14213f 0 8px,transparent 8px 13px)}
+.fl-wrap .fl-it.wall.wall,.fl-wrap .fl-it.wall.divider.h,.fl-wrap .fl-it.wall.divider.v{background:none}
+.fe.fw.sel{background:#c9a227;box-shadow:0 0 0 3px #e2c77e88}
+.fe.fw .fe-rs{width:16px;height:16px;right:-8px;bottom:-8px;margin:auto;border-radius:50%;background:#c9a227;opacity:0}
+.fe.fw.sel .fe-rs{opacity:1}
+.fl-wrap.drawing .fl-in{cursor:crosshair}
+.fl-wrap.drawing .fe{pointer-events:none;opacity:.75}
+.fl-hint{background:#fff3c4;color:#5c4200;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:14px;font-weight:600}
+.fl-it.lab{font-size:clamp(9px,1.1vw,13px);letter-spacing:.04em;overflow:hidden;white-space:nowrap;padding:0 4px}
+.fe.lab b{font-size:clamp(10px,1.2vw,14px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;padding:0 4px}
+html.night .fl-hint{background:#efe0bd}
+html .fe.fw.wall,html.night .fe.fw.wall{background-color:#14213f}
+html .fe.fw.divider,html.night .fe.fw.divider{background-color:transparent}
+html .fe.fw.sel,html.night .fe.fw.sel{background-color:#c9a227}

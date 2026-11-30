@@ -2245,7 +2245,7 @@ routes['r/pos'] = async arg => {
   else if (arg === 'new' || !POS.order || (POS.order.id && !open.some(o => o.id === POS.order.id))) { POS.order = posBlank(); POS.cash = 0; POS.saved = POS.ver; }
   POS.drawer = false;
   POS.tables = await floorLoad();
-  if (!arg && POS.tables?.some(t => t.kind !== 'label') && !POS.order.lines.length) POS.view = 'floor'; else if (arg) POS.view = 'menu';
+  if (!arg && POS.tables?.some(t => isTbl(t)) && !POS.order.lines.length) POS.view = 'floor'; else if (arg) POS.view = 'menu';
   POS.pick = false; setTimeout(() => readyPoll(true), 0);
   return posHtml();
 };
@@ -2298,7 +2298,7 @@ function posHtml() {
   }[POS.tab] || '';
   return `<div class="pos2 pos3">
    <div class="p-left">
-    <div class="p-bar"><button type="button" class="ic" data-posdrawer title="Open orders and menu">☰</button><span class="p-brand">R</span>${POS.tables?.some(t => t.kind !== 'label') || canFloorEdit() ? `<div class="p-view"><button type="button" class="${floor ? 'on' : ''}" data-posview="floor">Tables</button><button type="button" class="${floor ? '' : 'on'}" data-posview="menu">Menu</button></div>` : ''}
+    <div class="p-bar"><button type="button" class="ic" data-posdrawer title="Open orders and menu">☰</button><span class="p-brand">R</span>${POS.tables?.some(t => isTbl(t)) || canFloorEdit() ? `<div class="p-view"><button type="button" class="${floor ? 'on' : ''}" data-posview="floor">Tables</button><button type="button" class="${floor ? '' : 'on'}" data-posview="menu">Menu</button></div>` : ''}
      ${floor ? posFloorBar() : `<div class="p-tabs">${['All', ...secs].map(x => `<button type="button" class="${!q && POS.sec === x ? 'on' : ''}" data-possec="${esc(x)}">${esc(x)}<em>${x === 'All' ? priced.length : priced.filter(m => m.section === x).length}</em></button>`).join('')}</div>
      <label class="p-find${q ? ' on' : ''}"><span>⌕</span><input placeholder="Find a dish  ( / )" value="${esc(POS.q)}" data-posq autocomplete="off">${q ? '<button type="button" class="clrq" data-posqclear title="Clear">✕</button>' : ''}</label>`}</div>
     ${floor ? `<div class="p-grid fl-grid">${posFloorHtml()}</div>` : `<div class="p-grid">${grid || (posEditor() ? '' : `<div class="p-empty">${q ? `No dish matches “${esc(POS.q)}”.` : 'No dishes here.'}</div>`)}
@@ -2310,7 +2310,7 @@ function posHtml() {
     <div id="posReady">${readyStrip()}</div>
     <div class="p-head"><div class="p-ono"><small>${o.id ? 'Order' : 'New order'}</small><b>#${nextNo}</b></div>
      <div class="p-kind">${Object.entries(KIND_L).map(([k, l]) => `<button type="button" class="${o.kind === k ? 'on' : ''}" data-poskind="${k}"><span>${KIND_I[k]}</span>${l}</button>`).join('')}</div></div>
-    <div class="p-meta">${o.kind === 'dine_in' ? `<label>Table<input data-posf="table_no" value="${esc(o.table_no || '')}" inputmode="numeric" placeholder="—"></label>${POS.tables?.some(t => t.kind !== 'label') ? '<button type="button" class="p-pick" data-pospick>Pick</button>' : ''}` : `<label class="wide">Name<input data-posf="customer" value="${esc(o.customer || '')}" placeholder="Customer"></label>`}
+    <div class="p-meta">${o.kind === 'dine_in' ? `<label>Table<input data-posf="table_no" value="${esc(o.table_no || '')}" inputmode="numeric" placeholder="—"></label>${POS.tables?.some(t => isTbl(t)) ? '<button type="button" class="p-pick" data-pospick>Pick</button>' : ''}` : `<label class="wide">Name<input data-posf="customer" value="${esc(o.customer || '')}" placeholder="Customer"></label>`}
      <span class="who">${esc(first)}</span>${POS.shift ? '<span class="dr ok">Drawer open</span>' : posCash() ? '<button type="button" class="dr btn" data-act="posShift">Open drawer</button>' : '<span class="dr">Drawer closed</span>'}</div>
     ${POS.open.filter(x => x.id !== o.id).length ? `<div class="p-open">${POS.open.filter(x => x.id !== o.id).map(x => `<a href="#/r/pos/${x.id}" title="Switch to this order"><b>${x.table_no ? 'T' + esc(x.table_no) : '#' + x.order_no}</b>${KIND_I[x.kind]} ${peso(x.total).replace('.00', '')}</a>`).join('')}<a href="#/r/pos/new" class="new" title="New order">＋</a></div>` : ''}
     <div class="p-items"><span>${fq(nItems)} item${nItems === 1 ? '' : 's'}</span>${unsent && o.lines.some(l => l.sent_at) ? `<span class="chip warn">${fq(unsent)} not sent yet</span>` : ''}<span class="sp"></span>${o.lines.length && !o.lines.some(l => l.sent_at) ? '<button type="button" class="lnk" data-posclear>Clear order</button>' : ''}</div>
@@ -2686,6 +2686,9 @@ async function readyPoll(force) {
 function readyWatch() { if (READY.timer || !S.user) return; READY.timer = setInterval(() => readyPoll(), current === 'r/pos' ? 5000 : 10000); readyPoll(); }
 
 /* ================= RESTAURANT · FLOOR PLAN (POS tables view + layout editor) ================= */
+const isTbl = t => (t.kind || 'table') === 'table';
+const isWall = t => t.kind === 'wall';
+const wallH = t => t.w * 16 >= t.h * 10;   // horizontal when it is wider than tall on the 16:10 floor
 const canFloorEdit = () => isAdmin() || can('restaurant', 'manager');
 const FL_ST = { free: 'Free', seated: 'Ordering', cooking: 'Cooking', ready: 'Food ready', eating: 'Served' };
 async function floorLoad() { try { return await db.select('pos_tables', { order: [['sort']] }); } catch (e) { return null; } }
@@ -2700,17 +2703,18 @@ function tableState(label, open, board) {
 }
 function floorCanvas(items, area, cell) {
   const list = items.filter(t => (t.area || 'Dining') === area);
-  return `<div class="fl"><div class="fl-in">${list.map(t => `<div class="fl-it ${t.kind === 'label' ? 'lab' : 'tb ' + t.shape}" style="left:${t.x}%;top:${t.y}%;width:${t.w}%;height:${t.h}%">${cell(t)}</div>`).join('')}</div></div>`;
+  return `<div class="fl"><div class="fl-in">${list.map(t => `<div class="fl-it ${isWall(t) ? 'wall ' + t.shape + (wallH(t) ? ' h' : ' v') : t.kind === 'label' ? 'lab' : 'tb ' + t.shape}" style="left:${t.x}%;top:${t.y}%;width:${t.w}%;height:${t.h}%">${cell(t)}</div>`).join('')}</div></div>`;
 }
 const floorAreas = items => [...new Set(items.map(t => t.area || 'Dining'))];
 // POS: the tables view (left side, instead of the menu)
 function posFloorHtml() {
   const items = POS.tables || [], areas = floorAreas(items);
-  if (!items.some(t => t.kind !== 'label')) return `<div class="p-empty fl-none"><b>No floor plan yet</b><span>${canFloorEdit() ? 'Set up the tables once; the cashier then taps a table to open or continue its order.' : 'Ask the owner or a manager to set up the tables. You can still type the table number on the order.'}</span>${canFloorEdit() ? '<a class="btn pri" href="#/r/floor">Set up tables</a>' : ''}</div>`;
+  if (!items.some(t => isTbl(t))) return `<div class="p-empty fl-none"><b>No floor plan yet</b><span>${canFloorEdit() ? 'Set up the tables once; the cashier then taps a table to open or continue its order.' : 'Ask the owner or a manager to set up the tables. You can still type the table number on the order.'}</span>${canFloorEdit() ? '<a class="btn pri" href="#/r/floor">Set up tables</a>' : ''}</div>`;
   if (!areas.includes(POS.area)) POS.area = areas[0];
   const board = READY.board, pick = POS.pick;
   return `${pick ? `<div class="fl-pick">Tap the table for order #${POS.order.order_no || 'new'}<button type="button" data-posview="menu">Cancel</button></div>` : ''}
     ${floorCanvas(items, POS.area, t => {
+      if (isWall(t)) return '';
       if (t.kind === 'label') return `<span>${esc(t.label)}</span>`;
       const s = tableState(t.label, POS.open, board), cur = POS.order.kind === 'dine_in' && POS.order.table_no && String(POS.order.table_no).trim().toLowerCase() === t.label.trim().toLowerCase();
       return `<button type="button" class="ft st-${s.st}${cur ? ' cur' : ''}" data-postable="${esc(t.label)}"><b>${esc(t.label)}</b>
@@ -2755,7 +2759,7 @@ document.addEventListener('click', e => {
 });
 
 /* Floor editor (#/r/floor): drag tables, resize from the corner, edit number, seats and shape; Save writes the whole layout */
-const FL = { items: [], sel: null, area: 'Dining', dirty: false };
+const FL = { items: [], sel: null, area: 'Dining', dirty: false, draw: null };
 routes['r/floor'] = async () => {
   if (!canFloorEdit()) return '<div class="card">Only the owner or a restaurant manager can change the floor plan.</div>';
   const items = await floorLoad();
@@ -2767,27 +2771,31 @@ routes['r/floor'] = async () => {
 function flEditorHtml() {
   const areas = floorAreas(FL.items); if (!areas.includes(FL.area)) areas.push(FL.area);
   const s = FL.items.find(t => t.id === FL.sel || t._k === FL.sel);
-  const nT = FL.items.filter(t => t.kind !== 'label').length;
+  const nT = FL.items.filter(t => isTbl(t)).length;
   return `<div class="row"><h1>Floor plan</h1><span class="sp"></span><a class="btn ghost" href="#/r/pos">Back to POS</a>
       <button type="button" class="pri" data-act="flSave"${FL.dirty ? '' : ' disabled'}>${FL.dirty ? 'Save layout' : 'Saved'}</button></div>
     <p class="small mut">Drag a table to move it, drag its corner to resize. Tap it to change its number, seats or shape. ${nT} table${nT === 1 ? '' : 's'}.</p>
     <div class="fl-tools"><div class="seg">${areas.map(a => `<button type="button" class="${FL.area === a ? 'on' : ''}" data-flarea="${esc(a)}">${esc(a)}</button>`).join('')}<button type="button" data-act="flNewArea" title="Another room or floor">＋ Area</button></div>
-      <span class="sp"></span><button type="button" data-act="flAdd" data-kind="table">＋ Table</button><button type="button" data-act="flAdd" data-kind="label">＋ Label</button><button type="button" class="ghost" data-act="flQuick">Quick add…</button></div>
+      <span class="sp"></span><button type="button" data-act="flAdd" data-kind="table">＋ Table</button><button type="button" data-act="flAdd" data-kind="label">＋ Label</button><button type="button" class="${FL.draw === 'wall' ? 'pri' : ''}" data-act="flDraw" data-kind="wall">${FL.draw === 'wall' ? 'Done drawing' : '＋ Wall'}</button><button type="button" class="${FL.draw === 'divider' ? 'pri' : ''}" data-act="flDraw" data-kind="divider">${FL.draw === 'divider' ? 'Done drawing' : '＋ Divider'}</button><button type="button" class="ghost" data-act="flQuick">Quick add…</button></div>
     <div class="fl-ed">
-      <div class="fl-wrap" id="flCanvas">${floorCanvas(FL.items, FL.area, t => `<div class="fe ${t.kind === 'label' ? 'lab' : t.shape}${(t.id || t._k) === FL.sel ? ' sel' : ''}" data-fl="${t.id || t._k}"><b>${esc(t.label)}</b>${t.kind !== 'label' && t.seats ? `<small>${t.seats} seats</small>` : ''}<i class="fe-rs" data-flrs></i></div>`)}</div>
-      <div class="card fl-side">${s ? `<h3>${s.kind === 'label' ? 'Label' : 'Table'} ${esc(s.label)}</h3>
+      ${FL.draw ? `<div class="fl-hint">Drag on the floor to draw a ${FL.draw}. Lines snap straight across or straight down. Tap Done drawing when finished.</div>` : ''}<div class="fl-wrap${FL.draw ? ' drawing' : ''}" id="flCanvas">${floorCanvas(FL.items, FL.area, t => isWall(t) ? `<div class="fe fw ${t.shape}${(t.id || t._k) === FL.sel ? ' sel' : ''}" data-fl="${t.id || t._k}" title="${t.shape === 'divider' ? 'Divider' : 'Wall'}"><i class="fe-rs" data-flrs></i></div>` : `<div class="fe ${t.kind === 'label' ? 'lab' : t.shape}${(t.id || t._k) === FL.sel ? ' sel' : ''}" data-fl="${t.id || t._k}"><b>${esc(t.label)}</b>${t.kind !== 'label' && t.seats ? `<small>${t.seats} seats</small>` : ''}<i class="fe-rs" data-flrs></i></div>`)}</div>
+      <div class="card fl-side">${s && isWall(s) ? `<h3>${s.shape === 'divider' ? 'Divider' : 'Wall'}</h3>
+        <div class="fl-shape">${[['wall', 'Wall'], ['divider', 'Divider']].map(([k, l]) => `<button type="button" class="${s.shape === k ? 'on' : ''}" data-flwall="${k}">${l}</button>`).join('')}</div>
+        <p class="small mut">Drag it to move. Drag its end to make it longer or shorter.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" class="ghost" data-act="flTurn">Turn</button><button type="button" class="ghost" data-act="flDup">Duplicate</button><button type="button" class="ghost danger" data-act="flDel">Delete</button></div>`
+      : s ? `<h3>${s.kind === 'label' ? 'Label' : 'Table'} ${esc(s.label)}</h3>
         <label>${s.kind === 'label' ? 'Text (e.g. Counter, Door, Kitchen)' : 'Table number or name'}<input data-flf="label" value="${esc(s.label)}" maxlength="30"></label>
         ${s.kind !== 'label' ? `<label>Seats<input data-flf="seats" type="number" min="1" max="40" inputmode="numeric" value="${s.seats || ''}"></label>
         <div class="fl-shape">${[['square', 'Square'], ['round', 'Round'], ['long', 'Long']].map(([k, l]) => `<button type="button" class="${s.shape === k ? 'on' : ''}" data-flshape="${k}">${l}</button>`).join('')}</div>` : ''}
         <label>Area<input data-flf="area" value="${esc(s.area || 'Dining')}" maxlength="30"></label>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" class="ghost" data-act="flDup">Duplicate</button><button type="button" class="ghost danger" data-act="flDel">Delete</button></div>`
-      : `<h3>Tips</h3><ul class="small"><li>Tap <b>＋ Table</b>, then drag it into place.</li><li><b>Quick add</b> lays out many numbered tables at once.</li><li>Use <b>＋ Label</b> for the counter, door, kitchen pass or windows.</li><li>Use <b>＋ Area</b> for a second room or the al fresco side.</li><li>Tap <b>Save layout</b> when done; the POS updates right away.</li></ul>`}</div>
+      : `<h3>Tips</h3><ul class="small"><li>Tap <b>＋ Table</b>, then drag it into place.</li><li><b>Quick add</b> lays out many numbered tables at once.</li><li>Use <b>＋ Label</b> for the counter, door, kitchen pass or windows.</li><li>Use <b>＋ Wall</b> and <b>＋ Divider</b>, then drag on the floor to draw walls and partitions.</li><li>Use <b>＋ Area</b> for a second room or the al fresco side.</li><li>Tap <b>Save layout</b> when done; the POS updates right away.</li></ul>`}</div>
     </div>`;
 }
 function flPaint() { if (current !== 'r/floor') return; const y = scrollY; $('#main').innerHTML = flEditorHtml(); scrollTo(0, y); }
 const flKey = () => 'n' + Math.random().toString(36).slice(2, 9);
 const flGet = k => FL.items.find(t => (t.id || t._k) === k);
-const flNextNo = () => { const n = FL.items.filter(t => t.kind !== 'label').map(t => parseInt(t.label, 10)).filter(x => !isNaN(x)); return String((n.length ? Math.max(...n) : 0) + 1); };
+const flNextNo = () => { const n = FL.items.filter(t => isTbl(t)).map(t => parseInt(t.label, 10)).filter(x => !isNaN(x)); return String((n.length ? Math.max(...n) : 0) + 1); };
 function flFree(w, h) {   // first empty spot on a 5% grid
   const here = FL.items.filter(t => (t.area || 'Dining') === FL.area);
   for (let y = 4; y <= 100 - h; y += 5) for (let x = 4; x <= 100 - w; x += 5)
@@ -2805,8 +2813,13 @@ ACT.flQuick = () => {
   for (let i = 0; i < n; i++) { const p = flFree(10, 14); FL.items.push({ _k: flKey(), area: FL.area, kind: 'table', label: flNextNo(), seats, shape: 'square', w: 10, h: 14, ...p }); }
   FL.dirty = true; flPaint();
 };
+ACT.flDraw = el => { FL.draw = FL.draw === el.dataset.kind ? null : el.dataset.kind; FL.sel = null; flPaint(); };
+ACT.flTurn = () => { const s = flGet(FL.sel); if (!s) return; const cx = s.x + s.w / 2, cy = s.y + s.h / 2, horiz = wallH(s);
+  const len = horiz ? s.w * 16 / 10 : s.h * 10 / 16, th = horiz ? s.h : s.w * 16 / 10;   // keep the same length and thickness on screen
+  if (horiz) { s.w = Math.max(0.3, th * 10 / 16); s.h = Math.min(100, len); } else { s.h = Math.max(0.3, th); s.w = Math.min(100, len * 10 / 16); }
+  s.x = Math.max(0, Math.min(100 - s.w, cx - s.w / 2)); s.y = Math.max(0, Math.min(100 - s.h, cy - s.h / 2)); FL.dirty = true; flPaint(); };
 ACT.flNewArea = () => { const a = (prompt('Name of the area (e.g. Al fresco, 2nd floor)') || '').trim().slice(0, 30); if (!a) return; FL.area = a; FL.sel = null; flPaint(); };
-ACT.flDup = () => { const s = flGet(FL.sel); if (!s) return; const p = flFree(s.w, s.h); const t = { ...s, id: undefined, _k: flKey(), ...p, label: s.kind === 'label' ? s.label : flNextNo() }; FL.items.push(t); FL.sel = t._k; FL.dirty = true; flPaint(); };
+ACT.flDup = () => { const s = flGet(FL.sel); if (!s) return; const p = flFree(s.w, s.h); const t = { ...s, id: undefined, _k: flKey(), ...p, label: isTbl(s) ? flNextNo() : s.label }; FL.items.push(t); FL.sel = t._k; FL.dirty = true; flPaint(); };
 ACT.flDel = () => { const s = flGet(FL.sel); if (!s) return; FL.items = FL.items.filter(t => t !== s); FL.sel = null; FL.dirty = true; flPaint(); };
 ACT.flSave = async () => {
   const bad = FL.items.find(t => !String(t.label || '').trim()); if (bad) return toast('Every table needs a number or name', true);
@@ -2815,6 +2828,7 @@ ACT.flSave = async () => {
 };
 document.addEventListener('click', e => {
   if (current !== 'r/floor') return;
+  const wl = e.target.closest('[data-flwall]'); if (wl) { const s = flGet(FL.sel); if (s) { s.shape = wl.dataset.flwall; s.label = s.shape === 'divider' ? 'Divider' : 'Wall'; FL.dirty = true; flPaint(); } return; }
   const a = e.target.closest('[data-flarea]'), sh = e.target.closest('[data-flshape]');
   if (a) { FL.area = a.dataset.flarea; FL.sel = null; flPaint(); }
   else if (sh) { const s = flGet(FL.sel); if (s) { s.shape = sh.dataset.flshape; if (s.shape === 'long' && s.w < 18) s.w = Math.min(100 - s.x, 22); FL.dirty = true; flPaint(); } }
@@ -2828,7 +2842,21 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => { if (e.target.dataset?.flf === 'area' && current === 'r/floor') { const s = flGet(FL.sel); if (s) { s.area = (e.target.value || 'Dining').trim(); FL.area = s.area; flPaint(); } } });
 // Drag to move, drag the corner to resize (mouse, finger or pen); snaps to whole percents
 document.addEventListener('pointerdown', e => {
-  if (current !== 'r/floor') return;
+  if (current !== 'r/floor' || !FL.draw) return;
+  const cv = e.target.closest('#flCanvas .fl-in'); if (!cv) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const r = cv.getBoundingClientRect(), pt = ev => [Math.max(0, Math.min(100, (ev.clientX - r.left) / r.width * 100)), Math.max(0, Math.min(100, (ev.clientY - r.top) / r.height * 100))];
+  const [x0, y0] = pt(e), kind = FL.draw, thH = kind === 'divider' ? 0.9 : 1.4, thW = thH * 10 / 16;   // same thickness on screen across or down
+  const pv = document.createElement('div'); pv.className = 'fl-it fl-pv'; pv.style.background = kind === 'divider' ? '#9aa6c2' : '#5b6a8c'; pv.style.opacity = '.8'; cv.appendChild(pv); let g = null;
+  const mv = ev => { const [x1, y1] = pt(ev), dx = x1 - x0, dy = (y1 - y0) * 10 / 16;
+    g = Math.abs(dx) >= Math.abs(dy) ? { x: Math.min(x0, x1), y: Math.max(0, y0 - thH / 2), w: Math.abs(x1 - x0), h: thH } : { x: Math.max(0, x0 - thW / 2), y: Math.min(y0, y1), w: thW, h: Math.abs(y1 - y0) };
+    Object.assign(pv.style, { left: g.x + '%', top: g.y + '%', width: g.w + '%', height: g.h + '%' }); };
+  const up = () => { removeEventListener('pointermove', mv, true); removeEventListener('pointerup', up, true); pv.remove();
+    if (g && Math.max(g.w * 16 / 10, g.h) >= 2) { const t = { _k: flKey(), area: FL.area, kind: 'wall', label: kind === 'divider' ? 'Divider' : 'Wall', seats: null, shape: kind, x: +g.x.toFixed(2), y: +g.y.toFixed(2), w: +Math.max(0.3, g.w).toFixed(2), h: +Math.max(0.3, g.h).toFixed(2) }; FL.items.push(t); FL.dirty = true; flPaint(); } };
+  addEventListener('pointermove', mv, true); addEventListener('pointerup', up, true);
+}, true);
+document.addEventListener('pointerdown', e => {
+  if (current !== 'r/floor' || FL.draw) return;
   const box = e.target.closest('[data-fl]'); if (!box) return;
   const t = flGet(box.dataset.fl), cv = $('#flCanvas .fl-in'); if (!t || !cv) return;
   e.preventDefault(); const r = cv.getBoundingClientRect(), rs = !!e.target.closest('[data-flrs]'), x0 = e.clientX, y0 = e.clientY, o = { ...t }; let moved = false;
@@ -2836,7 +2864,8 @@ document.addEventListener('pointerdown', e => {
   const wrap = box.parentElement;
   const mv = ev => {
     const dx = (ev.clientX - x0) / r.width * 100, dy = (ev.clientY - y0) / r.height * 100; if (Math.abs(dx) + Math.abs(dy) > 0.6) moved = true;
-    if (rs) { t.w = Math.round(Math.max(3, Math.min(100 - t.x, o.w + dx))); t.h = Math.round(Math.max(3, Math.min(100 - t.y, o.h + dy))); wrap.style.width = t.w + '%'; wrap.style.height = t.h + '%'; }
+    if (rs && isWall(t)) { if (wallH(o)) t.w = Math.round(Math.max(2, Math.min(100 - t.x, o.w + dx))); else t.h = Math.round(Math.max(2, Math.min(100 - t.y, o.h + dy))); wrap.style.width = t.w + '%'; wrap.style.height = t.h + '%'; }
+    else if (rs) { t.w = Math.round(Math.max(3, Math.min(100 - t.x, o.w + dx))); t.h = Math.round(Math.max(3, Math.min(100 - t.y, o.h + dy))); wrap.style.width = t.w + '%'; wrap.style.height = t.h + '%'; }
     else { t.x = Math.round(Math.max(0, Math.min(100 - t.w, o.x + dx))); t.y = Math.round(Math.max(0, Math.min(100 - t.h, o.y + dy))); wrap.style.left = t.x + '%'; wrap.style.top = t.y + '%'; }
   };
   const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); if (moved) FL.dirty = true; flPaint(); };
@@ -4999,3 +5028,4 @@ async function checkVersion() {
 setInterval(checkVersion, 3 * 60 * 1000);
 document.addEventListener('visibilitychange', checkVersion);
 setTimeout(checkVersion, 15000);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && current === 'r/floor' && FL.draw) { FL.draw = null; flPaint(); } });
