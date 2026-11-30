@@ -1635,3 +1635,4 @@ html.night .segb span{background:#1b2540;color:#e9ecf5;border-color:#33415f}html
 .lg-rsv{background:transparent!important;outline:2px dashed #E89908;outline-offset:-2px}
 .pax-rsv{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 12px;border-radius:12px;background:#fdf6e6;border:1.5px solid #E89908;margin-bottom:8px}
 .pax-rsv div{display:flex;flex-direction:column;gap:2px;font-size:13px}.pax-rsv b{font-size:14px;color:#1A2C54}
+.end-acts{justify-content:flex-end;gap:12px;align-items:center;margin:22px 0 8px;padding-top:14px;border-top:1px dashed var(--line,#d8d2bf)}

@@ -684,7 +684,7 @@ routes['c/event'] = async id => {
   const margin = cost && ev.contract_price ? num(ev.contract_price) - num(cost.total_cost) : null;
   return `${evBar(ev, client)}<div class="row"><a href="#/c/events" class="back">‹ Events</a></div>
   <div id="evlive"></div>
-  <div class="row" id="evhead"><h1>${esc(evClient(ev, client))}</h1>${chip(EVENT_STATUS[ev.status], statusTone(ev.status))}<span class="sp"></span>${doneBtn(ev, 'lg')}<button class="pdf lg" data-act="evPdf" data-id="${ev.id}" title="Print the one-page event sheet: works at any status, for the team's hard copy">Print event sheet (PDF)</button>${delEvBtn({ ...ev, _name: evClient(ev, client) }, 'Delete', 'ghost')}</div>
+  <div class="row" id="evhead"><h1>${esc(evClient(ev, client))}</h1>${chip(EVENT_STATUS[ev.status], statusTone(ev.status))}<span class="sp"></span>${doneBtn(ev, 'lg')}<button class="pdf lg" data-act="evPdf" data-id="${ev.id}" title="Print the one-page event sheet: works at any status, for the team's hard copy">Print event sheet (PDF)</button></div>
   ${evHero(ev, client)}
   ${await evAssist(ev, client, { menu, prs, run: runTeam() && goesOut(ev) ? (await db.rpc('runs_for', { p_date: ev.event_date }).catch(() => [])).find(r => r.id === ev.id) : null })}
   ${changedLine(ev, names)}
@@ -755,7 +755,8 @@ routes['c/event'] = async id => {
     <div class="kpi ${margin != null && margin < 0 ? 'bad' : ''}"><span>Margin</span><b>${margin != null ? peso(margin) + (num(ev.contract_price) ? ` <small>${Math.round(margin / num(ev.contract_price) * 100)}%</small>` : '') : '—'}</b></div>
     <div class="kpi"><span>Cost per guest</span><b>${ev.pax ? peso(num(cost.total_cost) / ev.pax) : '—'}</b></div></div>
     <p class="small mut">Ingredients used = stock issued to the event minus leftovers returned, at purchase prices.</p></section>` : ''}
-  ${eventAdmin() ? `<div class="ev-danger"><a class="lnk" href="#/c/duplicates">Find duplicate events</a></div>` : ''}`;
+  ${(() => { const d = delEvBtn({ ...ev, _name: evClient(ev, client) }, 'Delete this event', 'ghost danger'), f = eventAdmin() ? '<a class="lnk small" href="#/c/duplicates">Find duplicate events</a>' : '';
+    return d || f ? `<div class="row end-acts">${f}<span class="sp"></span>${d ? `<span class="small mut">Made by mistake or a duplicate?</span>${d}` : ''}</div>` : ''; })()}`;
 };
 FORMS.editEvent = async (f, el) => {
   const [ev] = await db.select('events', { eq: { id: el.dataset.id } });
@@ -2260,7 +2261,7 @@ routes['c/inquiry'] = async id => {
   if (eventAdmin() && b.quote && canPrice() && pl.kind !== 'tray' && items.length) { G = await priceFloor(items, b.quote.pax || ev.pax).catch(() => null); (S.qGuard ||= {})[b.id] = G ? { floor: G.floor, ph: quotePerHead(b.quote), n: G.priced.length } : null; }
   const plan = pl.kind === 'package' ? `${esc(pl.packageName || 'Package')}${canBill() && num(pl.pricePerHead) ? ` · ${peso(pl.pricePerHead)} per head` : ''}` : esc(BK_KIND[pl.kind] || pl.kind || '');
   return `<div class="row"><a href="#/c/inquiries" class="back">‹ Inquiries</a></div>
-  <div class="row"><h1>${esc(b.client_name || 'Inquiry')}</h1>${chip(BK_STATUS[b.status], BK_TONE[b.status])}<span class="sp"></span>${eventAdmin() ? `<button class="ghost danger" data-act="delInquiry" data-id="${b.id}" data-name="${esc(b.client_name || '')}">Delete</button>` : ''}</div>
+  <div class="row"><h1>${esc(b.client_name || 'Inquiry')}</h1>${chip(BK_STATUS[b.status], BK_TONE[b.status])}</div>
   <p class="lede">${esc(b.ref)}${b.website_ref ? ' · website ref ' + esc(b.website_ref) : ''} · received ${esc(fmtT(b.received_at))}</p>
   <section class="card"><h2>Customer and event</h2><table class="kv"><tbody>
    ${row('Mobile', c.phone ? `<a href="tel:${esc(String(c.phone).replace(/\s+/g, ''))}">${esc(c.phone)}</a>` : '')}${row('Email', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '')}
@@ -2276,7 +2277,8 @@ routes['c/inquiry'] = async id => {
   ${canAct ? `<section class="card"><div class="row"><h2>Next step</h2></div>
    <div class="row">${b.event_id ? `<a class="btn pri" href="#/c/event/${b.event_id}">Open the event</a> <button class="pdf" data-act="evPdf" data-id="${b.event_id}">Print event sheet (PDF)</button>` : `<button class="pri" data-act="bkEvent" data-id="${b.id}">Create event from this inquiry</button>`}
     <span class="sp"></span><label class="inline">Status <select data-bkstatus="${b.id}">${Object.entries(BK_STATUS).map(([v, l]) => opt(v, l, v === b.status)).join('')}</select></label></div>
-   <p class="small mut">${b.event_id ? 'The event was made from this inquiry. Set the status to Won once the client confirms.' : 'Makes an event (status: Inquiry) with the customer, date, guests and the dishes they picked. Unknown dishes are kept as off-menu for the chef.'}</p></section>` : ''}`;
+   <p class="small mut">${b.event_id ? 'The event was made from this inquiry. Set the status to Won once the client confirms.' : 'Makes an event (status: Inquiry) with the customer, date, guests and the dishes they picked. Unknown dishes are kept as off-menu for the chef.'}</p></section>` : ''}
+  ${eventAdmin() ? `<div class="row end-acts"><span class="small mut">Spam, a test or a duplicate?</span><button class="ghost danger" data-act="delInquiry" data-id="${b.id}" data-name="${esc(b.client_name || '')}">Delete this inquiry</button></div>` : ''}`;
 };
 ACT.bkEvent = async el => {
   el.disabled = true; el.textContent = 'Making the event…';
