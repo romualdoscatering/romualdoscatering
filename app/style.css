@@ -1516,3 +1516,19 @@ button.ev-done{background:#2f6b45;border-color:#2f6b45;color:#fff}
 .modal .card.wide{width:min(820px,100%)}
 .cs-card .row{flex-wrap:wrap;gap:8px}.cs-list{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 10px}
 .cs-d{padding:7px 0;border-bottom:1px solid #eee7d6}.cs-d:last-child{border:0}.cs-d .small{margin-top:2px;line-height:1.6}
+/* Floor: the L-shaped dining room and the three layouts */
+.fl-out{position:absolute;background:repeating-linear-gradient(135deg,#00000026 0 6px,transparent 6px 14px),#0000001a;border-top:3px solid #c9d2e6;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:0}
+.fl-out.o0{border-left:3px solid #c9d2e6}
+.fl-out span{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#9aa6c2;opacity:.85}
+.fl-wrap .fl-out{background:repeating-linear-gradient(135deg,#d6dbe6 0 6px,#eef1f7 6px 14px);border-color:#5b6a8c}
+.fl-wrap .fl-out span{color:#5b6a8c;background:#f6f8fc;padding:2px 8px;border-radius:6px}
+.fl-note{position:absolute;right:1%;bottom:1.5%;font-size:11px;color:#8f9bb5;pointer-events:none;z-index:1}
+.fl-wrap .fl-note{color:#5b6a8c}
+.fl-lays{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 8px}
+.fl-lays>button[data-fllay]{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 14px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--navy);text-align:left}
+.fl-lays>button[data-fllay] small{font-size:11.5px;color:var(--mut);font-weight:500}
+.fl-lays>button[data-fllay].on{background:var(--navy);border-color:var(--navy);color:#fff}.fl-lays>button[data-fllay].on small{color:#d8deeb}
+.fl-live{font-weight:600}
+.fl-it{z-index:1}
+.fl-wrap .fe.lab b,.fl-it.lab span{font-size:10.5px;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:clip}
+.fl-wrap .fe.lab{padding:0 4px}
