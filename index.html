@@ -815,7 +815,10 @@ const FORMULA_MAX_X=2.5;
 function formulaHeld(tier,cat,dish){const f=formulaRate(cat,dish),r=rate(tier,cat);return f>0&&r>0&&f>r*FORMULA_MAX_X}
 /* Price order: the owner's own price for the dish (Menu items) wins; otherwise the higher of the course rate
    and the recipe formula, unless the formula is held back as suspicious. */
-function dishRate(tier,cat,dish){if(tier==="request")return rate("standard",cat);const o=PRICE_OVERRIDE[tier+"|"+cat+"|"+dish];if(o!=null)return o;
+/* Owner-approved dish prices (Dec 2026) while their recipe cards are being re-checked with the chefs.
+   A price set on Menu items replaces these. */
+const SET_DISH_PRICES={"premium|soup|Shiitake Mushroom Soup":85,"premium|appetizer|Caesar Salad":110};
+function dishRate(tier,cat,dish){if(tier==="request")return rate("standard",cat);const k=tier+"|"+cat+"|"+dish,o=PRICE_OVERRIDE[k]??SET_DISH_PRICES[k];if(o!=null)return o;
   return formulaHeld(tier,cat,dish)?rate(tier,cat):Math.max(rate(tier,cat),formulaRate(cat,dish))}
 const REQ_MAX=5;const reqLabel="special request";
 function rate(tier,cat){const v=Number(state.rates?.[tier]?.[cat]);return isFinite(v)?v:DEFAULT_RATES[tier][cat]}
