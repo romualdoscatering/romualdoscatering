@@ -2622,7 +2622,10 @@ const posBilledMap = () => { try { return JSON.parse(localStorage.getItem('rom-b
 const posBilledSet = (id, total) => { try { const m = posBilledMap(); if (total === null) delete m[id]; else m[id] = { t: total, at: Date.now() };
   for (const k in m) if (Date.now() - m[k].at > 864e5) delete m[k]; localStorage.setItem('rom-billed', JSON.stringify(m)); } catch (e) {} };
 // 'billing' = bill printed and nothing changed since; 'changed' = dishes added or removed after the bill was printed
-const posStage = o => { const b = o?.id && posBilledMap()[o.id]; if (!b) return 'ordering'; return Math.abs(num(b.t) - num(o.total)) < 0.01 ? 'billing' : 'changed'; };
+// Shared by all POS tablets once SQL 43 is run (pos_orders.billed_total); until then this tablet remembers it
+const posStage = o => { if (!o?.id) return 'ordering';
+  const t = o.billed_total !== undefined ? o.billed_total : posBilledMap()[o.id]?.t;
+  if (t === null || t === undefined) return 'ordering'; return Math.abs(num(t) - num(o.total)) < 0.01 ? 'billing' : 'changed'; };
 const POS_LOW = 3;   // "only a few left" warning on the tile
 function posTile(m, o) {
   const left = posLeft(m), inO = o.lines.filter(l => l.dish_id === m.dish_id).reduce((a, l) => a + num(l.qty), 0);
@@ -2851,7 +2854,13 @@ ACT.posGcash = async () => {
   const o = await posSave(); posPayNow({ gcash: num(o.total), ref: ref.trim() ? 'GCash ' + ref.trim() : null });
 };
 ACT.posPreBill = async () => {
-  const o = await posSave(); if (o?.id) { posBilledSet(o.id, num(o.total)); posPaint(); }
+  const o = await posSave();
+  if (o?.id) {
+    try { const r = await db.rpc('pos_mark_billed', { p_order: o.id }); Object.assign(POS.order, { billed_total: r.billed_total, billed_at: r.billed_at });
+      POS.open = POS.open.map(x => x.id === o.id ? { ...x, billed_total: r.billed_total, billed_at: r.billed_at } : x); }
+    catch (e) { posBilledSet(o.id, num(o.total)); }   // before SQL 43: kept on this tablet
+    posPaint();
+  }
   posPrint(`<h2>Romualdo's</h2><p>BILL · Order #${o.order_no}${o.table_no ? ' · Table ' + esc(o.table_no) : ''}</p><hr>
    ${POS.order.lines.map(l => `<div class="tl"><span>${fq(l.qty)} × ${esc(l.name)}</span><span>${peso(num(l.qty) * num(l.price))}</span></div>`).join('')}<hr>
    <div class="tl"><span>Subtotal</span><span>${peso(o.subtotal)}</span></div>${num(o.sc_amount) ? `<div class="tl"><span>Service charge</span><span>${peso(o.sc_amount)}</span></div>` : ''}${num(o.discount) ? `<div class="tl"><span>Senior/PWD discount</span><span>−${peso(o.discount)}</span></div>` : ''}
