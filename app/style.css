@@ -1539,3 +1539,37 @@ button.ev-done{background:#2f6b45;border-color:#2f6b45;color:#fff}
 .pax-grid button{font-size:22px;font-weight:700;padding:14px 0;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--navy);cursor:pointer}
 .pax-grid button:active{background:var(--navy);color:#fff}
 .pax-other{display:flex;gap:8px}.pax-other input{flex:1;font-size:18px}
+/* POS: check | menu | side rail of keys (tablets in landscape and desktops). Narrower screens keep the two-panel POS. */
+.p-rail{display:none}
+.chip.stg{letter-spacing:0;text-transform:none;font-weight:600;border-radius:999px;padding:2px 9px;font-size:11.5px}
+.chip.stg.ordering{background:#e6edfb;color:#2f4a8a}.chip.stg.billing{background:#fbe9c6;color:#7a4a00}.chip.stg.changed{background:#fde2e1;color:#9b1c1c}
+.st-billing,.lg-billing{background:#631B1C;color:#fff}
+@media (min-width:1100px){
+ .pos4{grid-template-columns:380px minmax(0,1fr) 172px;grid-template-areas:"check menu rail"}
+ .pos4 .p-right{grid-area:check;box-shadow:8px 0 24px #0005}
+ .pos4 .p-left{grid-area:menu}
+ .pos4 .p-act,.pos4 .p-tabs2 button[data-postab="print"]{display:none}
+ .pos4 .p-rail{grid-area:rail;display:flex;flex-direction:column;gap:8px;padding:12px 10px 14px;background:#0b1226;border-left:1px solid #22304f;min-height:0;overflow:auto}
+ .p-rail button{border:0;border-radius:12px;font:inherit;touch-action:manipulation;cursor:pointer}
+ .p-rail button:disabled{opacity:.35;cursor:default}
+ .p-rail .r-send{min-height:96px;background:#18233f;color:#e2c77e;border:1.5px solid #3b4c74;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-weight:700;font-size:16px;line-height:1.15;text-align:center;padding:8px}
+ .p-rail .r-send.hot{background:linear-gradient(180deg,#f0a92a,#E89908);color:#1A2C54;border-color:#E89908;box-shadow:0 4px 16px #e8990855}
+ .p-rail .r-send em{font-style:normal;background:#631B1C;color:#fff;border-radius:999px;padding:2px 10px;font-size:12.5px}
+ .p-rail .r-send small{font-size:11.5px;font-weight:600;color:#8d98b3}
+ .p-rail .r-btn{min-height:52px;background:#151f3a;color:#e9ecf5;border:1px solid #26365c;font-size:13.5px;font-weight:600;padding:6px 8px;line-height:1.2}
+ .p-rail .r-btn.sm{min-height:42px;font-size:12px;color:#b8c2d9}
+ .p-rail .r-btn.on{border-color:#e2c77e;color:#e2c77e}
+ .p-rail .r-btn.next{border-color:#E89908;box-shadow:inset 0 0 0 1px #E89908;color:#fff}
+ .p-rail .r-btn.danger{color:#ff9b93;border-color:#5a2a35}
+ .p-rail .r-btn em{font-style:normal;background:#e2c77e;color:#14213f;border-radius:999px;padding:0 6px;font-size:11px;margin-left:2px}
+ .p-rail .sp{flex:1}
+ .p-rail .r-settle{display:flex;flex-direction:column;gap:8px;border-top:1px solid #22304f;padding-top:10px}
+ .p-rail .r-settle small{font-size:11px;color:#8d98b3;text-align:center;line-height:1.3}
+ .p-rail .r-cash{min-height:72px;background:#1e3b2b;color:#cfe9d7;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+ .p-rail .r-cash b{font-size:20px;letter-spacing:0;text-transform:none}
+ .p-rail .r-gcash{min-height:48px;background:#16294f;color:#bcd4ff;font-weight:700}
+ .p-rail .r-settle.hot .r-cash{background:linear-gradient(180deg,#22924a,#1d7a3a);color:#fff}
+ .p-rail .r-settle.hot .r-gcash{background:#0a6cff;color:#fff}
+ .p-rail .r-settle.hot small{color:#E89908;font-weight:700}
+}
+@media (min-width:1100px) and (max-width:1279px){.pos4{grid-template-columns:340px minmax(0,1fr) 150px}}

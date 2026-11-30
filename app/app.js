@@ -2617,6 +2617,12 @@ function posSum(o) {
     ${POS.cash ? `<div class="ps-cash ${short ? 'short' : ''}"><span>Cash ${peso(POS.cash)}</span><b>${short ? 'Still due ' + peso(-change) : 'Change ' + peso(change)}</b></div>` : ''}
   </div>`;
 }
+// Bill printed = the table moves from Ordering to Billing (kept on this tablet; remembers the total that was printed)
+const posBilledMap = () => { try { return JSON.parse(localStorage.getItem('rom-billed') || '{}'); } catch (e) { return {}; } };
+const posBilledSet = (id, total) => { try { const m = posBilledMap(); if (total === null) delete m[id]; else m[id] = { t: total, at: Date.now() };
+  for (const k in m) if (Date.now() - m[k].at > 864e5) delete m[k]; localStorage.setItem('rom-billed', JSON.stringify(m)); } catch (e) {} };
+// 'billing' = bill printed and nothing changed since; 'changed' = dishes added or removed after the bill was printed
+const posStage = o => { const b = o?.id && posBilledMap()[o.id]; if (!b) return 'ordering'; return Math.abs(num(b.t) - num(o.total)) < 0.01 ? 'billing' : 'changed'; };
 const POS_LOW = 3;   // "only a few left" warning on the tile
 function posTile(m, o) {
   const left = posLeft(m), inO = o.lines.filter(l => l.dish_id === m.dish_id).reduce((a, l) => a + num(l.qty), 0);
@@ -2625,6 +2631,27 @@ function posTile(m, o) {
   return `<button type="button" class="p-tile${out ? ' out' : ''}${inO ? ' in' : ''}" style="--c:${PROT_C[m.protein] || PROT_C.Others}" data-posadd="${m.dish_id}" title="${esc(m.name)}">
     ${inO ? `<i class="q">${fq(inO)}</i>` : ''}<b class="nm">${esc(m.name)}</b><span class="ft"><span class="pr">${peso(m.price).replace('.00', '')}</span>${stock}</span></button>`;
 }
+function posRail(o, T, unsent) {
+  const st = posStage(o), dine = o.kind === 'dine_in', settleHot = !dine || st === 'billing', paid = o.lines.length && posCash();
+  const tables = POS.tables?.some(t => isTbl(t));
+  return `<div class="p-rail">
+    <button type="button" class="r-send${unsent ? ' hot' : ''}" data-act="posSend"${unsent ? '' : ' disabled'}><span>Send to kitchen</span>${unsent ? `<em>${fq(unsent)} new</em>` : '<small>All sent</small>'}</button>
+    <button type="button" class="r-btn${dine && st !== 'billing' && o.lines.length && !unsent ? ' next' : ''}" data-act="posPreBill"${o.lines.length ? '' : ' disabled'}>${st === 'ordering' ? 'Print bill' : 'Print bill again'}</button>
+    <button type="button" class="r-btn${POS.tab === 'discount' ? ' on' : ''}" data-postab="discount">Guests &amp; Senior/PWD${o.seniors ? ` <em>${o.seniors}</em>` : ''}</button>
+    ${dine ? `<button type="button" class="r-btn" ${tables ? 'data-pospick' : 'data-act="posTransfer"'}${o.id || o.lines.length ? '' : ' disabled'}>Transfer table</button>` : ''}
+    <button type="button" class="r-btn" data-act="posBill"${paid ? '' : ' disabled'}>Split / card</button>
+    <button type="button" class="r-btn sm" data-act="kSlip" title="Print a kitchen slip on this tablet each time you tap Send">Kitchen slip: ${kSlipOn() ? 'On' : 'Off'}</button>
+    ${o.id && (!o.lines.some(l => l.sent_at) || can('restaurant', 'manager')) ? '<button type="button" class="r-btn sm danger" data-act="posVoid">Void order</button>' : ''}
+    <span class="sp"></span>
+    <div class="r-settle${settleHot ? ' hot' : ''}"><small>${dine && st !== 'billing' ? 'Settle when the guest asks for the bill' : 'Settle'}</small>
+     <button type="button" class="r-cash" data-act="posCharge"${paid ? '' : ' disabled'}>Cash <b>${peso(T.total).replace('.00', '')}</b></button>
+     <button type="button" class="r-gcash" data-act="posGcash"${paid ? '' : ' disabled'}>GCash</button></div>
+  </div>`;
+}
+ACT.posTransfer = async () => {
+  const o = POS.order, n = prompt(`Move order #${o.order_no || 'new'} to which table?`, o.table_no || ''); if (n === null || !n.trim()) return;
+  o.kind = 'dine_in'; o.table_no = n.trim(); posPaint(); posQueueSave(); toast('Moved to table ' + n.trim());
+};
 function posHtml() {
   const floor = POS.view === 'floor' && !!POS.tables;
   const o = POS.order, T = posTotals(o), first = nick();
@@ -2649,7 +2676,8 @@ function posHtml() {
     print: `<div class="ptab-grid two"><button type="button" class="pbtn" data-act="posPreBill"${o.lines.length ? '' : ' disabled'}>Print bill</button>
        <button type="button" class="pbtn" data-act="posBill"${o.lines.length && posCash() ? '' : ' disabled'}>Card / split</button>${o.id && (!o.lines.some(l => l.sent_at) || can('restaurant', 'manager')) ? '<button type="button" class="pbtn danger" data-act="posVoid">✕ Void order</button>' : ''}<button type="button" class="pbtn" data-act="kSlip" title="Print a kitchen slip on this tablet each time you tap Send">Kitchen slip: ${kSlipOn() ? 'On' : 'Off'}</button></div>`
   }[POS.tab] || '';
-  return `<div class="pos2 pos3">
+  const stage = posStage(o);
+  return `<div class="pos2 pos3 pos4">
    <div class="p-left">
     <div class="p-bar"><button type="button" class="ic" data-posdrawer title="Open orders and menu">☰</button><span class="p-brand">R</span>${POS.tables?.some(t => isTbl(t)) || canFloorEdit() ? `<div class="p-view"><button type="button" class="${floor ? 'on' : ''}" data-posview="floor">Tables</button><button type="button" class="${floor ? '' : 'on'}" data-posview="menu">Menu</button></div>` : ''}
      ${floor ? posFloorBar() : `<div class="p-tabs">${['All', ...secs].map(x => `<button type="button" class="${!q && POS.sec === x ? 'on' : ''}" data-possec="${esc(x)}">${esc(x)}<em>${x === 'All' ? priced.length : priced.filter(m => m.section === x).length}</em></button>`).join('')}</div>
@@ -2666,7 +2694,7 @@ function posHtml() {
     <div class="p-meta">${o.kind === 'dine_in' ? `<label>Table<input data-posf="table_no" value="${esc(o.table_no || '')}" inputmode="numeric" placeholder="—"></label>${POS.tables?.some(t => isTbl(t)) ? '<button type="button" class="p-pick" data-pospick>Pick</button>' : ''}` : `<label class="wide">Name<input data-posf="customer" value="${esc(o.customer || '')}" placeholder="Customer"></label>`}
      <span class="who">${esc(first)}</span>${POS.shift ? '<span class="dr ok">Drawer open</span>' : posCash() ? '<button type="button" class="dr btn" data-act="posShift">Open drawer</button>' : '<span class="dr">Drawer closed</span>'}</div>
     ${POS.open.filter(x => x.id !== o.id).length ? `<div class="p-open">${POS.open.filter(x => x.id !== o.id).map(x => `<a href="#/r/pos/${x.id}" title="Switch to this order"><b>${x.table_no ? 'T' + esc(x.table_no) : '#' + x.order_no}</b>${KIND_I[x.kind]} ${peso(x.total).replace('.00', '')}</a>`).join('')}<a href="#/r/pos/new" class="new" title="New order">＋</a></div>` : ''}
-    <div class="p-items"><span>${fq(nItems)} item${nItems === 1 ? '' : 's'}</span>${unsent && o.lines.some(l => l.sent_at) ? `<span class="chip warn">${fq(unsent)} not sent yet</span>` : ''}<span class="sp"></span>${o.lines.length && !o.lines.some(l => l.sent_at) ? '<button type="button" class="lnk" data-posclear>Clear order</button>' : ''}</div>
+    <div class="p-items"><span>${fq(nItems)} item${nItems === 1 ? '' : 's'}</span>${o.kind === 'dine_in' && o.lines.length ? `<span class="chip stg ${stage}">${stage === 'billing' ? 'Billing · bill printed' : stage === 'changed' ? 'Bill changed · print again' : 'Ordering'}</span>` : ''}${unsent && o.lines.some(l => l.sent_at) ? `<span class="chip warn">${fq(unsent)} not sent yet</span>` : ''}<span class="sp"></span>${o.lines.length && !o.lines.some(l => l.sent_at) ? '<button type="button" class="lnk" data-posclear>Clear order</button>' : ''}</div>
     <div class="p-lines">${o.lines.length ? o.lines.map((l, i) => `<div class="pl ${l.sent_at ? 'sent' : ''}${POS.flash === l.dish_id && !l.sent_at ? ' flash' : ''}"><div class="pl-n" data-posnote="${i}"><b>${esc(l.name)}</b><small class="u">${peso(l.price).replace('.00', '')} each${l.sent_at ? ' · <span class="k">sent</span>' : ''}</small>${l.note ? `<small class="nt">✎ ${esc(l.note)}</small>` : '<small class="add">+ note</small>'}</div>
        <span class="step sm"><button type="button" data-posqty="${i}|-1" aria-label="One less">−</button><b>${fq(l.qty)}</b><button type="button" data-posqty="${i}|1" aria-label="One more">＋</button></span><span class="pl-a">${peso(num(l.qty) * num(l.price)).replace('.00', '')}</span></div>`).join('')
       : `<div class="p-tap"><div class="p-circle">${IC.plate(34)}</div><b>Tap a dish to start order #${nextNo}</b><span>${KIND_L[o.kind]}${o.kind === 'dine_in' ? ' · set the table above' : ''}</span></div>`}</div>
@@ -2676,6 +2704,7 @@ function posHtml() {
     <div class="p-act"><button type="button" class="send" data-act="posSend"${unsent ? '' : ' disabled'}>Send${unsent ? ` <em>${fq(unsent)}</em>` : ''}</button>
      <button type="button" class="charge" data-act="posCharge"${o.lines.length && posCash() ? '' : ' disabled'}>Charge <b>${peso(T.total).replace('.00', '')}</b></button><button type="button" class="gcash" data-act="posGcash"${o.lines.length && posCash() ? '' : ' disabled'}>GCash</button></div>
    </div>
+   ${posRail(o, T, unsent)}
    ${POS.drawer ? `<div class="p-drawer" data-posdrawer-bg><div class="p-dpanel"><h2>Open orders</h2>
      ${POS.open.map(x => `<a class="otab ${x.id === o.id ? 'on' : ''}" href="#/r/pos/${x.id}"><b>${x.table_no ? 'Table ' + esc(x.table_no) : '#' + x.order_no + ' · ' + KIND_L[x.kind]}</b><small>${peso(x.total)}</small></a>`).join('') || '<p class="mut small">No open orders.</p>'}
      <a class="btn pri" href="#/r/pos/new">＋ New order</a><hr>
@@ -2787,6 +2816,7 @@ ACT.posNewItem = async (el, e) => {
 // Ready for the next customer straight away: the bill panel clears locally and the
 // open orders and "X left" counts refresh quietly behind it (no full POS reload).
 function posNext(doneId) {
+  if (doneId) posBilledSet(doneId, null);
   POS.open = (POS.open || []).filter(x => x.id !== doneId);
   POS.order = posBlank(); POS.cash = 0; POS.tab = undefined; POS.saved = POS.ver;
   history.replaceState(null, '', '#/r/pos/new'); posPaint(); posRefreshQuiet();
@@ -2821,7 +2851,7 @@ ACT.posGcash = async () => {
   const o = await posSave(); posPayNow({ gcash: num(o.total), ref: ref.trim() ? 'GCash ' + ref.trim() : null });
 };
 ACT.posPreBill = async () => {
-  const o = await posSave();
+  const o = await posSave(); if (o?.id) { posBilledSet(o.id, num(o.total)); posPaint(); }
   posPrint(`<h2>Romualdo's</h2><p>BILL · Order #${o.order_no}${o.table_no ? ' · Table ' + esc(o.table_no) : ''}</p><hr>
    ${POS.order.lines.map(l => `<div class="tl"><span>${fq(l.qty)} × ${esc(l.name)}</span><span>${peso(num(l.qty) * num(l.price))}</span></div>`).join('')}<hr>
    <div class="tl"><span>Subtotal</span><span>${peso(o.subtotal)}</span></div>${num(o.sc_amount) ? `<div class="tl"><span>Service charge</span><span>${peso(o.sc_amount)}</span></div>` : ''}${num(o.discount) ? `<div class="tl"><span>Senior/PWD discount</span><span>−${peso(o.discount)}</span></div>` : ''}
@@ -3060,7 +3090,7 @@ function flFit(t) {   // nudge into the room by the shortest move
   rm.fit.forEach(r => { if (t.w > r.w || t.h > r.h) return; const x = Math.max(r.x, Math.min(r.x + r.w - t.w, t.x)), y = Math.max(r.y, Math.min(r.y + r.h - t.h, t.y)), d = Math.abs(x - t.x) + Math.abs(y - t.y); if (!best || d < best.d) best = { x, y, d }; });
   if (best) { t.x = best.x; t.y = best.y; } return t;
 }
-const FL_ST = { free: 'Free', seated: 'Ordering', cooking: 'Cooking', ready: 'Food ready', eating: 'Served' };
+const FL_ST = { free: 'Free', seated: 'Ordering', cooking: 'Cooking', ready: 'Food ready', eating: 'Served', billing: 'Billing' };
 async function floorLoad() { try { return await db.select('pos_tables', { order: [['sort']] }); } catch (e) { return null; } }
 // Status of one table: the open dine-in order(s) on it and their kitchen tickets
 function tableState(label, open, board) {
@@ -3086,7 +3116,8 @@ function posFloorHtml() {
     ${floorCanvas(items, POS.area, t => {
       if (isWall(t)) return '';
       if (t.kind === 'label') return `<span>${esc(t.label)}</span>`;
-      const s = tableState(t.label, POS.open, board), cur = POS.order.kind === 'dine_in' && POS.order.table_no && String(POS.order.table_no).trim().toLowerCase() === t.label.trim().toLowerCase();
+      const s = tableState(t.label, POS.open, board); if (s.st !== 'free' && s.os.every(x => posStage(x) === 'billing')) s.st = 'billing';
+      const cur = POS.order.kind === 'dine_in' && POS.order.table_no && String(POS.order.table_no).trim().toLowerCase() === t.label.trim().toLowerCase();
       return `<button type="button" class="ft st-${s.st}${cur ? ' cur' : ''}" data-postable="${esc(t.label)}"><b>${esc(t.label)}</b>
         <small>${s.st === 'free' ? 'Free' : `${FL_ST[s.st]} · ${s.os.reduce((a, x) => a + (num(x.pax) || 0), 0) || '?'} pax${s.os.length > 1 ? ' · ' + s.os.length + ' bills' : ''}`}</small>
         ${s.st !== 'free' ? `<small class="ft-x">${peso(s.total).replace('.00', '')} · ${s.mins}m</small>` : ''}</button>`; })}`;
@@ -3094,7 +3125,7 @@ function posFloorHtml() {
 function posFloorBar() {
   const areas = floorAreas(POS.tables || []);
   return `${areas.length > 1 ? `<div class="p-tabs">${areas.map(a => `<button type="button" class="${POS.area === a ? 'on' : ''}" data-posarea="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : `<span class="fl-title">Tables${POS.layout && POS.layout !== 'Default' ? ' · ' + esc(POS.layout) : ''}</span>`}
-    <span class="fl-leg">${['free', 'seated', 'cooking', 'ready', 'eating'].map(k => `<i class="lg-${k}"></i>${FL_ST[k]}`).join('')}</span>
+    <span class="fl-leg">${['free', 'seated', 'cooking', 'ready', 'eating', 'billing'].map(k => `<i class="lg-${k}"></i>${FL_ST[k]}`).join('')}</span>
     ${canFloorEdit() ? '<a class="fl-edit" href="#/r/floor">Edit floor</a>' : ''}`;
 }
 async function posTableTap(label) {
