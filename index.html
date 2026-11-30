@@ -43,6 +43,7 @@ input,select,textarea{font-family:inherit;font-size:15px;color:var(--navy)}
 header.top{background:var(--paper);border-bottom:3px solid var(--gold)}
 header .bar{display:flex;align-items:center;gap:20px;padding:14px 20px;flex-wrap:wrap}
 header img{width:220px;height:auto;display:block}
+.logo-home{display:block;border-radius:6px}.logo-home:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
 header nav{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
 header nav button{border:0;background:transparent;padding:10px 14px;border-radius:999px;font-weight:600;color:var(--blue);font-size:14px}
 header nav button[aria-current="true"]{background:var(--navy);color:#fff}
@@ -713,7 +714,7 @@ footer{background:var(--wine);color:#F3E7D3;border-top:4px solid var(--gold)}foo
 <body>
 <header class="top">
   <div class="wrap bar">
-    <img src="assets/logo.png" alt="Romualdo's">
+    <a href="/" class="logo-home" id="logoHome" aria-label="Romualdo's Catering Services, home"><img src="assets/logo.png" alt="Romualdo's"></a>
     <button class="nav-burger" id="navBurger" aria-label="Open menu" aria-expanded="false" aria-controls="mainNav"><span></span><span></span><span></span></button>
     <nav id="mainNav">
       <button data-nav="home">Home</button>
@@ -1111,6 +1112,7 @@ function bindPhotosEdit(v){
 function closeNav(){document.body.classList.remove("nav-open");const b=document.getElementById("navBurger");if(b)b.setAttribute("aria-expanded","false")}
 document.getElementById("navBurger").addEventListener("click",()=>{const o=document.body.classList.toggle("nav-open");document.getElementById("navBurger").setAttribute("aria-expanded",o?"true":"false")});
 document.getElementById("ddPanel").addEventListener("click",e=>{const b=e.target.closest("[data-to]");if(b){e.stopPropagation();goOffer(b.dataset.to)}});
+document.getElementById("logoHome").addEventListener("click",e=>{if(e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();go("home");window.scrollTo({top:0,behavior:"smooth"})});
 document.getElementById("staffLink").addEventListener("click",e=>{e.preventDefault();location.hash="staff";route()});
 /* ============ VIEWS ============ */
 function render(){
