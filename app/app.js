@@ -21,7 +21,7 @@ const PO_STATUS = { open: 'Open', partly_received: 'Partly received', received: 
 const KIND = { buffet: 'Buffet', trays: 'Food trays', packs: 'Packed meals' };
 const COURSES = ['Soup', 'Salad / appetizer', 'Main', 'Pasta / noodles', 'Vegetables', 'Rice', 'Dessert', 'Drinks', 'Station'];
 const EV_TYPES = ['Anniversary', 'Birthday', 'Christening / Baptism', 'Christmas Party', 'Corporate Event', 'Debut', 'Funeral / Wake', 'Graduation', 'Retirement Party', 'Reunion', 'Seminar', 'Training', 'Wedding', 'Other'];
-const ROLES = [['manager', 'Manager', 'Runs the workspace: approvals, events, billing'], ['finance', 'Finance', 'Billing, payments, contract prices, costing'],
+const ROLES = [['manager', 'Manager', 'Oversees catering and the restaurant: approvals, events, purchasing, schedules, activity log (not payroll)'], ['finance', 'Finance', 'Billing, payments, contract prices, costing'],
   ['event_specialist', 'Event specialist', 'Bookings, inquiries and events: creates events'], ['coordinator', 'Coordinator', 'Runs events: menu, details, print (cannot create events)'],
   ['purchaser', 'Purchaser', 'Orders and buying'], ['storekeeper', 'Storekeeper', 'Stockist: receiving, stock counts, Kitchen stocks daily count'],
   ['head_chef', 'Head chef', 'Recipes, dish details and costing'], ['rnd_chef', 'R&D chef', 'Writes and costs recipes only'], ['chef', 'Chef', 'Kitchen work: event menus, prep (reads recipes)'],
@@ -66,10 +66,12 @@ applyTheme(); setInterval(applyTheme, 60000); document.addEventListener('visibil
 /* ================= state ================= */
 const S = { user: null, me: null, items: [], itemsById: {}, dishes: [], dishById: {}, aliasMap: {}, packs: [] };
 const isAdmin = () => !!S.me?.is_admin;
-const member = ws => isAdmin() || (S.me?.roles || []).some(r => r.ws === ws);
+// A manager (in either workspace) oversees both: counts as a member and a manager of catering and the restaurant.
+const isMgr = () => (S.me?.roles || []).some(r => r.role === 'manager');
+const member = ws => isAdmin() || isMgr() || (S.me?.roles || []).some(r => r.ws === ws);
 const resFront = () => !can('restaurant', 'manager', 'finance', 'purchaser', 'storekeeper', 'head_chef', 'chef');   // Restaurant Staff / Cashier only
 const kCounts = () => can('restaurant', 'storekeeper', 'manager');   // the stockist (Storekeeper) and Manager enter the daily count
-const can = (ws, ...roles) => isAdmin() || (S.me?.roles || []).some(r => r.ws === ws && roles.includes(r.role));
+const can = (ws, ...roles) => isAdmin() || (roles.includes('manager') && isMgr()) || (S.me?.roles || []).some(r => r.ws === ws && roles.includes(r.role));
 const canAny = (...roles) => isAdmin() || (S.me?.roles || []).some(r => roles.includes(r.role));
 const who = () => S.me?.full_name || S.me?.username || '';
 const nick = () => (S.me?.nickname || '').trim() || (S.me?.full_name || '').split(' ')[0] || S.me?.username || 'team';   // what the app calls them
@@ -187,14 +189,14 @@ function afterRender() {
 function renderShell(key) {
   requestAnimationFrame(fitHeader);
   const resPg = key === 'reservations', inRes = key.startsWith('r/') || (resPg && member('restaurant')), inCat = key.startsWith('c/') || (resPg && !inRes && member('catering'));
-  const nav = utilityOnly() ? [[P() + '/clean', 'Cleaning'], [P() + '/equipment', 'Equipment'], [P() + '/supplies', 'Supplies']] : inCat ? (waiterOnly() ? [['reservations', 'Reservations'], ['events', 'Events']] : driverOnly() ? [['c/runs', 'Runs'], ['c/equipment', 'Equipment'], ['c/production', 'Production']] : [['c/events', 'Events'], ...(runTeam() ? [['c/runs', 'Runs']] : []), ['c/production', 'Production'], ['c/inquiries', 'Inquiries'], ['c/requests', 'Requests'], ['c/orders', 'Orders & receiving'], ['c/stock', 'Stock'], ['c/equipment', 'Equipment'], ['c/clean', 'Cleaning'], ['c/recipes', 'Recipes'], ...(can('catering', 'manager', 'finance') ? [['c/billing', 'Billing']] : [])])
+  const nav = utilityOnly() ? [[P() + '/clean', 'Cleaning'], [P() + '/equipment', 'Equipment'], [P() + '/supplies', 'Supplies']] : inCat ? (waiterOnly() ? [['reservations', 'Reservations'], ['events', 'Events']] : driverOnly() ? [['c/runs', 'Runs'], ['c/equipment', 'Equipment'], ['c/production', 'Production']] : [['c/events', 'Events'], ...(runTeam() ? [['c/runs', 'Runs']] : []), ['c/production', 'Production'], ['c/inquiries', 'Inquiries'], ['c/requests', 'Purchasing'], ['c/stock', 'Stock'], ['c/equipment', 'Equipment'], ['c/clean', 'Cleaning'], ['c/recipes', 'Recipes'], ...(can('catering', 'manager', 'finance') ? [['c/billing', 'Billing']] : [])])
     : inRes ? (waiterOnly() ? [['reservations', 'Reservations'], ['r/kitchen', '86 & running low']]
       : resFront() ? [...(can('restaurant', 'cashier', 'staff') ? [['r/pos', 'POS']] : []), ...(can('restaurant', 'cashier') ? [['r/sales', 'Sales']] : []), ['reservations', 'Reservations'], ['r/kitchen', '86 & running low'], ['r/clean', 'Cleaning'], ...(can('restaurant', 'cashier', 'staff') ? [['r/requests', 'Requests']] : [])]
-      : [['r/pos', 'POS'], ['r/kds', 'Kitchen screen'], ['r/sales', 'Sales'], ['reservations', 'Reservations'], ['r/kitchen', 'Kitchen stocks'], ...(canProd() ? [['c/production', 'Production']] : []), ['r/requests', 'Requests'], ['r/orders', 'Orders & receiving'], ['r/stock', 'Store & par'], ['r/equipment', 'Equipment'], ['r/clean', 'Cleaning']]) : [];
+      : [['|', 'Service'], ['r/pos', 'POS'], ['r/kds', 'Kitchen screen'], ['r/sales', 'Sales'], ['reservations', 'Reservations'], ['|', 'Kitchen'], ['r/kitchen', 'Kitchen stocks'], ...(canProd() ? [['c/production', 'Production']] : []), ['r/clean', 'Cleaning'], ['|', 'Store'], ['r/requests', 'Purchasing'], ['r/stock', 'Store & par'], ['r/equipment', 'Equipment']]) : [];
   $('#top').innerHTML = `<div class="bar"><a class="brand" href="#/"><img src="../assets/logo.png" alt="Romualdo's"><em>${inCat ? 'Catering' : inRes ? 'Restaurant' : 'Staff'}</em></a>
-    <div class="who">${[['tasks', 'Tasks'], ['pokes', 'Pokes'], ['events', 'Events'], ['schedule', 'Schedule']].map(([k, l]) => `<a href="#/${k}" class="hn${key === k ? ' on' : ''}">${l}</a>`).join('')}<span class="bell-slot">${bellHtml()}</span>${acctMenu(key)}</div>
+    <div class="who">${[['tasks', 'Tasks'], ['events', 'Events'], ['schedule', 'Schedule']].map(([k, l]) => `<a href="#/${k}" class="hn${key === k ? ' on' : ''}">${l}</a>`).join('')}<span class="bell-slot">${bellHtml()}</span>${acctMenu(key)}</div>
     ${mobileMenu(key, nav, inCat, inRes)}</div>
-    ${nav.length ? `<nav>${nav.map(([k, l]) => `<a href="#/${k}" class="${navOf(key) === k ? 'on' : ''}">${l}</a>`).join('')}${member('catering') && member('restaurant') ? `<a href="#/${inCat ? 'r' : 'c'}" class="sw">⇄ ${inCat ? 'Restaurant' : 'Catering'}</a>` : ''}</nav>` : ''}`;
+    ${nav.length ? `<nav>${nav.map(([k, l]) => k === '|' ? `<span class="ng">${l}</span>` : `<a href="#/${k}" class="${navOf(key) === k ? 'on' : ''}">${l}</a>`).join('')}${member('catering') && member('restaurant') ? `<a href="#/${inCat ? 'r' : 'c'}" class="sw">⇄ ${inCat ? 'Restaurant' : 'Catering'}</a>` : ''}</nav>` : ''}`;
 }
 // Computer: your photo opens a small menu with your account and the owner's pages
 function acctMenu(key) {
@@ -202,21 +204,21 @@ function acctMenu(key) {
   return `<details class="acct"><summary title="My account">${av(S.me?.id, S.me?.full_name, 'sm')}<span class="acct-n">${esc(nick())}</span><span class="acct-car">▾</span></summary>
     <div class="acct-p"><div class="acct-h">${av(S.me?.id, S.me?.full_name, 'md')}<div><b>${esc(S.me?.full_name || '')}</b><small>${esc(role)}</small></div></div>
       <a href="#/me"${key === 'me' ? ' class="on"' : ''}>My account</a>
-      ${canDash() ? `<a href="#/dash"${key === 'dash' ? ' class="on"' : ''}>Dashboard</a>` : ''}${canInbox() ? `<a href="#/approvals"${key === 'approvals' ? ' class="on"' : ''}>Approvals${INBOX.n ? ` <i class="acct-n2">${INBOX.n}</i>` : ''}</a>` : ''}
-      ${hrCan() ? `<a href="#/hr"${key === 'hr' ? ' class="on"' : ''}>Payroll</a>` : ''}${isAdmin() ? `<a href="#/people"${key === 'people' ? ' class="on"' : ''}>People & roles</a><a href="#/activity"${key === 'activity' ? ' class="on"' : ''}>Activity</a>` : ''}
-      ${canInstall() ? '<button type="button" data-act="install">Get the app</button>' : ''}
+      ${canDash() || canInbox() || hrCan() || isAdmin() || isMgr() ? '<div class="acct-g">Manage</div>' : ''}${canDash() ? `<a href="#/dash"${key === 'dash' ? ' class="on"' : ''}>Dashboard</a>` : ''}${canInbox() ? `<a href="#/approvals"${key === 'approvals' ? ' class="on"' : ''}>Approvals${INBOX.n ? ` <i class="acct-n2">${INBOX.n}</i>` : ''}</a>` : ''}
+      ${hrCan() ? `<a href="#/hr"${key === 'hr' ? ' class="on"' : ''}>Payroll</a>` : ''}${isAdmin() ? `<a href="#/people"${key === 'people' ? ' class="on"' : ''}>People & roles</a>` : ''}${isAdmin() || isMgr() ? `<a href="#/activity"${key === 'activity' ? ' class="on"' : ''}>Activity</a>` : ''}
+      <div class="acct-g"></div>${canInstall() ? '<button type="button" data-act="install">Get the app</button>' : ''}
       <button type="button" class="acct-out" data-act="logout">Log out</button></div></details>`;
 }
 // Phones: one "☰ Menu" button opens a dropdown with every page and account action (pills and header links are hidden there).
 function mobileMenu(key, nav, inCat, inRes) {
   const cur = nav.find(([k]) => navOf(key) === k)?.[1] || { events: 'Events board', activity: 'Activity', people: 'People', me: 'My account', pokes: 'Pokes', tasks: 'My tasks', dash: 'Dashboard', approvals: 'Approvals', reservations: 'Reservations', hr: 'Payroll', schedule: 'Schedule' }[key.split('/')[0]] || 'Home';
   const a = (href, label, on) => `<a href="#/${href}"${on ? ' class="on"' : ''}>${label}</a>`;
-  const sect = nav.length ? `<div class="mn-h">${inCat ? 'Catering' : 'Restaurant'}</div><div class="mn-g">${nav.map(([k, l]) => a(k, l, navOf(key) === k)).join('')}</div>` : '';
+  const sect = nav.length ? `${nav[0][0] === '|' ? '' : `<div class="mn-h">${inCat ? 'Catering' : 'Restaurant'}</div>`}<div class="mn-g">${nav.map(([k, l]) => k === '|' ? `<span class="mn-s">${l}</span>` : a(k, l, navOf(key) === k)).join('')}</div>` : '';
   const go = [a('', 'Home', key === '' || key === 'home'), a('tasks', 'My tasks', key === 'tasks'), a('events', 'Events board', key === 'events'), a('schedule', 'Schedule', key === 'schedule'),
     ...(runTeam() && !inCat ? [a('c/runs', 'Runs', key === 'c/runs')] : []), ...(canDash() ? [a('dash', 'Dashboard', key === 'dash')] : []), ...(canInbox() ? [a('approvals', 'Approvals' + (INBOX.n ? ` (${INBOX.n})` : ''), key === 'approvals')] : []),
     ...(inCat ? [a('r', 'Switch to Restaurant')] : inRes ? [a('c', 'Switch to Catering')] : []),
     ...(hrCan() ? [a('hr', 'Payroll', key === 'hr')] : []),
-    ...(isAdmin() ? [a('people', 'People & roles', key === 'people'), a('activity', 'Activity', key.startsWith('activity'))] : [])].join('');
+    ...(isAdmin() ? [a('people', 'People & roles', key === 'people')] : []), ...(isAdmin() || isMgr() ? [a('activity', 'Activity', key.startsWith('activity'))] : [])].join('');
   return `<span class="bell-slot mob">${bellHtml()}</span><details class="mnav"><summary aria-label="Menu"><span class="mn-cur">${esc(cur)}</span><span class="mn-ic">☰</span></summary>
     <div class="mn-p">${sect}<div class="mn-l">${go}</div>
       <div class="mn-q">${esc(nick())} · <a href="#/me">My account</a>${canInstall() ? ' · <button type="button" data-act="install">Get the app</button>' : ''} · <button type="button" data-act="logout">Log out</button></div></div></details>`;
@@ -228,8 +230,8 @@ document.addEventListener('click', e => {
   });
 });
 function navOf(key) {
-  return { 'c/event': 'c/events', 'c/event-new': 'c/events', 'c/duplicates': 'c/events', 'c/pr': 'c/requests', 'c/po': 'c/orders', 'c/count': 'c/stock', 'c/recipe': 'c/recipes', 'c/inquiry': 'c/inquiries',
-    'r/pr': 'r/requests', 'r/po': 'r/orders', 'r/count': 'r/stock' }[key] || key;
+  return { 'c/event': 'c/events', 'c/event-new': 'c/events', 'c/duplicates': 'c/events', 'c/pr': 'c/requests', 'c/po': 'c/requests', 'c/orders': 'c/requests', 'c/count': 'c/stock', 'c/recipe': 'c/recipes', 'c/inquiry': 'c/inquiries',
+    'r/pr': 'r/requests', 'r/po': 'r/requests', 'r/orders': 'r/requests', 'r/count': 'r/stock' }[key] || key;
 }
 
 /* ================= login ================= */
@@ -379,6 +381,11 @@ function boardSendOff(e) {
   if (pl.leave) return `<div class="evb-go">Leave ${from} by <b>${esc(clk(pl.leave))}</b><span> · ${pl.mins} min drive${pl.source === 'google' ? '' : ' (rough)'} · load by ${esc(clk(pl.load))}</span></div>`;
   return `<div class="evb-go mut">Arrive by <b>${esc(clk(pl.arrive))}</b><span> · pin the location for a send-off time</span></div>`;
 }
+// Mark an event done (served / handed over / picked up): event specialist, coordinator, manager, cashier, owner. Tap again to undo.
+const canDone = () => isAdmin() || can('catering', 'event_specialist', 'coordinator', 'manager') || canAny('manager', 'cashier');
+const doneBtn = (e, sz = '') => !canDone() || ['closed', 'cancelled'].includes(e.status) || (e.status !== 'done' && NOT_APPROVED.includes(e.status)) ? ''
+  : e.status === 'done' ? `<button type="button" class="ghost ${sz} ev-undone" data-act="evDone" data-id="${e.id}" data-done="0" title="Undo: put the event back to its earlier status">Undo done</button>`
+  : `<button type="button" class="ok ${sz} ev-done" data-act="evDone" data-id="${e.id}" data-done="1" title="The event is finished: served, delivered or picked up">Mark done</button>`;
 function boardCard(e, open) {
   const cat = e.kind === 'buffet', fulfil = e.fulfil || 'Pick-up', del = fulfil === 'Delivery';
   const t = e.serve_time ? fmtClock(e.serve_time).split(' ') : null;
@@ -401,7 +408,7 @@ function boardCard(e, open) {
       ${e.allergy ? `<div class="evb-warn">Allergies: ${esc(e.allergy)}</div>` : ''}
       ${e.special ? `<div class="evb-note">Special requests: ${esc(e.special)}</div>` : ''}
       <details class="evb-det"${open ? ' open' : ''}><summary>Menu${(e.menu || []).length ? ` (${e.menu.length})` : ''}</summary>${menu}</details>
-      <div class="evb-foot"><span class="mut small">${esc(e.ref)}${NOT_APPROVED.includes(e.status) ? ' · not yet confirmed by the client' : ''}</span>${member('catering') ? `<a href="#/c/event/${e.id}">Open event →</a>` : ''}</div>
+      <div class="evb-foot"><span class="mut small">${esc(e.ref)}${NOT_APPROVED.includes(e.status) ? ' · not yet confirmed by the client' : ''}</span>${doneBtn(e, 'sm')}${member('catering') ? `<a href="#/c/event/${e.id}">Open event →</a>` : ''}</div>
     </div></article>`;
 }
 routes.events = async () => {
@@ -605,7 +612,7 @@ routes['c/event'] = async id => {
   const margin = cost && ev.contract_price ? num(ev.contract_price) - num(cost.total_cost) : null;
   return `${evBar(ev, client)}<div class="row"><a href="#/c/events" class="back">‹ Events</a></div>
   <div id="evlive"></div>
-  <div class="row" id="evhead"><h1>${esc(evClient(ev, client))}</h1>${chip(EVENT_STATUS[ev.status], statusTone(ev.status))}<span class="sp"></span><button class="pdf lg" data-act="evPdf" data-id="${ev.id}" title="Print the one-page event sheet: works at any status, for the team's hard copy">Print event sheet (PDF)</button>${delEvBtn({ ...ev, _name: evClient(ev, client) }, 'Delete', 'ghost')}</div>
+  <div class="row" id="evhead"><h1>${esc(evClient(ev, client))}</h1>${chip(EVENT_STATUS[ev.status], statusTone(ev.status))}<span class="sp"></span>${doneBtn(ev, 'lg')}<button class="pdf lg" data-act="evPdf" data-id="${ev.id}" title="Print the one-page event sheet: works at any status, for the team's hard copy">Print event sheet (PDF)</button>${delEvBtn({ ...ev, _name: evClient(ev, client) }, 'Delete', 'ghost')}</div>
   ${evHero(ev, client)}
   ${await evAssist(ev, client, { menu, prs, run: runTeam() && goesOut(ev) ? (await db.rpc('runs_for', { p_date: ev.event_date }).catch(() => [])).find(r => r.id === ev.id) : null })}
   ${changedLine(ev, names)}
@@ -863,9 +870,17 @@ ACT.genPR = async el => {
   if (r.pr) { toast(`${r.pr}: ${r.lines} items to buy${r.warnings?.length ? ` · ${r.warnings.length} dish(es) not included yet` : ''}`); go('#/c/pr/' + r.pr_id); }
   else { toast(r.message, !!r.warnings?.length); refresh(); }
 };
+ACT.evDone = async el => {
+  const done = el.dataset.done === '1'; el.disabled = true;
+  try { const st = await db.rpc('event_set_done', { p_event: el.dataset.id, p_done: done }); toast(done ? 'Marked done' : 'Back to ' + (EVENT_STATUS[st] || st)); refresh(); }
+  catch (err) { el.disabled = false; toast(needsUpdate(err) ? 'Mark done needs the latest database update (SQL 39).' : err.message, true); }
+};
 ACT.closeEvent = async el => { if (!confirm('Close this event? Leftover stock set aside for it will be released.')) return; await db.rpc('close_event', { p_event: el.dataset.id }); toast('Event closed'); refresh(); };
 
 /* ================= REQUESTS ================= */
+// Purchasing = Requests + Orders & receiving, one menu button with two tabs (front-of-house staff only see Requests)
+const purchBoth = () => !utilityOnly() && !waiterOnly() && !driverOnly() && (P() === 'c' || !resFront());
+const purchTabs = on => purchBoth() ? `<div class="seg ptabs"><a href="#/${P()}/requests" class="${on === 'req' ? 'on' : ''}">Requests</a><a href="#/${P()}/orders" class="${on === 'ord' ? 'on' : ''}">Orders & receiving</a></div>` : '';
 routes['c/requests'] = async arg => {
   const tab = arg || (can(WS(), 'manager') ? 'approve' : 'open');
   const tabs = [['approve', 'To approve'], ['open', 'In progress'], ['draft', 'Drafts'], ['all', 'All']];
@@ -874,7 +889,7 @@ routes['c/requests'] = async arg => {
   const waitRep = new Set((await db.select('purchase_reports', { cols: 'pr_id', eq: { ws: WS(), status: 'submitted' } }).catch(() => [])).map(r => r.pr_id));
   if (tab === 'approve' && waitRep.size) { const have = new Set(rows.map(r => r.id)), more = [...waitRep].filter(x => !have.has(x));
     if (more.length) rows = [...rows, ...await db.select('pr_overview', { in: { id: more } })]; }
-  return `<div class="row"><h1>Purchase requests</h1><span class="sp"></span>${rows.length ? '<button class="ghost" data-act="delPRs" title="Delete the ticked requests">Delete ticked</button>' : ''}${rows.length > 1 ? '<button class="ghost" data-act="combinePR">Combine into one list</button>' : ''}<button class="pri" data-act="newPR">＋ New request</button></div>
+  return `${purchTabs('req')}<div class="row"><h1>Purchase requests</h1><span class="sp"></span>${rows.length ? '<button class="ghost" data-act="delPRs" title="Delete the ticked requests">Delete ticked</button>' : ''}${rows.length > 1 ? '<button class="ghost" data-act="combinePR">Combine into one list</button>' : ''}<button class="pri" data-act="newPR">＋ New request</button></div>
    <div class="seg">${tabs.map(([k, l]) => `<a href="#/${P()}/requests/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
    ${rows.length ? `<p class="small mut">Tick requests to <b>combine</b> them into one buying list, or to <b>delete</b> ones made by mistake, duplicated, or replaced by a revised order.</p>` : ''}
    ${rows.length ? `<div class="list">${rows.map(p => `<div class="pick"><label class="pk" title="Tick to combine or delete"><input type="checkbox" data-pr="${p.id}" data-no="${esc(p.pr_no)}"></label><a class="li" href="#/${P()}/pr/${p.id}"><div class="li-main"><b>${esc(p.pr_no)}${p.priority === 'urgent' ? ' ' + chip('urgent', 'bad') : ''}</b>
@@ -1175,7 +1190,7 @@ routes['c/orders'] = async arg => {
   const tab = arg || 'open', tabs = [['open', 'To receive'], ['received', 'Received'], ['all', 'All']];
   const st = { open: ['open', 'partly_received'], received: ['received', 'closed'] }[tab];
   const rows = await db.select('po_overview', { eq: { ws: WS() }, ...(st ? { in: { status: st } } : {}), order: [['ordered_at', false]], limit: 200 });
-  return `<h1>Orders & receiving</h1><div class="seg">${tabs.map(([k, l]) => `<a href="#/${P()}/orders/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
+  return `${purchTabs('ord')}<h1>Orders & receiving</h1><div class="seg">${tabs.map(([k, l]) => `<a href="#/${P()}/orders/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
    ${rows.length ? `<div class="list">${rows.map(o => `<a class="li" href="#/${P()}/po/${o.id}"><div class="li-main"><b>${esc(o.po_no)}</b><span class="mut small">${esc(o.supplier || '')} · ${esc(o.pr_no || '')}${o.event_title ? ' · ' + esc(o.event_title) : ''}</span><span class="mut small">${o.line_count} items · bought by ${esc(o.buyer_name || '')} · ${esc(fmtT(o.ordered_at))}${num(o.received_value) ? ' · received ' + peso(o.received_value) : ''}</span></div>${chip(PO_STATUS[o.status], statusTone(o.status))}</a>`).join('')}</div>` : '<div class="empty">Nothing here.</div>'}`;
 };
 routes['c/po'] = async id => {
@@ -1421,11 +1436,14 @@ routes['c/recipes'] = async arg => {
   const costOf = {}; rl.forEach(l => costOf[l.dish_id] = (costOf[l.dish_id] || 0) + num(l.qty) * num(S.itemsById[l.item_id]?.last_cost));
   const costTag = d => { const r = recipes[d.id]; if (!r || !costOf[d.id] || !canSeeCost()) return ''; const c = costOf[d.id], pct = d.tray_price && num(r.batch_serves) > 1 ? Math.round(c / num(d.tray_price) * 100) : null;
     return ` · cost ${peso(c)}${pct !== null ? ` · <span class="${pct > 45 ? 'bad-t' : pct > 35 ? 'warn-t' : 'ok-t'}">${pct}%</span>` : ''}`; };
-  const tabs = [['standard', 'Standard list'], ['draft', 'Draft recipes'], ['verified', 'Verified'], ['none', 'No recipe'], ['all', 'All dishes'], ...(canSeeCost() ? [['costing', 'Costing']] : []), ...(canEditMenu() ? [['cleanup', 'Clean-up']] : [])];
+  // Three tabs: Dishes (with a Show filter), Costing, Clean-up. Old links (#/c/recipes/draft etc.) still open the right filter.
+  const tabs = [['standard', 'Dishes'], ...(canSeeCost() ? [['costing', 'Costing']] : []), ...(canEditMenu() ? [['cleanup', 'Clean-up']] : [])];
+  const filters = [['standard', 'Standard list'], ['draft', 'Draft'], ['verified', 'Verified'], ['none', 'No recipe'], ['all', 'All dishes']];
+  const isDish = !['costing', 'cleanup'].includes(tab);
   const list = S.dishes.filter(d => d.active).filter(d => tab === 'all' || (tab === 'standard' ? d.standard : tab === 'none' ? !recipes[d.id] && d.standard : recipes[d.id]?.status === tab));
   return `<h1>Dishes & recipes</h1><p class="lede">A dish's recipe lists what to buy for one batch: one large tray (10–12 guests, planned at 10), or one guest for rice, drinks and fruit. Only <b>verified</b> recipes are used for purchase requests.</p>
-   <div class="seg">${tabs.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
-   ${tab === 'cleanup' ? await cleanupHtml() : tab === 'costing' ? (await tierCardHtml()) + costingTab(recipes, rl) : `<input class="search" placeholder="Search dishes…" data-filter=".dgroup .li">
+   <div class="seg">${tabs.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${(k === 'standard' ? isDish : tab === k) ? 'on' : ''}">${l}</a>`).join('')}</div>
+   ${tab === 'cleanup' ? await cleanupHtml() : tab === 'costing' ? (await tierCardHtml()) + costingTab(recipes, rl) : `<div class="seg rfil"><span class="mut small">Show</span>${filters.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><input class="search" placeholder="Search dishes…" data-filter=".dgroup .li">
    ${(g => g.length > 2 ? `<div class="jump">${g.map(([head], i) => `<button type="button" data-jump="g${i}">${esc(head.replace('Main · ', ''))}</button>`).join('')}</div>` : '')(dishGroups(list))}
    ${dishGroups(list).map(([head, ds], i) => `<section class="dgroup" data-group id="g${i}"><h3>${esc(head)} <span class="cnt">${ds.length}</span></h3><div class="list">${ds.map(d => `<a class="li" href="#/c/recipe/${d.id}"><div class="li-main"><b>${esc(d.name)}</b><span class="mut small">chosen ${d.times_booked}×${d.tray_price ? ' · tray ' + peso(d.tray_price) : ''}${costTag(d)}</span></div>${recipes[d.id] ? chip(recipes[d.id].status === 'verified' ? 'Verified' : 'Draft', recipes[d.id].status === 'verified' ? 'ok' : 'warn') : chip('No recipe', 'mut')}</a>`).join('')}</div></section>`).join('') || '<div class="empty">None.</div>'}`}`;
 };
@@ -1948,6 +1966,7 @@ routes['c/inquiry'] = async id => {
   </tbody></table></section>
   ${items.length || pl.chefPick ? `<section class="card"><h2>Menu picked</h2>${pl.chefPick ? '<p>Chef to recommend the menu.</p>' : ''}
    ${items.map(i => `<div class="mline"><span class="mut small" style="min-width:120px">${esc(COURSE_OF[i.cat] || i.cat || '')}</span><span>${esc(i.dish)}</span>${i.tier === 'request' ? chip('special request', 'warn') : ''}<span class="sp"></span>${i.qty ? `<b>${esc(i.qty)}${pl.kind === 'tray' ? ' tray' + (num(i.qty) > 1 ? 's' : '') : ''}</b>` : ''}</div>`).join('')}</section>` : ''}
+  ${eventAdmin() ? quoteCard(b) : ''}
   ${canAct ? `<section class="card"><div class="row"><h2>Next step</h2></div>
    <div class="row">${b.event_id ? `<a class="btn pri" href="#/c/event/${b.event_id}">Open the event</a> <button class="pdf" data-act="evPdf" data-id="${b.event_id}">Print event sheet (PDF)</button>` : `<button class="pri" data-act="bkEvent" data-id="${b.id}">Create event from this inquiry</button>`}
     <span class="sp"></span><label class="inline">Status <select data-bkstatus="${b.id}">${Object.entries(BK_STATUS).map(([v, l]) => opt(v, l, v === b.status)).join('')}</select></label></div>
@@ -1963,6 +1982,103 @@ document.addEventListener('change', async e => {
   try { await db.update('bookings', { status: e.target.value, handled_by: S.user.id }, { id }); toast('Status saved'); refresh(); } catch (err) { toast(err.message, true); }
 });
 
+
+/* ================= QUOTATIONS (from an inquiry, editable, printable) ================= */
+// The quote lives on the inquiry (bookings.quote). Same lines as a statement: rate × qty, qty blank = per guest.
+function quoteLines(b) {
+  const p = b.payload || {}, pl = p.plan || {}, es = p.estimate || {}, ev = p.event || {}, pax = num(ev.pax || b.pax);
+  const items = (p.items || []).filter(i => i.dish), menuTxt = items.map(i => i.dish).join('\n'), r2 = x => Math.round(x * 100) / 100;
+  const perHead = num(pl.pricePerHead) || num(es.perHead) || (pax && num(es.total) ? r2(num(es.total) / pax) : 0);
+  const L = [];
+  if (pl.kind === 'tray') items.forEach(i => { const d = S.dishes.find(x => normName(x.name) === normName(i.dish)); L.push({ label: i.dish, items: i.tier === 'request' ? 'Special request' : '', rate: num(d?.tray_price), qty: num(i.qty) || 1, unit: 'tray' }); });
+  else L.push({ label: pl.kind === 'package' ? (pl.packageName || 'Catering') + ' package' : pl.kind === 'custom' ? 'Custom buffet menu' : 'Catering', items: menuTxt || (pl.chefPick ? 'Menu: chef to recommend' : ''),
+    rate: pax ? perHead : num(es.total), qty: pax ? null : 1, unit: pax ? 'head' : '' });
+  if (/deliver/i.test(pl.fulfil || '')) L.push({ label: 'Delivery', items: ev.venue || '', rate: 0, qty: 1, unit: '' });
+  return L.length ? L : [{ label: 'Catering', items: '', rate: 0, qty: 1, unit: '' }];
+}
+async function quoteNew(b, keepNo) {
+  const [set] = await db.select('bill_settings', {}).catch(() => []), p = b.payload || {}, c = p.customer || {}, k = p.corp || {};
+  return { no: keepNo || await db.rpc('next_quote_no'), issued: today(), valid_until: addDays(today(), 14), bill_to: [b.client_name || c.name, k.company].filter(Boolean).join(' · '),
+    pax: num(p.event?.pax || b.pax) || null, lines: quoteLines(b), discount: 0, notes: set?.quote_terms || '', by: S.me.id, updated_at: new Date().toISOString() };
+}
+const quoteTotal = q => { const sub = (q.lines || []).reduce((a, l) => a + lineAmt(l, q.pax), 0); return { sub, total: Math.max(0, Math.round((sub - num(q.discount)) * 100) / 100) }; };
+function quoteCard(b) {
+  const q = b.quote;
+  if (!q) return `<section class="card" id="quote"><div class="row"><h2>Quotation</h2></div>
+    <p class="small mut">Makes a quotation from what the client picked: the package or menu, guests and prices from the website estimate (tray prices from the menu). You can change every line before printing.</p>
+    <div class="row"><button class="pri" data-act="quoteMake" data-id="${b.id}">Make quotation from this inquiry</button></div></section>`;
+  const T = quoteTotal(q), pax = q.pax || '';
+  return `<section class="card" id="quote"><div class="row"><h2>Quotation ${esc(q.no || '')}</h2><span class="sp"></span><button type="button" class="pdf" data-act="quotePdf" data-id="${b.id}">Print quotation (PDF)</button></div>
+   <form data-form="saveQuote" data-id="${b.id}" data-pax="${esc(pax)}" class="mt">
+    <div class="grid"><label>Prepared for<input name="bill_to" value="${esc(q.bill_to || '')}"></label><label>Guests<input name="pax" type="number" min="0" value="${esc(pax)}" data-qpax></label>
+     <label>Date issued<input name="issued" type="date" value="${esc(q.issued || today())}"></label><label>Valid until<input name="valid_until" type="date" value="${esc(q.valid_until || '')}"></label></div>
+    <div class="tw"><table class="bill-ed"><thead><tr><th>Description</th><th>Rate ₱</th><th>Qty</th><th>Per</th><th class="n">Amount</th><th></th></tr></thead><tbody>${(q.lines || []).map((l, i) => billRow(l, i, pax)).join('')}</tbody>
+     <tfoot><tr><td colspan="6"><button type="button" class="ghost sm" data-act="billAddRow">＋ Add a line</button></td></tr></tfoot></table></div>
+    <div class="grid"><label>Discount ₱<input name="discount" type="number" step="any" min="0" value="${esc(num(q.discount) || '')}"></label><div class="qt-tot"><span class="mut small">Total</span><b data-bltotal>${peso(T.total)}</b></div></div>
+    <label>Terms and notes (printed on the quotation)<textarea name="notes" rows="4">${esc(q.notes || '')}</textarea></label>
+    <div class="row end"><button type="button" class="ghost" data-act="quoteRemake" data-id="${b.id}" title="Start the lines again from the inquiry (your edits are replaced)">Rebuild from inquiry</button><button class="pri">Save quotation</button></div>
+   </form><p class="small mut">Saving sets the inquiry to Quoted. When you create the event, the billing statement starts from these lines.</p></section>`;
+}
+ACT.quoteMake = async el => {
+  el.disabled = true;
+  try { const [b] = await db.select('bookings', { eq: { id: el.dataset.id } }), q = await quoteNew(b);
+    await db.update('bookings', { quote: q, handled_by: S.user.id }, { id: b.id }); toast('Quotation ready — check the prices, then save'); await refresh(); document.getElementById('quote')?.scrollIntoView({ block: 'start' }); }
+  catch (err) { el.disabled = false; toast(/next_quote_no|quote/i.test(err.message) && /exist|schema cache|find/i.test(err.message) ? 'Quotations need the latest database update (SQL 39).' : err.message, true); }
+};
+ACT.quoteRemake = async el => {
+  if (!confirm('Replace the lines with fresh ones from the inquiry? Your price changes on this quotation will be lost.')) return;
+  const [b] = await db.select('bookings', { eq: { id: el.dataset.id } }), q = await quoteNew(b, b.quote?.no);
+  await db.update('bookings', { quote: { ...q, notes: b.quote?.notes ?? q.notes } }, { id: b.id }); toast('Lines rebuilt'); refresh();
+};
+FORMS.saveQuote = async (f, el) => {
+  const id = el.dataset.id, [b] = await db.select('bookings', { cols: 'id,status,quote', eq: { id } });
+  const lines = [...el.querySelectorAll('tr[data-bl]')].map(tr => { const g = n => tr.querySelector(`[name^="${n}_"]`)?.value ?? '';
+    return { label: g('label').trim(), items: g('items').trim(), rate: num(g('rate')), qty: g('qty') === '' ? null : num(g('qty')), unit: g('unit') }; }).filter(l => l.label);
+  if (!lines.length) return toast('Add at least one line.', true);
+  const q = { ...(b.quote || {}), bill_to: (f.bill_to || '').trim(), pax: num(f.pax) || null, issued: f.issued || today(), valid_until: f.valid_until || null, lines, discount: num(f.discount), notes: (f.notes || '').trim(), by: S.me.id, updated_at: new Date().toISOString() };
+  await db.update('bookings', { quote: q, ...(['new', 'contacted'].includes(b.status) ? { status: 'quoted' } : {}), handled_by: S.user.id }, { id });
+  toast('Quotation saved'); refresh();
+};
+document.addEventListener('input', e => { const f = e.target.closest('form[data-form=saveQuote]'); if (!f) return; if (e.target.matches('[data-qpax]')) f.dataset.pax = e.target.value; billLive(f); });
+ACT.quotePdf = async el => {
+  const w = window.open('', '_blank'); if (!w) return toast('The browser blocked the PDF window. Allow pop-ups for romualdos.ph and try again.', true);
+  w.document.write('<!DOCTYPE html><title>Preparing PDF…</title><body style="font:15px Montserrat,Arial,sans-serif;color:#1A2C54;display:grid;place-items:center;height:90vh;margin:0">Preparing the quotation…</body>');
+  try {
+    const [b] = await db.select('bookings', { eq: { id: el.dataset.id } }), [set] = await db.select('bill_settings', {}).catch(() => []);
+    if (!b?.quote) { w.close(); return toast('Make the quotation first.', true); }
+    if (!S.logoData) S.logoData = await fetch(new URL('../assets/logo.png', location.href)).then(r => r.blob()).then(x => new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(x); })).catch(() => '');
+    w.document.open(); w.document.write(quoteHtml(b, b.quote, set || {})); w.document.close();
+  } catch (e) { w.close(); throw e; }
+};
+function quoteHtml(b, q, set) {
+  const p = b.payload || {}, c = p.customer || {}, ev = p.event || {}, k = p.corp || {}, T = quoteTotal(q), pax = q.pax;
+  const logo = S.logoData || new URL('../assets/logo.png', location.href).href, who = q.bill_to || b.client_name || 'Client';
+  const lf = d => fmtLong(d).replace(/^\w+, /, ''), pr = (l, v) => v ? `<p><b>${l}:</b> ${esc(v)}</p>` : '';
+  const unitTxt = (l, n) => l.unit ? ' ' + l.unit + (n === 1 ? '' : 's') : '';
+  const menuLines = (q.lines || []).filter(l => (l.items || '').trim() && l.unit === 'head');
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(`Quotation ${q.no || ''} - ${who}`)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,500&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>${SOA_CSS}.terms{margin-top:4mm;font-size:8.6pt;white-space:pre-wrap;line-height:1.55}.terms b{color:var(--ink);font-size:7pt;letter-spacing:.18em;text-transform:uppercase;display:block;margin-bottom:.8mm}.ph{font-size:8.4pt;color:var(--lab);text-align:right;margin-top:1mm}</style></head><body>
+<div class="bar"><button onclick="window.print()">Save as PDF / Print</button><button class="alt" onclick="window.close()">Close</button><span>Choose <b>Save as PDF</b> as the destination.</span></div>
+<div class="page" id="pg">
+<div class="bill-h"><img src="${logo}" alt="Romualdo's"><div><div class="tag">Catering Services · Davao City</div><h1>Quotation</h1><div class="who">${esc(who)}</div></div>
+<div class="meta">No. ${esc(q.no || '')}<br>Issued ${esc(lf(q.issued || today()))}${q.valid_until ? '<br>Valid until ' + esc(lf(q.valid_until)) : ''}</div></div>
+<p class="addr">${esc(set.bill_address || '')}<br>${esc(set.bill_contact || '')}</p>
+<div class="boxes"><div><h3>Prepared for</h3>${pr('Name', b.client_name || c.name)}${pr('Company', [k.company, k.position].filter(Boolean).join(' · '))}${pr('Email', c.email)}${pr('Mobile', c.phone)}</div>
+<div><h3>Event</h3>${pr('Occasion', ev.type)}${pr('Date', ev.date ? fmtLong(ev.date) : '')}${pr('Time', ev.time ? fmtClock(ev.time) : '')}${pr('Guests', pax ? pax + ' pax' : '')}${pr('Venue', ev.venue)}${pr('Reference', b.website_ref || b.ref)}</div></div>
+${menuLines.length ? `<div class="am"><h2>Proposed Menu</h2>${menuLines.map(l => `<div class="c">${esc(l.label)}${num(l.rate) ? ` <i>(${peso(l.rate)}/head)</i>` : ''}</div>${l.items.split('\n').filter(x => x.trim()).map(x => `<div class="d">${esc(x.trim())}</div>`).join('')}`).join('')}</div>` : ''}
+<h2>Breakdown<small>Quotation</small></h2>
+<table class="bd"><thead><tr><th>Description</th><th class="r">Rate</th><th class="r">Qty</th><th class="r">Amount</th></tr></thead><tbody>
+${(q.lines || []).map(l => { const n = l.qty === null || l.qty === undefined ? num(pax) : num(l.qty); return `<tr><td class="l">${esc(l.label)}${l.items && l.unit !== 'head' ? `<small>${esc(l.items.split('\n').filter(Boolean).join(' · '))}</small>` : ''}</td><td class="r">${peso(l.rate)}</td><td class="r">${fq(n)}${esc(unitTxt(l, n))}</td><td class="r">${peso(lineAmt(l, pax))}</td></tr>`; }).join('')}</tbody>
+<tfoot>${num(q.discount) ? `<tr><td colspan="3" class="r">Subtotal</td><td class="r">${peso(T.sub)}</td></tr><tr><td colspan="3" class="r">Less discount</td><td class="r">− ${peso(q.discount)}</td></tr>` : ''}
+<tr class="tt"><td colspan="3">TOTAL</td><td class="r">${peso(T.total)}</td></tr></tfoot></table>
+${pax && T.total ? `<p class="ph">About ${peso(Math.round(T.total / pax * 100) / 100)} per guest</p>` : ''}
+${q.notes ? `<div class="terms"><b>Terms</b>${esc(q.notes)}</div>` : ''}${set.pay_info ? `<div class="pay"><b>Payment details</b>${esc(set.pay_info)}</div>` : ''}
+<div class="foot"><div class="sign"><div><b>${esc(b.client_name || who)}</b>Conforme · client signature over printed name · date</div><div><b>${esc(S.me.full_name || "Romualdo's Catering Services")}</b>Prepared by · Romualdo's Catering Services</div></div>
+<footer>Romualdo's Catering Services · ${esc(set.bill_address || '')} · romualdos.ph</footer></div>
+</div><script>
+${SOA_JS}<\/script></body></html>`;
+}
 
 /* ================= PAR LEVELS (both stores) ================= */
 // Par = the least the store should hold. "Make restock request" lists everything below par, topped up to par.
@@ -3094,14 +3210,14 @@ function audWhat(e, nameOf) {
 }
 const dayIso = (d, end) => new Date(`${d}T${end ? '23:59:59.999' : '00:00:00'}+08:00`).toISOString();
 routes.activity = async arg => {
-  if (!isAdmin()) return '<div class="card">Only the owner can see the activity log.</div>';
+  if (!isAdmin() && !isMgr()) return '<div class="card">Only the owner and managers can see the activity log.</div>';
   const [d0, who0, area0, tbl0, row0] = decodeURIComponent(arg || '').split('|');
   const day = d0 || today(), area = area0 || '', actor = who0 || '', tbl = tbl0 || '', rowId = row0 || '';
   const opts = { order: [['at', false]], limit: 400 };
   if (rowId) opts.eq = { tbl, row_id: rowId }; else { opts.gte = { at: dayIso(day) }; opts.lte = { at: dayIso(day, true) }; }
   if (actor) opts.eq = { ...(opts.eq || {}), actor };
   if (area && !rowId) opts.in = { tbl: AUD_AREA[area] || [] };
-  const [rows, people] = await Promise.all([db.select('audit_log', opts), db.rpc('admin_people')]);
+  const [rows, people] = await Promise.all([db.select('audit_log', opts), isAdmin() ? db.rpc('admin_people') : db.select('profiles', { cols: 'id,full_name', order: [['full_name']] })]);
   const nameOf = Object.fromEntries(people.map(p => [p.id, p.full_name || p.email]));
   const evIds = [...new Set(rows.map(e => (e.new_row || e.old_row || {}).event_id).filter(Boolean))];
   const evs = evIds.length ? await db.select('events', { cols: 'id,ref,title', in: { id: evIds } }).catch(() => []) : [];
@@ -5421,8 +5537,9 @@ async function evAndMenu(id) {
 ACT.billCreate = async el => {
   const [ev, menu] = await evAndMenu(el.dataset.id), [set] = await db.select('bill_settings', {});
   const due = set?.due_days && ev.event_date ? new Date(new Date(ev.event_date + 'T00:00').getTime() - set.due_days * 864e5 + 8 * 3600e3).toISOString().slice(0, 10) : ev.event_date;
-  await db.insert('event_bills', { event_id: ev.id, due });
-  await writeLines(ev.id, linesFromEvent(ev, menu)); toast('Statement created — check the rates'); refresh();
+  const [bk] = await db.select('bookings', { cols: 'quote', eq: { event_id: ev.id } }).catch(() => []), q = bk?.quote;
+  await db.insert('event_bills', { event_id: ev.id, due, ...(q && num(q.discount) ? { discount: num(q.discount) } : {}) });
+  await writeLines(ev.id, q?.lines?.length ? q.lines : linesFromEvent(ev, menu)); toast(q ? 'Statement created from the quotation ' + (q.no || '') : 'Statement created — check the rates'); refresh();
 };
 ACT.billRefill = async el => {
   if (!confirm('Replace the lines on this statement with lines from the event (menu and contract price)?')) return;
@@ -5464,16 +5581,7 @@ ACT.soaPdf = async el => {
     w.document.open(); w.document.write(soaHtml(ev, B, set || {})); w.document.close();
   } catch (e) { w.close(); throw e; }
 };
-function soaHtml(ev, B, set) {
-  const { bill, lines, pays, client } = B, C = billCalc(bill, lines, pays, ev.pax), s = ev.sheet || {}, live = pays.filter(p => !p.voided_at);
-  const st = PAY_ST[B.money?.status || 'unpaid'][0], who = bill.bill_to || client?.name || ev.title, logo = S.logoData || new URL('../assets/logo.png', location.href).href;
-  const lf = d => fmtLong(d).replace(/^\w+, /, ''), pr = (l, v) => v ? `<p><b>${l}:</b> ${esc(v)}</p>` : '';
-  const unitTxt = (l, q) => l.unit ? ' ' + l.unit + (q === 1 ? '' : 's') : '';
-  const menuLines = lines.filter(l => (l.items || '').trim() && ev.kind === 'buffet');
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(`Statement of Account ${bill.soa_no} - ${who}`)}</title>
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,500&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<style>
-@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}
+const SOA_CSS = `@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}
 :root{--ink:#14213F;--txt:#1F2433;--lab:#4A5265;--acc:#8A5A00;--rule:#9C9479;--wine:#631B1C}
 body{font-family:Montserrat,Arial,sans-serif;color:var(--txt);font-size:9.6pt;line-height:1.42;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#ECE8DA}
 h1,h2,.who{font-family:'Playfair Display',Georgia,serif}
@@ -5500,7 +5608,20 @@ table.bd{width:100%;border-collapse:collapse;margin-top:1mm}.bd th{font-size:6.8
 .foot{margin-top:auto;padding-top:5mm}.sign{display:grid;grid-template-columns:1fr 1fr;gap:14mm}.sign div{border-top:.8pt solid var(--ink);padding-top:1.2mm;font-size:7.4pt;color:var(--lab)}.sign b{display:block;color:var(--ink);font-weight:600;font-size:8.6pt}
 footer{margin-top:4mm;text-align:center;font-size:7.2pt;color:var(--lab);letter-spacing:.03em;border-top:.8pt solid var(--rule);padding-top:2mm}
 @media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{body{background:#fff}.bar{display:none}}
-</style></head><body>
+`;
+const SOA_JS = `function fit(){var p=document.getElementById('pg'),H=p.offsetWidth*297/210;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.55,(H-2)/h):1;p.style.zoom=z;p.style.minHeight=((H-2)/z)+'px';}
+window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(function(){fit();setTimeout(function(){window.print()},400)})});
+`;
+function soaHtml(ev, B, set) {
+  const { bill, lines, pays, client } = B, C = billCalc(bill, lines, pays, ev.pax), s = ev.sheet || {}, live = pays.filter(p => !p.voided_at);
+  const st = PAY_ST[B.money?.status || 'unpaid'][0], who = bill.bill_to || client?.name || ev.title, logo = S.logoData || new URL('../assets/logo.png', location.href).href;
+  const lf = d => fmtLong(d).replace(/^\w+, /, ''), pr = (l, v) => v ? `<p><b>${l}:</b> ${esc(v)}</p>` : '';
+  const unitTxt = (l, q) => l.unit ? ' ' + l.unit + (q === 1 ? '' : 's') : '';
+  const menuLines = lines.filter(l => (l.items || '').trim() && ev.kind === 'buffet');
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(`Statement of Account ${bill.soa_no} - ${who}`)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,500&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+${SOA_CSS}</style></head><body>
 <div class="bar"><button onclick="window.print()">Save as PDF / Print</button><button class="alt" onclick="window.close()">Close</button><span>Choose <b>Save as PDF</b> as the destination.</span></div>
 <div class="page" id="pg">
 <div class="bill-h"><img src="${logo}" alt="Romualdo's"><div><div class="tag">Catering Services · Davao City</div><h1>Statement of Account</h1><div class="who">${esc(who)}</div></div>
@@ -5520,9 +5641,7 @@ ${set.pay_info ? `<div class="pay"><b>Payment details</b>${esc(set.pay_info)}</d
 <div class="foot"><div class="sign"><div><b>${esc(s.contact || who)}</b>Received by · signature over printed name · date</div><div><b>${esc(S.me.full_name || "Romualdo's Catering Services")}</b>Prepared by · Romualdo's Catering Services</div></div>
 <footer>Romualdo's Catering Services · ${esc(set.bill_address || '')} · romualdos.ph</footer></div>
 </div><script>
-function fit(){var p=document.getElementById('pg'),H=p.offsetWidth*297/210;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.55,(H-2)/h):1;p.style.zoom=z;p.style.minHeight=((H-2)/z)+'px';}
-window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(function(){fit();setTimeout(function(){window.print()},400)})});
-<\/script></body></html>`;
+${SOA_JS}<\/script></body></html>`;
 }
 // Billing overview: who still owes what
 routes['c/billing'] = async arg => {
@@ -5546,13 +5665,14 @@ routes['c/billing'] = async arg => {
    ${list.map(e => { const m = M[e.id], od = m.due && m.due < t && num(m.balance) > 0; return `<tr class="click" data-href="#/c/event/${e.id}"><td class="nowrap">${esc(fmtD(e.event_date))}</td><td><a href="#/c/event/${e.id}"><b>${esc(evClient(e, cl[e.client_id]))}</b></a><div class="small mut">${esc(e.ref)} · ${KIND[e.kind]}${e.pax ? ' · ' + e.pax + ' pax' : ''}</div></td>
      <td class="small">${m.soa_no ? esc(m.soa_no) + (m.due ? `<div class="${od ? 'bad-t' : 'mut'}">due ${esc(fmtD(m.due))}</div>` : '') : `<span class="mut">—</span>${e.contract_price ? `<div class="mut">contract ${peso(e.contract_price)}</div>` : ''}`}</td>
      <td class="n">${m.status === 'none' ? '' : peso(m.total)}</td><td class="n">${num(m.paid) ? peso(m.paid) : ''}</td><td class="n"><b class="${num(m.balance) > 0 ? 'bad-t' : ''}">${m.status === 'none' ? '' : peso(m.balance)}</b></td><td>${payChip(m) || chip('No statement')}${od ? ' ' + chip('Overdue', 'bad') : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">Nothing here.</div>'}
-   ${set ? `<details class="card mt"><summary>Statement settings <span class="small mut">— printed on every statement (owner only)</span></summary><form data-form="billSettings" class="mt">
+   ${set ? `<details class="card mt"><summary>Statement and quotation settings <span class="small mut">— printed on every statement and quotation (owner only)</span></summary><form data-form="billSettings" class="mt">
      <label>Business address<input name="bill_address" value="${esc(set.bill_address)}"></label><label>Contact line<input name="bill_contact" value="${esc(set.bill_contact)}"></label>
      <label>Payment details (bank / GCash)<textarea name="pay_info" rows="3" placeholder="e.g. BDO Savings · Romualdo's Catering Services · 0000-0000-0000&#10;GCash 0917 000 0000 · J. Domingo">${esc(set.pay_info)}</textarea></label>
+     <label>Quotation terms (start of every new quotation; can be edited per quote)<textarea name="quote_terms" rows="3">${esc(set.quote_terms || '')}</textarea></label>
      <label>Default due date<select name="due_days">${[[0, 'On the event day'], [1, '1 day before the event'], [3, '3 days before'], [7, '7 days before']].map(([v, l]) => opt(v, l, num(set.due_days) === v)).join('')}</select></label>
      <div class="row end"><button class="pri">Save</button></div></form></details>` : ''}`;
 };
-FORMS.billSettings = async f => { await db.update('bill_settings', { bill_address: f.bill_address.trim(), bill_contact: f.bill_contact.trim(), pay_info: (f.pay_info || '').trim(), due_days: num(f.due_days) }, { id: 1 }); toast('Saved'); refresh(); };
+FORMS.billSettings = async f => { await db.update('bill_settings', { bill_address: f.bill_address.trim(), bill_contact: f.bill_contact.trim(), pay_info: (f.pay_info || '').trim(), due_days: num(f.due_days), ...('quote_terms' in f ? { quote_terms: (f.quote_terms || '').trim() } : {}) }, { id: 1 }); toast('Saved'); refresh(); };
 document.addEventListener('click', e => { const tr = e.target.closest('tr.click[data-href]'); if (tr && !e.target.closest('a,button,input,select')) location.hash = tr.dataset.href; });
 
 /* ---- New version published? Show a bar to reload, so nobody keeps working on an old copy after an update ---- */

@@ -1495,3 +1495,16 @@ html.night .hr-days tr.flag{background:#efe0bd}
 .sch-kind span{display:block;padding:8px 16px;border-radius:999px;border:1px solid #d0d9e9;font-weight:700;cursor:pointer}
 .sch-kind input:checked+span{background:var(--navy);color:#fff;border-color:var(--navy)}
 html.night .sch-c.work,html.night .sch-md{background:#bdc9df}html.night .sch-c.off,html.night .sch-md.off{background:#d0d9e9}
+
+/* menu groups (restaurant): small label before each group */
+nav .ng{align-self:center;margin:0 2px 0 12px;padding-left:12px;border-left:1px solid #ffffff2a;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#8f9bb5;white-space:nowrap}
+nav .ng:first-child{margin-left:0;padding-left:0;border-left:0}
+.mn-s{grid-column:1/-1;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#9a8a63;margin:8px 12px 0}
+.mn-s:first-child{margin-top:0}
+.ptabs{margin-bottom:10px}
+.rfil{align-items:center;margin:0 0 10px}
+.rfil span{margin-right:2px}
+.acct-g{font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#9a8a63;padding:8px 10px 2px;border-top:1px solid #eee7d6;margin-top:4px}
+button.ev-done{background:#2f6b45;border-color:#2f6b45;color:#fff}
+.evb-foot{gap:8px}.evb-foot .sm{margin-left:auto}
+.qt-tot{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end}.qt-tot b{font-size:20px;color:var(--navy)}
