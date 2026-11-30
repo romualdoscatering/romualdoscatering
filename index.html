@@ -572,6 +572,14 @@ details.sec{padding:16px 22px}details.sec summary{cursor:pointer;list-style-posi
 .who{font-size:13px;color:var(--muted)}
 footer{border-top:1px solid var(--line);padding:18px 0;font-size:12.5px;color:var(--muted);text-align:center}
 
+/* Build your own menu: tier note and the phone estimate bar */
+.tier-tip{font-size:13px;color:var(--muted);margin:-4px 0 14px}
+.est-bar{display:none}
+@media (max-width:960px){
+  .est-bar{position:fixed;left:12px;right:12px;bottom:12px;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--navy);color:#fff;border:0;border-radius:999px;padding:12px 18px;font:500 14px Montserrat,sans-serif;box-shadow:0 12px 30px -10px rgba(0,0,0,.5);text-align:left}
+  .est-bar b{color:var(--custard)}.est-bar .eb-t{background:var(--gold);color:var(--navy);border-radius:999px;padding:6px 14px;white-space:nowrap}
+  #view:has(.est-bar){padding-bottom:70px}
+}
 @media (max-width:960px){
   .cards{grid-template-columns:repeat(2,1fr)}
   .layout{grid-template-columns:1fr}
@@ -1089,9 +1097,9 @@ function render(){
   else if(state.view==="kaarawan") v.innerHTML=viewKaarawan();
   else if(state.view==="grazing") v.innerHTML=viewGrazing();
   else if(state.view==="grazEdit") v.innerHTML=state.canEdit?viewGrazEdit():viewGrazing();
-  else if(state.view==="packages") v.innerHTML=viewPackages()+nextBand("custom");
-  else if(state.view==="choose") v.innerHTML=viewChoose();
-  else if(state.view==="custom") v.innerHTML=viewCustom()+nextBand("contact");
+  else if(state.view==="packages") v.innerHTML=viewPackages()+nextBand("contact");
+  else if(state.view==="choose") v.innerHTML=viewChoose()+estBar();
+  else if(state.view==="custom") v.innerHTML=viewCustom()+nextBand("contact")+estBar();
   else if(state.view==="done") v.innerHTML=viewDone();
   else if(state.view==="login") v.innerHTML=viewLogin();
   else if(state.view==="admin") v.innerHTML=state.isStaff?viewAdmin():viewLogin();
@@ -1198,15 +1206,23 @@ function pkgSummary(p){
   </div>`;
 }
 
+/* Course price line: the cheapest dish in the course ("from ₱65/head"), or one price when every dish costs the same */
+function courseFrom(t,cat){const rs=(MENU[t][cat]||[]).map(d=>dishRate(t,cat,d));if(!rs.length)rs.push(rate(t,cat));const lo=Math.min(...rs),hi=Math.max(...rs);return lo===hi?`${peso(lo)}/head`:`from ${peso(lo)}/head`}
+/* Phones: the estimate sits at the bottom of a long page, so a small bar keeps the running total in view */
+function estBar(){
+  if(state.view==="custom"){const e=customEstimate();return `<button type="button" class="est-bar" data-tosum aria-label="See my estimate"><span>${e.items.length?`${e.items.length} dish${e.items.length>1?"es":""} · <b>${peso(e.finalPerHead||e.perHead)}</b>/head`:"Tap dishes to build your menu"}</span><b class="eb-t">${e.items.length?peso(e.total):"See estimate"}</b></button>`}
+  if(state.view==="choose"){const p=PACKAGES.find(x=>x.id===state.pkg);if(!p)return "";const e=pkgEstimate(p);return `<button type="button" class="est-bar" data-tosum aria-label="See my estimate"><span>${state.chefPick?"Chef's choice":`${pkgSelCount(p)} of ${pkgTotalDishes(p)} dishes`} · ${paxVal()} pax</span><b class="eb-t">${peso(e.total)}</b></button>`}
+  return "";
+}
 function viewCustom(){
   const t=state.customTier;
   const courses=COURSE_ORDER.map(cat=>{
     const picked=[...state.custom].filter(k=>k.split("|")[1]===cat).length;
     return `<div class="panel">
-      <h3>${esc(COURSES[cat])}<span class="count">${picked?picked+" selected · ":""}${peso(rate(t,cat))}/head each</span></h3>
+      <h3>${esc(COURSES[cat])}<span class="count">${picked?picked+" selected · ":""}${courseFrom(t,cat)}</span></h3>
       <div class="chips">${MENU[t][cat].map(d=>{const k=`${t}|${cat}|${d}`;return `<button class="chip" data-ck="${esc(k)}" aria-pressed="${state.custom.has(k)}">${esc(d)}${dishRate(t,cat,d)!==rate(t,cat)?` <span class="p">${peso(dishRate(t,cat,d))}</span>`:""}</button>`}).join("")}
         ${[...state.custom].filter(k=>k.startsWith("request|"+cat+"|")).map(k=>`<button class="chip req" data-ck="${esc(k)}" aria-pressed="true" title="Remove this request">✎ ${esc(k.split("|").slice(2).join("|"))} <span class="x">✕</span></button>`).join("")}</div>
-      <div class="req-add"><label class="sr" for="rq-${cat}">Request a ${esc(COURSES[cat].toLowerCase())} dish not on the list</label><input id="rq-${cat}" data-rq="${cat}" maxlength="80" placeholder="Don't see it? Type a ${esc(COURSES[cat].toLowerCase())} dish you'd like…" autocomplete="off"><button class="btn small ghost" data-rqadd="${cat}">＋ Request</button></div>
+      <div class="req-add"><label class="sr" for="rq-${cat}">Request ${/^[aeiou]/i.test(COURSES[cat])?"an":"a"} ${esc(COURSES[cat].toLowerCase())} dish not on the list</label><input id="rq-${cat}" data-rq="${cat}" maxlength="80" placeholder="Don't see it? Type a ${esc(COURSES[cat].toLowerCase())} dish you'd like…" autocomplete="off"><button class="btn small ghost" data-rqadd="${cat}">＋ Request</button></div>
     </div>`}).join("");
   return `<section class="hero">
     <div>
@@ -1222,6 +1238,7 @@ function viewCustom(){
         <button data-tier="standard" aria-pressed="${t==="standard"}">Standard list</button>
         <button data-tier="premium" aria-pressed="${t==="premium"}">Premium list</button>
       </div>
+      <p class="tier-tip">${t==="premium"?"Premium: our chefs' signature and party dishes.":"Standard: well-loved Filipino favorites."} Most menus have a soup, two or three mains, a pasta or vegetable dish and a dessert.</p>
       ${courses}
       ${formPanel()}
     </div>
@@ -1520,7 +1537,7 @@ const ABOUT_DEFAULT={
   ctaButton:"See packages",
   homeKicker:"Romualdo's Catering Services · Davao City",
   homeTitle:"Real food, real people, dependable service",
-  homeText:"Catering for celebrations — and for the everyday meals that keep people connected. Serving Davao City since 2020, from 30 packed lunches to more than 2,000 meals in one order.",
+  homeText:"Catering for celebrations — and for the everyday meals that keep people connected. Serving Davao City since 2020, from 30 packed lunches to nearly 2,000 meals in a single order.",
   homePhoto:S_("grazing1870")||P("gallery/buffet-setup.jpg"), homePhotoAlt:"Romualdo's grazing table set for an evening event",
   homeBtn1:"See our packages", homeBtn2:"Get to know us",
   homeHighlights:["Serving Davao City since 2020","30 to 2,000+ guests per order","Corporate · Weddings · Birthdays · Institutional programs","Chef-planned menus, built around you"],
@@ -1594,6 +1611,7 @@ function applyAbout(a,g){
       else if(k==="chefs"){if(Array.isArray(a.chefs))n.chefs=a.chefs.filter(c=>c&&typeof c==="object").map(c=>({name:String(c.name||""),subtitle:String(c.subtitle||""),photo:cleanRef(c.photo)}))}
       else if(typeof a[k]==="string")n[k]=a[k];
     }
+    if(typeof n.homeText==="string")n.homeText=n.homeText.replace(/more than 2,000 meals in one order/,"nearly 2,000 meals in a single order");   // record order: 1,873 pax (Aug 2026)
     for(const k of Object.keys(n))if(/^tray/.test(k)&&typeof n[k]==="string")n[k]=n[k].replace(/10\s*(?:–|-|to)\s*12 (guests|pax)/g,"12 $1");  // trays are now good for 12 guests
     n.rev=ABOUT_REV;
     state.about=n;
@@ -2808,7 +2826,9 @@ function refreshEstimates(){
     document.querySelectorAll(".card .est div:first-child").forEach(el=>el.textContent=`Estimated total · ${paxVal()} pax`)}
   else if(state.view==="choose"){const p=PACKAGES.find(x=>x.id===state.pkg);$(".summary").innerHTML=pkgSummary(p)}
   else if(state.view==="custom"){$(".summary").innerHTML=customSummary();bindSummaryRemove()}
+  const eb=document.querySelector(".est-bar");if(eb)eb.outerHTML=estBar();
 }
+document.addEventListener("click",e=>{if(e.target.closest("[data-tosum]")){const s=document.querySelector(".summary");if(s)s.scrollIntoView({behavior:"smooth",block:"start"})}});
 function bindSummaryRemove(){document.querySelectorAll(".summary [data-ck]").forEach(b=>b.onclick=()=>{state.custom.delete(b.dataset.ck);keepScroll(render)})}
 
 /* ============ SUBMIT ============ */
