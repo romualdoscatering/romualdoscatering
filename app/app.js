@@ -192,7 +192,7 @@ function renderShell(key) {
       : resFront() ? [...(can('restaurant', 'cashier', 'staff') ? [['r/pos', 'POS']] : []), ...(can('restaurant', 'cashier') ? [['r/sales', 'Sales']] : []), ['reservations', 'Reservations'], ['r/kitchen', '86 & running low'], ['r/clean', 'Cleaning'], ...(can('restaurant', 'cashier', 'staff') ? [['r/requests', 'Requests']] : [])]
       : [['r/pos', 'POS'], ['r/kds', 'Kitchen screen'], ['r/sales', 'Sales'], ['reservations', 'Reservations'], ['r/kitchen', 'Kitchen stocks'], ...(canProd() ? [['c/production', 'Production']] : []), ['r/requests', 'Requests'], ['r/orders', 'Orders & receiving'], ['r/stock', 'Store & par'], ['r/equipment', 'Equipment'], ['r/clean', 'Cleaning']]) : [];
   $('#top').innerHTML = `<div class="bar"><a class="brand" href="#/"><img src="../assets/logo.png" alt="Romualdo's"><em>${inCat ? 'Catering' : inRes ? 'Restaurant' : 'Staff'}</em></a>
-    <div class="who">${[['tasks', 'Tasks'], ['pokes', 'Pokes'], ['events', 'Events']].map(([k, l]) => `<a href="#/${k}" class="hn${key === k ? ' on' : ''}">${l}</a>`).join('')}<span class="bell-slot">${bellHtml()}</span>${acctMenu(key)}</div>
+    <div class="who">${[['tasks', 'Tasks'], ['pokes', 'Pokes'], ['events', 'Events'], ['schedule', 'Schedule']].map(([k, l]) => `<a href="#/${k}" class="hn${key === k ? ' on' : ''}">${l}</a>`).join('')}<span class="bell-slot">${bellHtml()}</span>${acctMenu(key)}</div>
     ${mobileMenu(key, nav, inCat, inRes)}</div>
     ${nav.length ? `<nav>${nav.map(([k, l]) => `<a href="#/${k}" class="${navOf(key) === k ? 'on' : ''}">${l}</a>`).join('')}${member('catering') && member('restaurant') ? `<a href="#/${inCat ? 'r' : 'c'}" class="sw">⇄ ${inCat ? 'Restaurant' : 'Catering'}</a>` : ''}</nav>` : ''}`;
 }
@@ -209,10 +209,10 @@ function acctMenu(key) {
 }
 // Phones: one "☰ Menu" button opens a dropdown with every page and account action (pills and header links are hidden there).
 function mobileMenu(key, nav, inCat, inRes) {
-  const cur = nav.find(([k]) => navOf(key) === k)?.[1] || { events: 'Events board', activity: 'Activity', people: 'People', me: 'My account', pokes: 'Pokes', tasks: 'My tasks', dash: 'Dashboard', approvals: 'Approvals', reservations: 'Reservations', hr: 'Payroll' }[key.split('/')[0]] || 'Home';
+  const cur = nav.find(([k]) => navOf(key) === k)?.[1] || { events: 'Events board', activity: 'Activity', people: 'People', me: 'My account', pokes: 'Pokes', tasks: 'My tasks', dash: 'Dashboard', approvals: 'Approvals', reservations: 'Reservations', hr: 'Payroll', schedule: 'Schedule' }[key.split('/')[0]] || 'Home';
   const a = (href, label, on) => `<a href="#/${href}"${on ? ' class="on"' : ''}>${label}</a>`;
   const sect = nav.length ? `<div class="mn-h">${inCat ? 'Catering' : 'Restaurant'}</div><div class="mn-g">${nav.map(([k, l]) => a(k, l, navOf(key) === k)).join('')}</div>` : '';
-  const go = [a('', 'Home', key === '' || key === 'home'), a('tasks', 'My tasks', key === 'tasks'), a('events', 'Events board', key === 'events'),
+  const go = [a('', 'Home', key === '' || key === 'home'), a('tasks', 'My tasks', key === 'tasks'), a('events', 'Events board', key === 'events'), a('schedule', 'Schedule', key === 'schedule'),
     ...(runTeam() && !inCat ? [a('c/runs', 'Runs', key === 'c/runs')] : []), ...(canDash() ? [a('dash', 'Dashboard', key === 'dash')] : []), ...(canInbox() ? [a('approvals', 'Approvals' + (INBOX.n ? ` (${INBOX.n})` : ''), key === 'approvals')] : []),
     ...(inCat ? [a('r', 'Switch to Restaurant')] : inRes ? [a('c', 'Switch to Catering')] : []),
     ...(hrCan() ? [a('hr', 'Payroll', key === 'hr')] : []),
@@ -342,7 +342,7 @@ routes.home = async () => {
   const t = today(), tm = addDays(t, 1), hour = new Date(Date.now() + 8 * 3600e3).getUTCHours();
   const [fil, en] = GREET(hour), first = esc(nick());
   const doy = Math.floor((Date.parse(t) - Date.parse(t.slice(0, 4) + '-01-01')) / 864e5);
-  const [ev, pk, tk, , rn, ib, rs, cl] = await Promise.all([db.rpc('events_board', { p_from: t, p_to: tm }).catch(() => null), homePokes(), homeTasks(), appCfg().catch(() => null), homeRuns(), homeInbox(), homeRes(), homeClean()]);
+  const [ev, pk, tk, , rn, ib, rs, cl, sc] = await Promise.all([db.rpc('events_board', { p_from: t, p_to: tm }).catch(() => null), homePokes(), homeTasks(), appCfg().catch(() => null), homeRuns(), homeInbox(), homeRes(), homeClean(), homeSched()]);
   const nextGo = ev && CFG.v ? ev.map(e => ({ e, p: sendOff(e, e.travel_mins != null ? { mins: e.travel_mins, km: e.travel_km, source: e.travel_source } : null, CFG.v) })).filter(x => x.p?.leave && x.p.leave > Date.now() - 15 * 60000 && mnlParts(x.p.leave)[0] === t).sort((a, b) => a.p.leave - b.p.leave)[0] : null;
   const nToday = ev ? ev.filter(e => e.event_date === t).length : null, nTmr = ev ? ev.filter(e => e.event_date === tm).length : null;
   const next = ev?.find(e => e.event_date === t && e.serve_time && e.serve_time.slice(0, 5) >= new Date(Date.now() + 8 * 3600e3).toISOString().slice(11, 16));
@@ -360,7 +360,7 @@ routes.home = async () => {
         ${nextGo ? `<a href="#/events"><b>${esc(clk(nextGo.p.leave))}</b><span>send-off: ${esc(nextGo.e.client || nextGo.e.title)}</span></a>` : next ? `<a href="#/events"><b>${esc(fmtClock(next.serve_time))}</b><span>next: ${esc(next.client || next.title)}</span></a>` : ''}
       </div>` : ''}
     </section>
-    ${ib}
+    ${ib}${sc || ''}
     <div class="hw-today${[pk, tk, rn, rs, cl].filter(Boolean).length === 2 ? '' : ' one'}${[pk, tk, rn, rs, cl].filter(Boolean).length >= 3 ? ' three' : ''}">${cl}${rs}${rn}${pk}${tk}</div>
     <h2 class="hw-where">Where are you working today?</h2>
     <div class="hw-grid">${cards.join('')}</div>
@@ -4400,8 +4400,9 @@ function hrPayLine(emp, prof, punches, fixes, ctx) {
   if (!emp.active && shifts.some(s => s.day >= c.start)) flag(null, 'Marked inactive but has punches in this cut-off.', 'bad');
   const fixOf = d => fixes[d] || null;
   const worked = d => (byDay[d] || []).length > 0 || fixOf(d)?.in_at;
-  const dayType = d => { const h = ctx.hol[d], r = rest.has(dow(d)); return h ? (h.kind === 'special_working' ? 'special_working' : h.kind + (r ? '_rest' : '')) : r ? 'rest' : 'ordinary'; };
-  const prevWorkday = d => { for (let x = addDays(d, -1), i = 0; i < 10; x = addDays(x, -1), i++) if (!rest.has(dow(x)) && !ctx.hol[x]) return x; return null; };
+  const sch = (ctx.sched || {})[emp.id] || {}, isOff = d => sch[d] ? sch[d].kind === 'off' : rest.has(dow(d)), startOf = d => (sch[d]?.start_at || P.shift_start || '').slice(0, 5);
+  const dayType = d => { const h = ctx.hol[d], r = isOff(d); return h ? (h.kind === 'special_working' ? 'special_working' : h.kind + (r ? '_rest' : '')) : r ? 'rest' : 'ordinary'; };
+  const prevWorkday = d => { for (let x = addDays(d, -1), i = 0; i < 10; x = addDays(x, -1), i++) if (!isOff(x) && !ctx.hol[x]) return x; return null; };
   let late = 0, under = 0, over = 0, otMin = 0, absent = 0, daysWorked = 0, lateCount = 0, pay = 0, regPayAll = 0, otPayAll = 0, nightPayAll = 0, holPayAll = 0;
   for (const d of cutoffDays(c)) {
     const t = dayType(d), [mult, otm] = (S.day_types[t] || [1, 1.25]).map(num), fx = fixOf(d), list = byDay[d] || [];
@@ -4421,8 +4422,8 @@ function hrPayLine(emp, prof, punches, fixes, ctx) {
         const ev = s?.ev || [], brk = pairsMin(ev, 'bo', 'bi'), lun = pairsMin(ev, 'lo', 'li');
         if (brk.open) f('Went out on break and never came back in.', 'warn');
         if (lun.open) f('Went out for lunch and never came back in.', 'warn');
-        const start = P.shift_start ? atMnl(d, P.shift_start.slice(0, 5)).getTime() : a;
-        if (P.shift_start) { const l = Math.round((a - start) / 60000); row.late = l > num(S.grace_min) ? l : 0; }
+        const st = startOf(d), start = st ? atMnl(d, st).getTime() : a;
+        if (st) { const l = Math.round((a - start) / 60000); row.late = l > num(S.grace_min) ? l : 0; }
         const reqEnd = start + shiftMin * 60000;
         row.under = Math.max(0, Math.round((reqEnd - b) / 60000));
         row.over = Math.max(0, brk.min - num(S.break_min) * num(S.breaks_per_shift)) + Math.max(0, lun.min - num(S.lunch_min));
@@ -4513,12 +4514,14 @@ async function hrLoad(c) {
     db.rpc('hr_staff'), db.select('hr_pay_profiles'), db.select('hr_settings'), db.select('hr_holidays', { gte: { day: from }, lte: { day: c.end } }),
     db.rpc('hr_punches', { p_from: addDays(c.start, -1), p_to: c.end }), db.select('hr_days', { gte: { work_date: addDays(c.start, -12) }, lte: { work_date: c.end } }),
     db.select('hr_cash_advances', { order: [['released_on']] }), db.select('hr_payroll_runs', { order: [['cutoff_end']] }), db.select('hr_other_deductions', { eq: { cutoff_end: c.end } })]);
+  const schedRows = await db.select('sched', { gte: { day: addDays(c.start, -12) }, lte: { day: c.end } }).catch(() => []);
+  const sched = {}; schedRows.forEach(r => ((sched[r.employee_id] ||= {})[r.day] = r));
   const S = set?.s || {}, hol = Object.fromEntries(hols.map(h => [h.day, h])), prof = Object.fromEntries(profs.map(p => [p.employee_id, p]));
   const caPaid = {}; runs.filter(r => r.status === 'approved' && r.cutoff_end < c.end).forEach(r => (r.lines || []).forEach(l => (l.ca || []).forEach(x => caPaid[x.id] = (caPaid[x.id] || 0) + num(x.amt))));
   const pBy = {}; punches.forEach(p => (pBy[p.employee_id] ||= []).push(p));
   const fBy = {}; fixes.forEach(f => ((fBy[f.employee_id] ||= {})[f.work_date] = f));
   const run = runs.find(r => r.cutoff_end === c.end) || null;
-  const ctx = { S, c, hol, todayD: today(), cas, caPaid, others };
+  const ctx = { S, c, hol, todayD: today(), cas, caPaid, others, sched };
   const people = staff.filter(e => e.active || (pBy[e.id] || []).some(p => mnlDate(p.punched_at) >= c.start));
   const lines = run?.status === 'approved' ? run.lines : people.map(e => hrPayLine(e, prof[e.id], pBy[e.id] || [], fBy[e.id] || {}, ctx));
   return { S, staff, prof, hol, cas, caPaid, others, runs, run, lines, fixes: fBy, punches: pBy, ctx };
@@ -4635,7 +4638,7 @@ async function hrStaffPage() {
   return `${hrTabs('staff')}<p class="small mut">Pay details for everyone on the time clock. Names, codes and active status come from the clock (its Owner / HR tab). Leave shift start empty for a flexible ${'9'}-hour shift.</p>
     <section class="card"><div class="tw"><table class="hr-t hr-staff"><thead><tr><th>Code</th><th>Name</th><th>Pay</th><th class="n">Daily rate</th><th class="n">Monthly</th><th>Shift start</th><th>Rest day</th><th>Department</th><th>Hired</th><th>SSS</th><th>PhilHealth</th><th>Pag-IBIG</th><th>Tax</th><th></th></tr></thead><tbody>
     ${list.map(e => { const p = P[e.id] || { pay_basis: 'daily', rest_days: [], sss: true, philhealth: true, pagibig: true, tax: true }; return `<tr data-hrstaff="${e.id}" class="${e.active ? '' : 'inact'}">
-      <td>${esc(e.code)}</td><td><b>${esc(e.full_name)}</b><div class="small mut">${esc(e.position || '')}${e.active ? '' : ' · inactive'}${e.pin_set ? '' : ' · no PIN'}</div></td>
+      <td>${esc(e.code)}</td><td><b>${esc(e.full_name)}</b><div class="small mut">${esc(e.position || '')}${e.active ? '' : ' · inactive'}${e.pin_set ? '' : ' · no PIN'}</div><button type="button" class="lnk small" data-act="schLink" data-id="${e.id}" data-name="${esc(e.full_name)}" data-cur="${e.profile_id || ''}">${e.account ? 'App: ' + esc(e.account) : 'Link app account'}</button></td>
       <td><select name="pay_basis">${opt('daily', 'Daily', p.pay_basis !== 'monthly')}${opt('monthly', 'Monthly', p.pay_basis === 'monthly')}</select></td>
       <td class="n"><input name="daily_rate" type="number" min="0" step="0.01" inputmode="decimal" value="${p.daily_rate ?? ''}" class="${p.daily_rate || p.monthly_rate ? '' : 'need'}"></td>
       <td class="n"><input name="monthly_rate" type="number" min="0" step="0.01" inputmode="decimal" value="${p.monthly_rate ?? ''}"></td>
@@ -4746,6 +4749,112 @@ ACT.hrPrint = el => {
       ${L.map(l => `<tr style="height:11mm"><td>${esc(l.code)}</td><td>${esc(l.name)}</td><td class="n"><b>${peso(l.net)}</b></td><td></td><td></td></tr>`).join('')}</tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${peso(T.net)}</td><td colspan="2"></td></tr></tfoot></table>${hrSigs(S)}`);
   } else hrPrintDoc('Payslips ' + cutoffName(c), (draft ? mark : '') + L.map(l => hrSlip(l, S, c)).join(''));
 };
+
+
+/* ================= SCHEDULE: team roster (HR, managers, head chefs edit), my schedule, staff-to-staff swaps ================= */
+const SCH = { view: 'week', at: null, data: null };
+const schCanEdit = () => isAdmin() || canAny('finance', 'manager', 'head_chef');
+const schT = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${(h % 12) || 12}${m ? ':' + String(m).padStart(2, '0') : ''}${h < 12 ? 'am' : 'pm'}`; };
+const schCellTxt = c => !c ? '' : c.kind === 'off' ? 'Off' : c.start ? schT(c.start) + (c.end ? '–' + schT(c.end) : '') : 'Work';
+function schRange() {
+  const a = SCH.at || today();
+  if (SCH.view === 'month') { const s = a.slice(0, 8) + '01', e = addDays(addDays(s.slice(0, 8) + '28', 4).slice(0, 8) + '01', -1); return { from: s, to: e }; }
+  const s = weekStart(a); return { from: s, to: addDays(s, 6) };
+}
+async function schLoad() { const r = schRange(); SCH.data = await db.rpc('sched_roster', { p_from: r.from, p_to: r.to }); SCH.range = r; return SCH.data; }
+const schCell = (id, d) => SCH.data?.days?.[id + '|' + d];
+routes.schedule = async arg => {
+  if (arg && /^\d{4}-\d\d-\d\d$/.test(arg)) SCH.at = arg;
+  let D; try { D = await schLoad(); } catch (e) { if (/sched_roster|function/i.test(e.message)) return '<div class="card"><h2>Schedule</h2><p>The schedule needs the latest database update (SQL 38).</p></div>'; throw e; }
+  const r = SCH.range, days = []; for (let d = r.from; d <= r.to; d = addDays(d, 1)) days.push(d);
+  const me = D.me, edit = D.can_edit, staff = D.staff || [], swaps = D.swaps || [], nm = Object.fromEntries(staff.map(s => [s.id, s.name]));
+  const inc = swaps.filter(w => w.to_emp === me && w.status === 'pending'), out = swaps.filter(w => w.from_emp === me && w.status === 'pending');
+  const depts = [...new Set(staff.map(s => s.dept || 'Others'))];
+  const title = SCH.view === 'month' ? new Date(r.from + 'T00:00').toLocaleDateString('en-PH', { month: 'long', year: 'numeric' }) : `${fmtD(r.from).replace(/^\w+, /, '')} – ${fmtD(r.to).replace(/^\w+, /, '')}`;
+  const step = SCH.view === 'month' ? 31 : 7;
+  return `<div class="row"><h1>Schedule</h1><span class="sp"></span><div class="seg">${['week', 'month'].map(v => `<button type="button" class="${SCH.view === v ? 'on' : ''}" data-schview="${v}">${v === 'week' ? 'Week' : 'Month'}</button>`).join('')}</div></div>
+    ${me ? '' : `<p class="small mut">Your app account isn't linked to your name on the time clock yet, so you can't see "My schedule" or ask for swaps. Ask HR to link it (Payroll → Staff pay).</p>`}
+    ${inc.length ? `<section class="card sch-inc"><h2>Swap requests for you</h2>${inc.map(w => `<div class="sch-sw"><div><b>${esc(nm[w.from_emp] || '')}</b> asks to swap: their <b>${fmtD(w.from_day)}</b>${w.to_day !== w.from_day ? ` for your <b>${fmtD(w.to_day)}</b>` : ' (same day)'}.
+      ${[w.from_day, w.to_day].every(d => schCell(me, d) && schCell(w.from_emp, d)) ? `<div class="small mut">Yours now: ${fmtD(w.from_day).split(',')[0]} ${schCellTxt(schCell(me, w.from_day)) || '—'}${w.to_day !== w.from_day ? ` · ${fmtD(w.to_day).split(',')[0]} ${schCellTxt(schCell(me, w.to_day)) || '—'}` : ''}. Theirs: ${schCellTxt(schCell(w.from_emp, w.from_day)) || '—'}${w.to_day !== w.from_day ? ` · ${schCellTxt(schCell(w.from_emp, w.to_day)) || '—'}` : ''}.</div>` : ''}${w.note ? `<div class="small">"${esc(w.note)}"</div>` : ''}</div>
+      <div class="sch-btns"><button type="button" class="pri" data-schans="accept" data-id="${w.id}">Accept</button><button type="button" class="ghost" data-schans="decline" data-id="${w.id}">Decline</button></div></div>`).join('')}</section>` : ''}
+    ${me ? `<section class="card"><div class="row"><h2>My schedule</h2><span class="sp"></span>${out.length ? `<span class="small mut">${out.length} swap request${out.length > 1 ? 's' : ''} waiting</span>` : ''}</div>
+      <div class="sch-mine">${days.slice(0, SCH.view === 'month' ? 31 : 7).map(d => { const c = schCell(me, d); return `<div class="sch-md ${c?.kind === 'off' ? 'off' : ''}${d === today() ? ' today' : ''}"><small>${DAYN[dow(d)]} ${+d.slice(8)}</small><b>${schCellTxt(c)}</b>${c?.note === 'Swapped' ? '<i>swapped</i>' : ''}</div>`; }).join('')}</div>
+      ${out.map(w => `<div class="sch-sw out"><div>You asked <b>${esc(nm[w.to_emp] || '')}</b>: your ${fmtD(w.from_day)}${w.to_day !== w.from_day ? ` for their ${fmtD(w.to_day)}` : ''}. Waiting for their answer.</div><button type="button" class="ghost sm" data-schans="cancel" data-id="${w.id}">Cancel</button></div>`).join('')}
+      <details class="sch-ask"><summary>Ask someone to swap</summary><form data-form="schSwap" class="g2">
+        <label>My day<input type="date" name="from_day" min="${today()}" required></label>
+        <label>Swap with<select name="to_emp" required><option value="">Choose a colleague</option>${staff.filter(s => s.id !== me).map(s => opt(s.id, `${s.name}${s.position ? ' · ' + s.position : ''}`)).join('')}</select></label>
+        <label>Their day<input type="date" name="to_day" min="${today()}" placeholder="same day"><small class="mut">Leave empty to swap the same day</small></label>
+        <label>Note (optional)<input name="note" maxlength="200" placeholder="e.g. family event"></label>
+        <div class="row end" style="grid-column:1/-1"><button class="pri">Send request</button></div></form>
+        <p class="small mut">Your colleague gets a poke and accepts or declines. Once they accept, both schedules change. No one else needs to approve.</p></details></section>` : ''}
+    <section class="card"><div class="row sch-nav"><a class="btn ghost sm" href="#/schedule/${addDays(r.from, -step).slice(0, SCH.view === 'month' ? 8 : 10)}${SCH.view === 'month' ? '01' : ''}">‹</a><b>${title}</b><a class="btn ghost sm" href="#/schedule/${addDays(SCH.view === 'month' ? r.to : r.from, SCH.view === 'month' ? 1 : 7)}">›</a>
+      <span class="sp"></span>${edit && SCH.view === 'week' ? '<button type="button" class="ghost sm" data-act="schCopyWeek">Copy last week</button>' : ''}</div>
+      ${edit ? '<p class="small mut">Tap a box to set work hours or a day off. Grey boxes follow the person\'s usual pattern (Payroll → Staff pay).</p>' : ''}
+      <div class="tw"><table class="sch-t ${SCH.view}"><thead><tr><th>Name</th>${days.map(d => `<th class="${dow(d) === 0 ? 'sun' : ''}${d === today() ? ' today' : ''}">${SCH.view === 'month' ? `${DAYN[dow(d)][0]}<br>${+d.slice(8)}` : `${DAYN[dow(d)]}<br>${+d.slice(8)}`}</th>`).join('')}</tr></thead><tbody>
+      ${depts.map(dp => `<tr class="sch-dep"><td colspan="${days.length + 1}">${esc(dp)}</td></tr>${staff.filter(s => (s.dept || 'Others') === dp).map(s => `<tr class="${s.id === me ? 'me' : ''}"><td><b>${esc(s.name)}</b><div class="small mut">${esc(s.position || '')}</div></td>
+        ${days.map(d => { const c = schCell(s.id, d); return `<td class="sch-c ${c?.kind === 'off' ? 'off' : 'work'}${c?.set ? ' set' : ''}${d === today() ? ' today' : ''}"${edit ? ` data-schcell="${s.id}|${d}"` : ''} title="${esc(s.name)} · ${fmtD(d)}">${SCH.view === 'month' ? (c?.kind === 'off' ? 'Off' : c?.start ? schT(c.start).replace(/(am|pm)$/, '') : '•') : schCellTxt(c)}</td>`; }).join('')}</tr>`).join('')}`).join('')}
+      </tbody></table></div></section>`;
+};
+document.addEventListener('click', async e => {
+  if (current !== 'schedule') return;
+  const v = e.target.closest('[data-schview]'); if (v) { SCH.view = v.dataset.schview; return refresh(); }
+  const a = e.target.closest('[data-schans]');
+  if (a) { if (a.dataset.schans !== 'accept' || confirm('Accept this swap? Both schedules change right away.')) { try { const r = await db.rpc('sched_swap_answer', { p_id: +a.dataset.id, p_answer: a.dataset.schans }); toast(r === 'accepted' ? 'Swap accepted. Schedules updated.' : r === 'declined' ? 'Declined' : 'Request cancelled'); refresh(); } catch (err) { toast(err.message, true); } } return; }
+  const c = e.target.closest('[data-schcell]'); if (!c) return;
+  const [id, d] = c.dataset.schcell.split('|'), cur = schCell(id, d) || {}, who = SCH.data.staff.find(s => s.id === id);
+  const box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<form class="card" data-form="schSet"><div class="row"><h2>${esc(who?.name || '')} · ${fmtD(d)}</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <input type="hidden" name="id" value="${id}"><input type="hidden" name="d" value="${d}">
+    <div class="seg sch-kind">${[['work', 'Working'], ['off', 'Day off']].map(([k, l]) => `<label><input type="radio" name="kind" value="${k}"${(cur.kind || 'work') === k ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
+    <div class="g2"><label>Start (empty = flexible)<input type="time" name="start" value="${(cur.start || '').slice(0, 5)}"></label><label>End (optional)<input type="time" name="end" value="${(cur.end || '').slice(0, 5)}"></label></div>
+    <label class="chk"><input type="checkbox" name="rest_of_week"> Same for the rest of this week</label>
+    <div class="row end mt">${cur.set ? '<button type="button" class="ghost" data-clear>Back to usual pattern</button>' : ''}<span class="sp"></span><button class="pri">Save</button></div></form>`;
+  document.body.appendChild(box);
+  box.addEventListener('click', async ev => {
+    if (ev.target.closest('[data-close]')) box.remove();
+    if (ev.target.closest('[data-clear]')) { try { await db.remove('sched', { employee_id: id, day: d }); box.remove(); refresh(); } catch (err) { toast(err.message, true); } }
+  });
+});
+FORMS.schSet = async (fd, form) => {
+  const days = [fd.d]; if (fd.rest_of_week) { for (let x = addDays(fd.d, 1); dow(x) !== 1; x = addDays(x, 1)) days.push(x); }
+  await db.upsert('sched', days.map(day => ({ employee_id: fd.id, day, kind: fd.kind || 'work', start_at: fd.kind === 'off' ? null : fd.start || null, end_at: fd.kind === 'off' ? null : fd.end || null, note: null })), 'employee_id,day');
+  form.closest('.modal')?.remove(); HR.data = null; toast('Schedule saved'); refresh();
+};
+FORMS.schSwap = async fd => {
+  const id = await db.rpc('sched_swap_request', { p_to_emp: fd.to_emp, p_from_day: fd.from_day, p_to_day: fd.to_day || fd.from_day, p_note: fd.note || null });
+  toast('Request sent. They will get a poke.'); refresh(); return id;
+};
+ACT.schCopyWeek = async () => {
+  const r = SCH.range, prevFrom = addDays(r.from, -7);
+  if (!confirm('Copy last week\'s schedule onto this week? Boxes you already set this week are replaced.')) return;
+  const prev = await db.select('sched', { gte: { day: prevFrom }, lte: { day: addDays(prevFrom, 6) } });
+  if (!prev.length) return toast('Nothing was set last week to copy.', true);
+  await db.upsert('sched', prev.map(p => ({ employee_id: p.employee_id, day: addDays(p.day, 7), kind: p.kind, start_at: p.start_at, end_at: p.end_at, note: null })), 'employee_id,day');
+  HR.data = null; toast(`Copied ${prev.length} entries`); refresh();
+};
+// Home: this week at a glance, and swap requests waiting for you
+async function homeSched() {
+  try {
+    const s = weekStart(today()), D = await db.rpc('sched_roster', { p_from: today(), p_to: addDays(today(), 6) });
+    if (!D.me) return '';
+    const inc = (D.swaps || []).filter(w => w.to_emp === D.me && w.status === 'pending').length;
+    const days = []; for (let i = 0; i < 7; i++) days.push(addDays(today(), i));
+    return `<section class="card"><div class="row"><h2>My schedule</h2><span class="sp"></span><a class="btn ghost sm" href="#/schedule">Open</a></div>
+      ${inc ? `<a class="sch-alert" href="#/schedule">${inc} swap request${inc > 1 ? 's' : ''} waiting for your answer</a>` : ''}
+      <div class="sch-mine">${days.map(d => { const c = D.days[D.me + '|' + d]; return `<div class="sch-md ${c?.kind === 'off' ? 'off' : ''}${d === today() ? ' today' : ''}"><small>${d === today() ? 'Today' : DAYN[dow(d)] + ' ' + (+d.slice(8))}</small><b>${schCellTxt(c)}</b></div>`; }).join('')}</div></section>`;
+  } catch (e) { return ''; }
+}
+// Payroll → Staff pay: link a time-clock name to an app account
+ACT.schLink = async el => {
+  const accts = await db.rpc('sched_accounts'), id = el.dataset.id;
+  const box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<form class="card" data-form="schLink"><div class="row"><h2>Link app account</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <p class="small mut">Links <b>${esc(el.dataset.name)}</b> on the time clock to their staff app login, so they see their schedule and can ask for swaps.</p><input type="hidden" name="id" value="${id}">
+    <label>App account<select name="profile"><option value="">Not linked</option>${accts.map(a => opt(a.id, `${a.full_name}${a.username ? ' (' + a.username + ')' : ''}`, a.id === el.dataset.cur)).join('')}</select></label>
+    <div class="row end mt"><button class="pri">Save</button></div></form>`;
+  document.body.appendChild(box); box.addEventListener('click', ev => { if (ev.target.closest('[data-close]')) box.remove(); });
+};
+FORMS.schLink = async (fd, form) => { await db.rpc('sched_link', { p_emp: fd.id, p_profile: fd.profile || null }); form.closest('.modal')?.remove(); toast('Linked'); refresh(); };
 
 /* ================= Profile photos ================= */
 // Small square JPEGs kept in the database; each phone keeps a copy and only downloads photos that changed.
