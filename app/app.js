@@ -5021,13 +5021,14 @@ async function hrLoad(c) {
   return { S, staff, prof, hol, cas, caPaid, others, runs, run, lines, fixes: fBy, punches: pBy, ctx };
 }
 const hrTotals = lines => ['gross', 'sss', 'ph', 'pagibig', 'tax', 'caAmt', 'otherAmt', 'ded', 'net', 'regPay', 'otPay', 'nightPay', 'holPay'].reduce((o, k) => (o[k] = r2(lines.reduce((t, l) => t + num(l[k]), 0)), o), {});
-const hrTabs = on => `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['', 'Cut-off'], ['staff', 'Staff pay'], ['ded', 'Cash advances'], ['settings', 'Settings']].map(([k, l]) => `<a class="${on === k ? 'on' : ''}" href="#/hr${k ? '/' + k : ''}">${l}</a>`).join('')}</div></div>`;
+const hrTabs = on => `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['', 'Cut-off'], ['fix', 'Corrections'], ['staff', 'Staff pay'], ['ded', 'Cash advances'], ['settings', 'Settings']].map(([k, l]) => `<a class="${on === k ? 'on' : ''}" href="#/hr${k ? '/' + k : ''}">${l}</a>`).join('')}</div></div>`;
 const flagCls = l => l === 'bad' ? 'bad-t' : l === 'info' ? 'mut' : 'warn-t';
 routes.hr = async arg => {
   if (!hrCan()) return '<div class="card">Payroll is for the owner and the Finance role.</div>';
   const [tab, a1, a2] = (arg || '').split('/');
   try { await db.select('hr_settings', { limit: 1 }); } catch (e) { return `${hrTabs('')}<div class="card"><p>Payroll needs the latest database update (SQL 35).</p></div>`; }
   if (tab === 'staff') return hrStaffPage();
+  if (tab === 'fix') return hrReqPage();
   if (tab === 'ded') return hrDedPage(a1);
   if (tab === 'settings') return hrSettingsPage();
   if (tab === 'p') return hrPersonPage(a1, a2);
@@ -5054,6 +5055,31 @@ routes.hr = async arg => {
     <p class="small mut">Rules: ${esc(D.S.wage_order || '')}, minimum wage ${peso(D.S.min_wage)}. ${D.S.shift_hours} h shift (${D.S.paid_hours} h paid), grace ${D.S.grace_min} min, OT in ${D.S.ot_block_min}-min blocks${D.S.ot_needs_approval ? ' with approval' : ''}. Change them in Settings.</p>`;
 };
 document.addEventListener('click', e => { const r = e.target.closest('tr.hr-row[data-href]'); if (r && !e.target.closest('a,button')) go(r.dataset.href); });
+
+// Missed-punch corrections filed on the time clock: approve (goes into that day's payroll) or reject
+const PK_L = { in: 'Time in', out: 'Time out', break_out: 'Break start', break_in: 'Break end', lunch_out: 'Lunch start', lunch_in: 'Lunch end' };
+async function hrReqPage() {
+  let rows; try { rows = await db.rpc('hr_punch_requests', { p_days: 45 }); } catch (e) { return `${hrTabs('fix')}<div class="card"><p>Corrections need the latest database update (SQL 44).</p></div>`; }
+  const pend = rows.filter(r => r.status === 'pending'), done = rows.filter(r => r.status !== 'pending');
+  const tm = t => t ? fmtHM(atMnl('2000-01-01', String(t).slice(0, 5))) : '';
+  const row = (r, act) => `<tr><td><b>${esc(r.full_name)}</b><div class="small mut">${esc(r.code || '')}</div></td><td>${fmtD(r.work_date)}</td><td>${PK_L[r.kind] || esc(r.kind)}</td><td><b>${tm(r.at_time)}</b></td>
+    <td>${esc(r.reason)}${r.witness ? `<div class="small mut">Witness: ${esc(r.witness)}</div>` : ''}</td><td class="small mut">${fmtT(r.filed_at)}</td>
+    <td>${act ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="pri sm" data-act="hrReq" data-id="${r.id}" data-ok="1">Approve</button><button type="button" class="ghost sm danger" data-act="hrReq" data-id="${r.id}" data-ok="0">Reject</button></div>`
+      : `<span class="chip ${r.status === 'approved' ? 'ok' : 'bad'}">${r.status === 'approved' ? 'Approved' : 'Rejected'}</span>${r.decision_note ? `<div class="small mut">${esc(r.decision_note)}</div>` : ''}`}</td></tr>`;
+  const head = '<thead><tr><th>Staff</th><th>Day</th><th>Punch</th><th>Time</th><th>Reason</th><th>Filed</th><th></th></tr></thead>';
+  return `${hrTabs('fix')}
+    <section class="card"><h2>Waiting for approval <span class="chip ${pend.length ? 'warn' : 'ok'}">${pend.length}</span></h2>
+      <p class="small mut">Staff file these on the time clock when they forget a punch. Approving a time in or time out puts it into that day's payroll (you can still change it with Fix on the person's page). Break and lunch corrections go into the clock record.</p>
+      ${pend.length ? `<div class="tw"><table class="hr-t">${head}<tbody>${pend.map(r => row(r, true)).join('')}</tbody></table></div>` : '<p class="ok-t">No corrections waiting.</p>'}</section>
+    ${done.length ? `<section class="card"><h3>Decided in the last 45 days</h3><div class="tw"><table class="hr-t">${head}<tbody>${done.map(r => row(r, false)).join('')}</tbody></table></div></section>` : ''}`;
+}
+ACT.hrReq = async el => {
+  const ok = el.dataset.ok === '1';
+  const note = prompt(ok ? 'Approve this correction. Note (optional):' : 'Reject this correction. Reason (the staff member may ask):', ''); if (note === null) return;
+  if (!ok && !note.trim()) return toast('Type why it is rejected.', true);
+  try { await db.rpc('hr_punch_decide', { p_id: Number(el.dataset.id), p_approve: ok, p_note: note.trim() || null }); HR.data = null; toast(ok ? 'Approved: added to payroll' : 'Rejected'); refresh(); }
+  catch (err) { toast(err.message, true); }
+};
 
 // One person: every day, with a Fix button
 async function hrPersonPage(id, end) {
