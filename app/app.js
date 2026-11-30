@@ -3088,7 +3088,7 @@ function posFloorHtml() {
       if (t.kind === 'label') return `<span>${esc(t.label)}</span>`;
       const s = tableState(t.label, POS.open, board), cur = POS.order.kind === 'dine_in' && POS.order.table_no && String(POS.order.table_no).trim().toLowerCase() === t.label.trim().toLowerCase();
       return `<button type="button" class="ft st-${s.st}${cur ? ' cur' : ''}" data-postable="${esc(t.label)}"><b>${esc(t.label)}</b>
-        <small>${s.st === 'free' ? (t.seats ? t.seats + ' seats' : 'Free') : `${FL_ST[s.st]}${s.os.length > 1 ? ' · ' + s.os.length + ' bills' : ''}`}</small>
+        <small>${s.st === 'free' ? 'Free' : `${FL_ST[s.st]} · ${s.os.reduce((a, x) => a + (num(x.pax) || 0), 0) || '?'} pax${s.os.length > 1 ? ' · ' + s.os.length + ' bills' : ''}`}</small>
         ${s.st !== 'free' ? `<small class="ft-x">${peso(s.total).replace('.00', '')} · ${s.mins}m</small>` : ''}</button>`; })}`;
 }
 function posFloorBar() {
@@ -3115,9 +3115,19 @@ async function posTableTap(label) {
   }
   posNewOnTable(label);
 }
+// New order on a table: ask how many guests first (no preset number)
 function posNewOnTable(label) {
-  if (POS.order.id || POS.order.lines.length) history.replaceState(null, '', '#/r/pos/new');
-  POS.order = { ...posBlank(), table_no: label }; POS.cash = 0; POS.saved = POS.ver; POS.view = 'menu'; posPaint();
+  const box = document.createElement('div'); box.className = 'modal pax-ask';
+  box.innerHTML = `<div class="card"><div class="row"><h2>Table ${esc(label)}</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <p class="mut" style="margin:0 0 10px">How many guests?</p>
+    <div class="pax-grid">${Array.from({ length: 12 }, (_, i) => `<button type="button" data-pax="${i + 1}">${i + 1}</button>`).join('')}</div>
+    <form class="pax-other"><input type="number" min="1" max="99" inputmode="numeric" placeholder="Other number" name="n"><button class="pri">Start order</button></form></div>`;
+  document.body.appendChild(box);
+  const start = n => { n = Math.round(num(n)); if (!(n >= 1 && n <= 99)) return toast('Enter the number of guests (1 to 99).', true); box.remove();
+    if (POS.order.id || POS.order.lines.length) history.replaceState(null, '', '#/r/pos/new');
+    POS.order = { ...posBlank(), table_no: label, pax: n }; POS.cash = 0; POS.saved = POS.ver; POS.view = 'menu'; posPaint(); };
+  box.addEventListener('click', ev => { if (ev.target.closest('[data-close]') || ev.target === box) box.remove(); const b = ev.target.closest('[data-pax]'); if (b) start(b.dataset.pax); });
+  box.querySelector('form').addEventListener('submit', ev => { ev.preventDefault(); ev.stopPropagation(); start(ev.target.n.value); });
 }
 document.addEventListener('click', e => {
   if (!current.startsWith('r/pos')) return;

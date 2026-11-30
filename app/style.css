@@ -1534,3 +1534,8 @@ button.ev-done{background:#2f6b45;border-color:#2f6b45;color:#fff}
 .fl-wrap .fe.lab{padding:0 4px}
 .fe.lab.vert b,.fl-it.lab.vert span{writing-mode:vertical-rl;text-orientation:mixed;max-width:none;max-height:100%}
 .fe.lab.vert{padding:4px 0 14px}
+.pax-ask .card{width:min(420px,100%)}
+.pax-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.pax-grid button{font-size:22px;font-weight:700;padding:14px 0;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--navy);cursor:pointer}
+.pax-grid button:active{background:var(--navy);color:#fff}
+.pax-other{display:flex;gap:8px}.pax-other input{flex:1;font-size:18px}
