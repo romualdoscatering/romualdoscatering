@@ -203,18 +203,19 @@ function acctMenu(key) {
     <div class="acct-p"><div class="acct-h">${av(S.me?.id, S.me?.full_name, 'md')}<div><b>${esc(S.me?.full_name || '')}</b><small>${esc(role)}</small></div></div>
       <a href="#/me"${key === 'me' ? ' class="on"' : ''}>My account</a>
       ${canDash() ? `<a href="#/dash"${key === 'dash' ? ' class="on"' : ''}>Dashboard</a>` : ''}${canInbox() ? `<a href="#/approvals"${key === 'approvals' ? ' class="on"' : ''}>Approvals${INBOX.n ? ` <i class="acct-n2">${INBOX.n}</i>` : ''}</a>` : ''}
-      ${isAdmin() ? `<a href="#/people"${key === 'people' ? ' class="on"' : ''}>People & roles</a><a href="#/activity"${key === 'activity' ? ' class="on"' : ''}>Activity</a>` : ''}
+      ${hrCan() ? `<a href="#/hr"${key === 'hr' ? ' class="on"' : ''}>Payroll</a>` : ''}${isAdmin() ? `<a href="#/people"${key === 'people' ? ' class="on"' : ''}>People & roles</a><a href="#/activity"${key === 'activity' ? ' class="on"' : ''}>Activity</a>` : ''}
       ${canInstall() ? '<button type="button" data-act="install">Get the app</button>' : ''}
       <button type="button" class="acct-out" data-act="logout">Log out</button></div></details>`;
 }
 // Phones: one "☰ Menu" button opens a dropdown with every page and account action (pills and header links are hidden there).
 function mobileMenu(key, nav, inCat, inRes) {
-  const cur = nav.find(([k]) => navOf(key) === k)?.[1] || { events: 'Events board', activity: 'Activity', people: 'People', me: 'My account', pokes: 'Pokes', tasks: 'My tasks', dash: 'Dashboard', approvals: 'Approvals', reservations: 'Reservations' }[key.split('/')[0]] || 'Home';
+  const cur = nav.find(([k]) => navOf(key) === k)?.[1] || { events: 'Events board', activity: 'Activity', people: 'People', me: 'My account', pokes: 'Pokes', tasks: 'My tasks', dash: 'Dashboard', approvals: 'Approvals', reservations: 'Reservations', hr: 'Payroll' }[key.split('/')[0]] || 'Home';
   const a = (href, label, on) => `<a href="#/${href}"${on ? ' class="on"' : ''}>${label}</a>`;
   const sect = nav.length ? `<div class="mn-h">${inCat ? 'Catering' : 'Restaurant'}</div><div class="mn-g">${nav.map(([k, l]) => a(k, l, navOf(key) === k)).join('')}</div>` : '';
   const go = [a('', 'Home', key === '' || key === 'home'), a('tasks', 'My tasks', key === 'tasks'), a('events', 'Events board', key === 'events'),
     ...(runTeam() && !inCat ? [a('c/runs', 'Runs', key === 'c/runs')] : []), ...(canDash() ? [a('dash', 'Dashboard', key === 'dash')] : []), ...(canInbox() ? [a('approvals', 'Approvals' + (INBOX.n ? ` (${INBOX.n})` : ''), key === 'approvals')] : []),
     ...(inCat ? [a('r', 'Switch to Restaurant')] : inRes ? [a('c', 'Switch to Catering')] : []),
+    ...(hrCan() ? [a('hr', 'Payroll', key === 'hr')] : []),
     ...(isAdmin() ? [a('people', 'People & roles', key === 'people'), a('activity', 'Activity', key.startsWith('activity'))] : [])].join('');
   return `<span class="bell-slot mob">${bellHtml()}</span><details class="mnav"><summary aria-label="Menu"><span class="mn-cur">${esc(cur)}</span><span class="mn-ic">☰</span></summary>
     <div class="mn-p">${sect}<div class="mn-l">${go}</div>
@@ -4333,6 +4334,418 @@ document.addEventListener('change', async e => {
   try { await db.update('dishes', { price_tier: s.value || null }, { id: s.dataset.ptier }); const d = S.dishById[s.dataset.ptier]; if (d) d.price_tier = s.value || null; S.pricing = null; toast('Saved'); refresh(); }
   catch (err) { toast(err.message, true); }
 });
+
+/* ================= HR DESK · PAYROLL (owner + Finance). Punches from the time clock → attendance → pay → payslips ================= */
+const hrCan = () => isAdmin() || canAny('finance');
+const HRK = { in: 'in', out: 'out', break_out: 'bo', break_in: 'bi', lunch_out: 'lo', lunch_in: 'li' };
+const DAYN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DT_LABEL = { ordinary: 'Ordinary', rest: 'Rest day', special: 'Special non-working', special_rest: 'Special + rest day', regular: 'Regular holiday', regular_rest: 'Regular holiday + rest day', special_working: 'Special working' };
+const r2 = n => Math.round(num(n) * 100) / 100;
+// Manila calendar helpers
+const mnlDate = t => new Date(new Date(t).getTime() + 8 * 3600e3).toISOString().slice(0, 10);
+const mnlMin = t => { const d = new Date(new Date(t).getTime() + 8 * 3600e3); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+const atMnl = (day, hhmm) => new Date(`${day}T${hhmm.length === 5 ? hhmm + ':00' : hhmm}+08:00`);
+const dow = day => new Date(day + 'T00:00:00Z').getUTCDay();
+const fmtHM = t => t ? new Date(t).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' }) : '—';
+const hrsTxt = m => m ? (m / 60).toFixed(2).replace(/\.?0+$/, '') : '0';
+// Cut-offs: 26th–10th (paid the 15th) and 11th–25th (paid the last day), named by their last day
+function cutoffOf(day) {
+  const [y, m, d] = day.split('-').map(Number), pad = n => String(n).padStart(2, '0');
+  const ym = (yy, mm) => { if (mm < 1) { yy--; mm += 12; } if (mm > 12) { yy++; mm -= 12; } return `${yy}-${pad(mm)}`; };
+  const last = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  if (d >= 11 && d <= 25) return { start: `${ym(y, m)}-11`, end: `${ym(y, m)}-25`, pay: `${ym(y, m)}-${pad(last(y, m))}` };
+  if (d >= 26) { const n = ym(y, m + 1); return { start: `${ym(y, m)}-26`, end: `${n}-10`, pay: `${n}-15` }; }
+  const p = ym(y, m - 1); return { start: `${p}-26`, end: `${ym(y, m)}-10`, pay: `${ym(y, m)}-15` };
+}
+const cutoffShift = (c, n) => cutoffOf(addDays(n > 0 ? c.end : c.start, n > 0 ? 1 : -1));
+const cutoffName = c => `${fmtD(c.start).replace(/^\w+, /, '')} – ${fmtD(c.end).replace(/^\w+, /, '')}`;
+function cutoffDays(c) { const out = []; for (let d = c.start; d <= c.end; d = addDays(d, 1)) out.push(d); return out; }
+// Group one person's punches into shifts: each time-in starts a shift; the shift belongs to the time-in's date
+function hrShifts(punches) {
+  const shifts = []; let cur = null;
+  for (const p of punches) {
+    const k = HRK[p.kind] || p.kind;
+    if (k === 'in') { cur = { day: mnlDate(p.punched_at), in: p.punched_at, out: null, ev: [] }; shifts.push(cur); continue; }
+    if (!cur || (cur.out && k !== 'out')) { cur = { day: mnlDate(p.punched_at), in: null, out: null, ev: [] }; shifts.push(cur); }
+    if (k === 'out') { cur.out = p.punched_at; cur.extraOut = (cur.extraOut || 0) + (cur.outSeen ? 1 : 0); cur.outSeen = true; }
+    else cur.ev.push({ k, t: p.punched_at });
+  }
+  return shifts;
+}
+// Minutes inside [a,b] that fall in the night window (22:00–06:00 by default)
+function nightMin(a, b, S) {
+  if (!a || !b || b <= a) return 0;
+  const [sh, sm] = S.night_start.split(':').map(Number), [eh, em] = S.night_end.split(':').map(Number);
+  let tot = 0;
+  for (let d = addDays(mnlDate(a), -1); d <= mnlDate(b); d = addDays(d, 1)) {
+    const ws = atMnl(d, `${String(sh).padStart(2, '0')}:${String(sm).padStart(2, '0')}`).getTime(), we = atMnl(addDays(d, 1), `${String(eh).padStart(2, '0')}:${String(em).padStart(2, '0')}`).getTime();
+    tot += Math.max(0, Math.min(b, we) - Math.max(a, ws));
+  }
+  return Math.round(tot / 60000);
+}
+const pairsMin = (ev, outK, inK) => { let tot = 0, open = null; ev.forEach(e => { if (e.k === outK) open = e.t; else if (e.k === inK && open) { tot += (new Date(e.t) - new Date(open)) / 60000; open = null; } }); return { min: Math.round(tot), open: !!open }; };
+
+// One person's whole cut-off: every day, then pay, deductions and flags
+function hrPayLine(emp, prof, punches, fixes, ctx) {
+  const S = ctx.S, c = ctx.c, P = prof || {}, flags = [], days = [];
+  const flag = (day, text, level = 'warn') => flags.push({ day, text, level });
+  const monthly = P.pay_basis === 'monthly';
+  const daily = monthly ? num(P.monthly_rate) * 12 / num(S.days_factor) : num(P.daily_rate);
+  const hourly = daily / num(S.paid_hours), shiftMin = num(S.shift_hours) * 60, paidMin = num(S.paid_hours) * 60;
+  const rest = new Set(P.rest_days || []);
+  if (!daily) flag(null, 'No pay rate set. Pay cannot be calculated.', 'bad');
+  else if (!monthly && daily < num(S.min_wage)) flag(null, `Daily rate ${peso(daily)} is below the minimum wage (${peso(S.min_wage)}).`, 'bad');
+  const shifts = hrShifts(punches).filter(s => s.day >= addDays(c.start, -1) && s.day <= c.end);
+  const byDay = {}; shifts.forEach(s => (byDay[s.day] ||= []).push(s));
+  if (!emp.active && shifts.some(s => s.day >= c.start)) flag(null, 'Marked inactive but has punches in this cut-off.', 'bad');
+  const fixOf = d => fixes[d] || null;
+  const worked = d => (byDay[d] || []).length > 0 || fixOf(d)?.in_at;
+  const dayType = d => { const h = ctx.hol[d], r = rest.has(dow(d)); return h ? (h.kind === 'special_working' ? 'special_working' : h.kind + (r ? '_rest' : '')) : r ? 'rest' : 'ordinary'; };
+  const prevWorkday = d => { for (let x = addDays(d, -1), i = 0; i < 10; x = addDays(x, -1), i++) if (!rest.has(dow(x)) && !ctx.hol[x]) return x; return null; };
+  let late = 0, under = 0, over = 0, otMin = 0, absent = 0, daysWorked = 0, lateCount = 0, pay = 0, regPayAll = 0, otPayAll = 0, nightPayAll = 0, holPayAll = 0;
+  for (const d of cutoffDays(c)) {
+    const t = dayType(d), [mult, otm] = (S.day_types[t] || [1, 1.25]).map(num), fx = fixOf(d), list = byDay[d] || [];
+    const row = { d, type: t, mult, in: null, out: null, late: 0, under: 0, over: 0, reg: 0, ot: 0, otExtra: 0, night: 0, pay: 0, note: fx?.note || '', status: '', flags: [] };
+    const f = (text, level) => { row.flags.push(text); flag(d, text, level); };
+    if (list.length > 1) f(`${list.length} separate time-ins on this day. Check the punches.`, 'warn');
+    const s = list[0] || (fx?.in_at || fx?.out_at ? { day: d, in: null, out: null, ev: [] } : null);
+    if (s || fx?.in_at) {
+      row.in = fx?.in_at || s?.in; row.out = fx?.out_at || s?.out;
+      const fixed = !!(fx?.in_at || fx?.out_at);
+      if (!row.in || !row.out) {
+        if (fx?.status === 'paid_leave') { row.status = 'Paid leave'; row.reg = paidMin; }
+        else if (S.missing_punch === 'hold') { row.status = 'On hold'; f(`Missing time-${row.in ? 'out' : 'in'}. Day not paid until fixed.`, 'bad'); }
+        else { row.status = 'Paid by schedule'; row.reg = paidMin; f(`Missing time-${row.in ? 'out' : 'in'}. Paid by schedule; please fix.`, 'bad'); }
+      } else {
+        const a = new Date(row.in).getTime(), b = new Date(row.out).getTime(), span = Math.round((b - a) / 60000);
+        const ev = s?.ev || [], brk = pairsMin(ev, 'bo', 'bi'), lun = pairsMin(ev, 'lo', 'li');
+        if (brk.open) f('Went out on break and never came back in.', 'warn');
+        if (lun.open) f('Went out for lunch and never came back in.', 'warn');
+        const start = P.shift_start ? atMnl(d, P.shift_start.slice(0, 5)).getTime() : a;
+        if (P.shift_start) { const l = Math.round((a - start) / 60000); row.late = l > num(S.grace_min) ? l : 0; }
+        const reqEnd = start + shiftMin * 60000;
+        row.under = Math.max(0, Math.round((reqEnd - b) / 60000));
+        row.over = Math.max(0, brk.min - num(S.break_min) * num(S.breaks_per_shift)) + Math.max(0, lun.min - num(S.lunch_min));
+        if (span < 60) f(`Time-in to time-out is only ${span} minutes.`, 'warn');
+        row.reg = Math.max(0, paidMin - row.late - row.under - row.over);
+        const extra = Math.max(0, Math.round((b - reqEnd) / 60000)), blocks = Math.floor(extra / num(S.ot_block_min)) * num(S.ot_block_min);
+        row.otExtra = blocks;
+        const appr = fx?.ot_approved_min;
+        row.ot = S.ot_needs_approval ? Math.min(blocks, num(appr)) : blocks;
+        if (S.ot_needs_approval && blocks > 0 && appr == null) f(`${hrsTxt(blocks)} h overtime not approved (not paid).`, 'warn');
+        const regEnd = Math.min(b, reqEnd);
+        const nReg = nightMin(a, regEnd, S), nOt = row.ot ? nightMin(reqEnd, reqEnd + row.ot * 60000, S) : 0;
+        row.night = nReg + nOt;
+        row.nightPay = hourly * num(S.night_rate) * (nReg / 60 * mult + nOt / 60 * mult * otm);
+        if (row.late) { lateCount++; }
+        if (fixed) row.status = 'Fixed by HR';
+      }
+      daysWorked++;
+    } else if (fx?.status === 'paid_leave') { row.status = 'Paid leave'; row.reg = paidMin; row.leave = true; }
+    else if (fx?.status) { row.status = { unpaid_leave: 'Unpaid leave', day_off: 'Day off', excused: 'Excused' }[fx.status]; }
+    else if (t === 'regular' || t === 'regular_rest') {
+      if (t === 'regular') {
+        const pw = prevWorkday(d);   // eligible if present (or on paid leave) on the workday before; earlier cut-offs are assumed present
+        if (!pw || worked(pw) || fixOf(pw)?.status === 'paid_leave' || pw < c.start) { row.status = 'Regular holiday (unworked, paid)'; row.holUnworked = paidMin; }
+        else { row.status = 'Regular holiday (not paid)'; f('Regular holiday not paid: absent on the workday before.', 'warn'); }
+      } else row.status = 'Regular holiday on rest day';
+    }
+    else if (t === 'rest' || t === 'special_rest') row.status = 'Rest day';
+    else if (t === 'special') row.status = 'Special holiday (no work, no pay)';
+    else if (!emp.active) row.status = 'Inactive';
+    else if (d <= ctx.todayD) { row.status = 'Absent'; absent++; f('Absent (no punches).', 'warn'); }
+    else row.status = 'Not yet';
+    // pay for the day
+    const regH = row.reg / 60, otH = row.ot / 60;
+    if (monthly) {
+      // monthly-paid: the base covers ordinary days; add premiums, OT and night; deduct absences and lost minutes later
+      row.prem = row.leave ? 0 : hourly * regH * (mult - 1);
+      row.otPay = hourly * otH * mult * otm;
+      row.pay = row.prem + row.otPay + (row.nightPay || 0);
+    } else {
+      row.regPay = row.leave ? hourly * regH : hourly * regH * mult;
+      row.otPay = hourly * otH * mult * otm;
+      row.holPay = row.holUnworked ? hourly * row.holUnworked / 60 : 0;
+      row.pay = row.regPay + row.otPay + (row.nightPay || 0) + row.holPay;
+      regPayAll += row.regPay; holPayAll += row.holPay;
+    }
+    otPayAll += row.otPay || 0; nightPayAll += row.nightPay || 0;
+    late += row.late; under += row.under; over += row.over; otMin += row.ot;
+    pay += row.pay; days.push(row);
+  }
+  let base = 0;
+  if (monthly) base = num(P.monthly_rate) / 2 - absent * daily - (late + under + over) / 60 * hourly;
+  const gross = r2(Math.max(0, base + pay));
+  if (lateCount >= 3) flag(null, `Late ${lateCount} times this cut-off (Handbook Sec. 1.2).`, 'warn');
+  // government contributions (employee share), half each cut-off
+  const basis = monthly ? num(P.monthly_rate) : daily * num(S.days_factor) / 12, half = S.contrib_split === 'half' ? 0.5 : 1, on = gross > 0;
+  const msc = Math.min(num(S.sss_max_msc), Math.max(num(S.sss_min_msc), Math.round(basis / 500) * 500));
+  const sss = on && P.sss !== false ? r2(msc * num(S.sss_rate) * half) : 0;
+  const ph = on && P.philhealth !== false ? r2(Math.min(num(S.ph_ceiling), Math.max(num(S.ph_floor), basis)) * num(S.ph_rate) * half) : 0;
+  const pagibig = on && P.pagibig !== false ? r2(Math.min(num(S.pagibig_cap), basis) * num(S.pagibig_rate) * half) : 0;
+  const mwe = !monthly && daily > 0 && daily <= num(S.min_wage);
+  const taxable = r2(Math.max(0, gross - sss - ph - pagibig));
+  let tax = 0;
+  if (!mwe && P.tax !== false && P.category !== 'none') {
+    const row = (S.tax_table || []).find(([lo, hi]) => taxable > num(lo) && (hi == null || taxable <= num(hi)));
+    if (row) tax = r2(num(row[2]) + (taxable - num(row[0])) * num(row[3]));
+  }
+  // cash advances: what is still owed, up to the per-cut-off amount
+  const ca = ctx.cas.filter(a => a.employee_id === emp.id && a.start_cutoff <= c.end).map(a => {
+    const paid = ctx.caPaid[a.id] || 0, left = r2(num(a.amount) - paid);
+    return { id: a.id, amt: left > 0 ? r2(Math.min(num(a.per_cutoff), left)) : 0, left: r2(Math.max(0, left - Math.min(num(a.per_cutoff), Math.max(0, left)))), purpose: a.purpose };
+  }).filter(x => x.amt > 0);
+  const caAmt = r2(ca.reduce((t, x) => t + x.amt, 0));
+  const other = ctx.others.filter(o => o.employee_id === emp.id && o.cutoff_end === c.end).map(o => ({ id: o.id, label: o.label, amt: r2(o.amount) }));
+  const otherAmt = r2(other.reduce((t, x) => t + x.amt, 0));
+  const ded = r2(sss + ph + pagibig + tax + caAmt + otherAmt), net = r2(gross - ded);
+  if (net < 0) flag(null, `Net pay is negative (${peso(net)}). Reduce the deductions this cut-off.`, 'bad');
+  if (!emp.pin_set && emp.active) flag(null, 'No PIN set on the time clock yet.', 'info');
+  return { id: emp.id, code: emp.code, name: emp.full_name, position: emp.position, department: P.department || '', active: emp.active, basis: monthly ? 'Monthly' : 'Daily', daily: r2(daily), hourly: r2(hourly),
+    daysWorked, absent, late, under, over, otMin, lateCount, regPay: r2(regPayAll), otPay: r2(otPayAll), nightPay: r2(nightPayAll), holPay: r2(holPayAll), base: r2(base), gross,
+    sss, ph, pagibig, mwe, taxable, tax, ca, caAmt, other, otherAmt, ded, net, flags, days };
+}
+
+// Load everything a cut-off needs, then work out every line
+const HR = { c: null, data: null, lines: null, run: null };
+async function hrLoad(c) {
+  const from = addDays(c.start, -12), [staff, profs, [set], hols, punches, fixes, cas, runs, others] = await Promise.all([
+    db.rpc('hr_staff'), db.select('hr_pay_profiles'), db.select('hr_settings'), db.select('hr_holidays', { gte: { day: from }, lte: { day: c.end } }),
+    db.rpc('hr_punches', { p_from: addDays(c.start, -1), p_to: c.end }), db.select('hr_days', { gte: { work_date: addDays(c.start, -12) }, lte: { work_date: c.end } }),
+    db.select('hr_cash_advances', { order: [['released_on']] }), db.select('hr_payroll_runs', { order: [['cutoff_end']] }), db.select('hr_other_deductions', { eq: { cutoff_end: c.end } })]);
+  const S = set?.s || {}, hol = Object.fromEntries(hols.map(h => [h.day, h])), prof = Object.fromEntries(profs.map(p => [p.employee_id, p]));
+  const caPaid = {}; runs.filter(r => r.status === 'approved' && r.cutoff_end < c.end).forEach(r => (r.lines || []).forEach(l => (l.ca || []).forEach(x => caPaid[x.id] = (caPaid[x.id] || 0) + num(x.amt))));
+  const pBy = {}; punches.forEach(p => (pBy[p.employee_id] ||= []).push(p));
+  const fBy = {}; fixes.forEach(f => ((fBy[f.employee_id] ||= {})[f.work_date] = f));
+  const run = runs.find(r => r.cutoff_end === c.end) || null;
+  const ctx = { S, c, hol, todayD: today(), cas, caPaid, others };
+  const people = staff.filter(e => e.active || (pBy[e.id] || []).some(p => mnlDate(p.punched_at) >= c.start));
+  const lines = run?.status === 'approved' ? run.lines : people.map(e => hrPayLine(e, prof[e.id], pBy[e.id] || [], fBy[e.id] || {}, ctx));
+  return { S, staff, prof, hol, cas, caPaid, others, runs, run, lines, fixes: fBy, punches: pBy, ctx };
+}
+const hrTotals = lines => ['gross', 'sss', 'ph', 'pagibig', 'tax', 'caAmt', 'otherAmt', 'ded', 'net', 'regPay', 'otPay', 'nightPay', 'holPay'].reduce((o, k) => (o[k] = r2(lines.reduce((t, l) => t + num(l[k]), 0)), o), {});
+const hrTabs = on => `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['', 'Cut-off'], ['staff', 'Staff pay'], ['ded', 'Cash advances'], ['settings', 'Settings']].map(([k, l]) => `<a class="${on === k ? 'on' : ''}" href="#/hr${k ? '/' + k : ''}">${l}</a>`).join('')}</div></div>`;
+const flagCls = l => l === 'bad' ? 'bad-t' : l === 'info' ? 'mut' : 'warn-t';
+routes.hr = async arg => {
+  if (!hrCan()) return '<div class="card">Payroll is for the owner and the Finance role.</div>';
+  const [tab, a1, a2] = (arg || '').split('/');
+  try { await db.select('hr_settings', { limit: 1 }); } catch (e) { return `${hrTabs('')}<div class="card"><p>Payroll needs the latest database update (SQL 35).</p></div>`; }
+  if (tab === 'staff') return hrStaffPage();
+  if (tab === 'ded') return hrDedPage(a1);
+  if (tab === 'settings') return hrSettingsPage();
+  if (tab === 'p') return hrPersonPage(a1, a2);
+  const c = cutoffOf(tab === 'c' && /^\d{4}-\d\d-\d\d$/.test(a1 || '') ? a1 : today());
+  const D = HR.data = await hrLoad(c); HR.c = c;
+  const L = D.lines, T = hrTotals(L), approved = D.run?.status === 'approved';
+  const allFlags = L.flatMap(l => l.flags.map(f => ({ ...f, l }))), bad = allFlags.filter(f => f.level === 'bad'), warn = allFlags.filter(f => f.level === 'warn');
+  const prev = cutoffShift(c, -1), next = cutoffShift(c, 1);
+  return `${hrTabs('')}
+    <div class="row hr-cut"><a class="btn ghost" href="#/hr/c/${prev.end}">‹</a><div><b>${cutoffName(c)}</b><div class="small mut">Pay day ${fmtD(c.pay)} · ${approved ? `Approved ${D.run.approved_at ? fmtD(D.run.approved_at) : ''}, locked` : 'Draft: updates as punches come in'}</div></div><a class="btn ghost" href="#/hr/c/${next.end}">›</a>
+      <span class="sp"></span><span class="chip ${approved ? 'ok' : 'warn'}">${approved ? 'Approved' : 'Draft'}</span></div>
+    <div class="kpis hr-k"><div><span>Net pay</span><b>${peso(T.net)}</b><small>${L.length} people</small></div><div><span>Gross pay</span><b>${peso(T.gross)}</b><small>deductions ${peso(T.ded)}</small></div>
+      <div><span>Government (employee share)</span><b>${peso(T.sss + T.ph + T.pagibig)}</b><small>SSS ${peso(T.sss)} · PhilHealth ${peso(T.ph)} · Pag-IBIG ${peso(T.pagibig)}</small></div>
+      <div><span>To check</span><b class="${bad.length ? 'bad-t' : warn.length ? 'warn-t' : ''}">${bad.length + warn.length}</b><small>${bad.length} must fix · ${warn.length} to review</small></div></div>
+    <div class="row hr-acts"><button type="button" data-act="hrPrint" data-what="register">Payroll register</button><button type="button" data-act="hrPrint" data-what="slips">Payslips</button><button type="button" data-act="hrPrint" data-what="sign">Signing sheet</button>
+      <span class="sp"></span>${approved ? (isAdmin() ? '<button type="button" class="ghost danger" data-act="hrReopen">Reopen</button>' : '') : `<button type="button" class="pri" data-act="hrApprove">Approve and lock</button>`}</div>
+    ${bad.length + warn.length ? `<section class="card hr-flags"><h2>To check before approving</h2>
+      ${[...bad, ...warn].slice(0, 80).map(f => `<a class="hr-f" href="#/hr/p/${f.l.id}/${c.end}"><b>${esc(f.l.name)}</b><span class="${flagCls(f.level)}">${esc(f.text)}</span><span class="small mut">${f.day ? fmtD(f.day) : 'Cut-off'}</span></a>`).join('')}
+      ${bad.length + warn.length > 80 ? `<p class="small mut">${bad.length + warn.length - 80} more; open each person to see them all.</p>` : ''}</section>` : `<p class="ok-t">Nothing to check. Every day is accounted for.</p>`}
+    <section class="card"><div class="tw"><table class="hr-t"><thead><tr><th>Code</th><th>Name</th><th class="n">Days</th><th class="n">Absent</th><th class="n">Late / UT / OB min</th><th class="n">OT h</th><th class="n">Gross</th><th class="n">Deductions</th><th class="n">Net pay</th><th class="n">Checks</th></tr></thead><tbody>
+      ${L.map(l => `<tr class="hr-row" data-href="#/hr/p/${l.id}/${c.end}"><td>${esc(l.code)}</td><td><b>${esc(l.name)}</b><div class="small mut">${esc(l.position || '')}${l.active ? '' : ' · inactive'}</div></td><td class="n">${l.daysWorked}</td><td class="n">${l.absent || ''}</td><td class="n">${l.late + l.under + l.over || ''}</td><td class="n">${l.otMin ? hrsTxt(l.otMin) : ''}</td>
+        <td class="n">${peso(l.gross)}</td><td class="n">${peso(l.ded)}</td><td class="n"><b>${peso(l.net)}</b></td><td class="n">${l.flags.filter(f => f.level !== 'info').length ? `<span class="${l.flags.some(f => f.level === 'bad') ? 'bad-t' : 'warn-t'}">${l.flags.filter(f => f.level !== 'info').length}</span>` : '<span class="ok-t">OK</span>'}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td colspan="6">Total</td><td class="n">${peso(T.gross)}</td><td class="n">${peso(T.ded)}</td><td class="n">${peso(T.net)}</td><td></td></tr></tfoot></table></div></section>
+    <p class="small mut">Rules: ${esc(D.S.wage_order || '')}, minimum wage ${peso(D.S.min_wage)}. ${D.S.shift_hours} h shift (${D.S.paid_hours} h paid), grace ${D.S.grace_min} min, OT in ${D.S.ot_block_min}-min blocks${D.S.ot_needs_approval ? ' with approval' : ''}. Change them in Settings.</p>`;
+};
+document.addEventListener('click', e => { const r = e.target.closest('tr.hr-row[data-href]'); if (r && !e.target.closest('a,button')) go(r.dataset.href); });
+
+// One person: every day, with a Fix button
+async function hrPersonPage(id, end) {
+  const c = cutoffOf(end || today()); const D = (HR.data && HR.c?.end === c.end) ? HR.data : (HR.data = await hrLoad(c)); HR.c = c;
+  const l = D.lines.find(x => x.id === id); if (!l) return `${hrTabs('')}<div class="card">This person has no payroll line in this cut-off. <a href="#/hr/c/${c.end}">Back</a></div>`;
+  const approved = D.run?.status === 'approved', fx = D.fixes[id] || {};
+  return `${hrTabs('')}<p><a href="#/hr/c/${c.end}">‹ ${cutoffName(c)}</a></p>
+    <div class="row"><h2>${esc(l.name)} <span class="small mut">${esc(l.code)} · ${esc(l.position || '')}</span></h2><span class="sp"></span><button type="button" data-act="hrPrint" data-what="slip" data-id="${id}">Payslip</button></div>
+    <div class="kpis hr-k"><div><span>Net pay</span><b>${peso(l.net)}</b><small>gross ${peso(l.gross)}</small></div><div><span>Rate</span><b>${peso(l.daily)}</b><small>${l.basis.toLowerCase()} · ${peso(l.hourly)}/h${l.mwe ? ' · minimum wage earner' : ''}</small></div>
+      <div><span>Days worked</span><b>${l.daysWorked}</b><small>${l.absent} absent · OT ${hrsTxt(l.otMin)} h</small></div><div><span>Late / undertime / overbreak</span><b>${l.late} / ${l.under} / ${l.over}</b><small>minutes</small></div></div>
+    ${l.flags.filter(f => !f.day).map(f => `<p class="${flagCls(f.level)}">${esc(f.text)}</p>`).join('')}
+    <section class="card"><div class="tw"><table class="hr-t hr-days"><thead><tr><th>Date</th><th>Day</th><th>In</th><th>Out</th><th class="n">Late</th><th class="n">UT</th><th class="n">OB</th><th class="n">Paid h</th><th class="n">OT h</th><th class="n">Night h</th><th class="n">Pay</th><th>Notes</th><th></th></tr></thead><tbody>
+      ${(l.days || []).map(r => `<tr class="${r.flags.length ? 'flag' : ''}"><td>${fmtD(r.d)}</td><td>${DT_LABEL[r.type]}${r.mult !== 1 ? ` <span class="small mut">${Math.round(r.mult * 100)}%</span>` : ''}</td><td>${fmtHM(r.in)}</td><td>${fmtHM(r.out)}</td>
+        <td class="n">${r.late || ''}</td><td class="n">${r.under || ''}</td><td class="n">${r.over || ''}</td><td class="n">${r.reg ? hrsTxt(r.reg) : ''}</td><td class="n">${r.ot ? hrsTxt(r.ot) : r.otExtra ? `<span class="warn-t">0 of ${hrsTxt(r.otExtra)}</span>` : ''}</td><td class="n">${r.night ? hrsTxt(r.night) : ''}</td>
+        <td class="n">${r.pay ? peso(r.pay) : ''}</td><td class="small">${esc(r.status || '')}${r.flags.map(t => `<div class="warn-t">${esc(t)}</div>`).join('')}${fx[r.d]?.note ? `<div class="mut">${esc(fx[r.d].note)}</div>` : ''}</td>
+        <td>${approved ? '' : `<button type="button" class="ghost sm" data-act="hrFix" data-id="${id}" data-d="${r.d}">${fx[r.d] ? 'Edit fix' : 'Fix'}</button>`}</td></tr>`).join('')}
+    </tbody></table></div></section>
+    <section class="card hr-sum"><h3>This cut-off</h3><table class="hr-t"><tbody>
+      ${l.basis === 'Monthly' ? `<tr><td>Basic (half month, less absences and lost minutes)</td><td class="n">${peso(l.base)}</td></tr>` : `<tr><td>Regular pay</td><td class="n">${peso(l.regPay)}</td></tr>`}
+      <tr><td>Overtime</td><td class="n">${peso(l.otPay)}</td></tr><tr><td>Night differential</td><td class="n">${peso(l.nightPay)}</td></tr>${l.holPay ? `<tr><td>Holiday pay (unworked)</td><td class="n">${peso(l.holPay)}</td></tr>` : ''}
+      <tr class="tot"><td>Gross pay</td><td class="n">${peso(l.gross)}</td></tr>
+      <tr><td>SSS</td><td class="n">${peso(l.sss)}</td></tr><tr><td>PhilHealth</td><td class="n">${peso(l.ph)}</td></tr><tr><td>Pag-IBIG</td><td class="n">${peso(l.pagibig)}</td></tr>
+      <tr><td>Withholding tax${l.mwe ? ' (minimum wage earner, exempt)' : ''}</td><td class="n">${peso(l.tax)}</td></tr>
+      ${(l.ca || []).map(x => `<tr><td>Cash advance${x.purpose ? ': ' + esc(x.purpose) : ''} <span class="small mut">balance after ${peso(x.left)}</span></td><td class="n">${peso(x.amt)}</td></tr>`).join('')}
+      ${(l.other || []).map(x => `<tr><td>${esc(x.label)}</td><td class="n">${peso(x.amt)}</td></tr>`).join('')}
+      <tr class="tot"><td>Net pay</td><td class="n">${peso(l.net)}</td></tr></tbody></table></section>`;
+}
+ACT.hrFix = el => {
+  const id = el.dataset.id, d = el.dataset.d, f = (HR.data?.fixes[id] || {})[d] || {}, l = HR.data.lines.find(x => x.id === id), r = l?.days.find(x => x.d === d) || {};
+  const tm = t => t ? new Date(new Date(t).getTime() + 8 * 3600e3).toISOString().slice(11, 16) : '';
+  const box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<form class="card" data-form="hrFix"><div class="row"><h2>${esc(l?.name || '')} · ${fmtD(d)}</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <p class="small mut">Clock shows: in ${fmtHM(r.in && !f.in_at ? r.in : null)} · out ${fmtHM(r.out && !f.out_at ? r.out : null)}. Leave a time empty to keep what the clock recorded.</p>
+    <input type="hidden" name="id" value="${id}"><input type="hidden" name="d" value="${d}">
+    <div class="g2"><label>Time in<input type="time" name="tin" value="${tm(f.in_at)}"></label><label>Time out<input type="time" name="tout" value="${tm(f.out_at)}"></label></div>
+    <label class="chk"><input type="checkbox" name="nextday"${f.out_at && f.in_at && mnlDate(f.out_at) > mnlDate(f.in_at) ? ' checked' : ''}> Time out is the next day (night shift)</label>
+    <label>Approved overtime (hours)<input type="number" name="ot" min="0" max="16" step="0.5" inputmode="decimal" value="${f.ot_approved_min != null ? f.ot_approved_min / 60 : ''}" placeholder="${r.otExtra ? `${hrsTxt(r.otExtra)} h worked past the shift` : 'none'}"></label>
+    <label>Day status<select name="status">${opt('', 'As recorded', !f.status)}${opt('paid_leave', 'Paid leave (8 h)', f.status === 'paid_leave')}${opt('unpaid_leave', 'Unpaid leave', f.status === 'unpaid_leave')}${opt('day_off', 'Day off (not absent)', f.status === 'day_off')}${opt('excused', 'Excused (not absent, unpaid)', f.status === 'excused')}</select></label>
+    <label>Reason (kept in the record)<input name="note" value="${esc(f.note || '')}" maxlength="200" placeholder="e.g. forgot to clock out, confirmed by the manager" required></label>
+    <div class="row end mt">${f.work_date ? '<button type="button" class="ghost danger" data-clear>Remove fix</button>' : ''}<span class="sp"></span><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save fix</button></div></form>`;
+  document.body.appendChild(box);
+  box.addEventListener('click', async ev => {
+    if (ev.target.closest('[data-close]')) box.remove();
+    if (ev.target.closest('[data-clear]')) { try { await db.remove('hr_days', { employee_id: id, work_date: d }); box.remove(); HR.data = null; toast('Fix removed'); refresh(); } catch (err) { toast(err.message, true); } }
+  });
+};
+FORMS.hrFix = async (fd, form) => {
+  const d = fd['d'], tin = fd['tin'], tout = fd['tout'];
+  const inAt = tin ? atMnl(d, tin).toISOString() : null, outAt = tout ? atMnl(fd['nextday'] ? addDays(d, 1) : d, tout).toISOString() : null;
+  if (inAt && outAt && outAt <= inAt) throw new Error('Time out must be after time in. Tick "next day" for a night shift.');
+  const ot = fd['ot'];
+  await db.upsert('hr_days', { employee_id: fd['id'], work_date: d, in_at: inAt, out_at: outAt, ot_approved_min: ot === '' ? null : Math.round(num(ot) * 60), status: fd['status'] || null, note: fd['note'].trim() }, 'employee_id,work_date');
+  form.closest('.modal')?.remove(); HR.data = null; toast('Fix saved'); refresh();
+};
+
+// Approve: save every line as it is now and lock the cut-off
+ACT.hrApprove = async () => {
+  const D = HR.data, c = HR.c; if (!D || !c) return;
+  const bad = D.lines.reduce((t, l) => t + l.flags.filter(f => f.level === 'bad').length, 0);
+  if (c.end > today() && !confirm('This cut-off has not ended yet. Approve anyway?')) return;
+  if (bad && !confirm(`${bad} problem${bad > 1 ? 's' : ''} marked "must fix" are still open. Approve and lock anyway?`)) return;
+  if (!confirm(`Approve and lock ${cutoffName(c)}? Net pay ${peso(hrTotals(D.lines).net)} for ${D.lines.length} people. Days in this cut-off can no longer be changed.`)) return;
+  const lines = D.lines.map(l => ({ ...l, days: l.days.map(r => ({ d: r.d, type: r.type, mult: r.mult, in: r.in, out: r.out, late: r.late, under: r.under, over: r.over, reg: r.reg, ot: r.ot, otExtra: r.otExtra, night: r.night, pay: r2(r.pay), status: r.status, flags: r.flags })) }));
+  await db.upsert('hr_payroll_runs', { cutoff_end: c.end, cutoff_start: c.start, pay_date: c.pay, status: 'approved', lines, totals: hrTotals(lines) }, 'cutoff_end');
+  HR.data = null; toast('Approved and locked'); refresh();
+};
+ACT.hrReopen = async () => {
+  if (!confirm('Reopen this cut-off? It goes back to a draft and recalculates from the punches; the saved figures are replaced when you approve again.')) return;
+  await db.remove('hr_payroll_runs', { cutoff_end: HR.c.end }); HR.data = null; toast('Reopened'); refresh();
+};
+
+// Staff pay details
+async function hrStaffPage() {
+  const [staff, profs] = await Promise.all([db.rpc('hr_staff'), db.select('hr_pay_profiles')]); const P = Object.fromEntries(profs.map(p => [p.employee_id, p]));
+  const list = staff.filter(e => e.active || P[e.id]);
+  return `${hrTabs('staff')}<p class="small mut">Pay details for everyone on the time clock. Names, codes and active status come from the clock (its Owner / HR tab). Leave shift start empty for a flexible ${'9'}-hour shift.</p>
+    <section class="card"><div class="tw"><table class="hr-t hr-staff"><thead><tr><th>Code</th><th>Name</th><th>Pay</th><th class="n">Daily rate</th><th class="n">Monthly</th><th>Shift start</th><th>Rest day</th><th>Department</th><th>Hired</th><th>SSS</th><th>PhilHealth</th><th>Pag-IBIG</th><th>Tax</th><th></th></tr></thead><tbody>
+    ${list.map(e => { const p = P[e.id] || { pay_basis: 'daily', rest_days: [], sss: true, philhealth: true, pagibig: true, tax: true }; return `<tr data-hrstaff="${e.id}" class="${e.active ? '' : 'inact'}">
+      <td>${esc(e.code)}</td><td><b>${esc(e.full_name)}</b><div class="small mut">${esc(e.position || '')}${e.active ? '' : ' · inactive'}${e.pin_set ? '' : ' · no PIN'}</div></td>
+      <td><select name="pay_basis">${opt('daily', 'Daily', p.pay_basis !== 'monthly')}${opt('monthly', 'Monthly', p.pay_basis === 'monthly')}</select></td>
+      <td class="n"><input name="daily_rate" type="number" min="0" step="0.01" inputmode="decimal" value="${p.daily_rate ?? ''}" class="${p.daily_rate || p.monthly_rate ? '' : 'need'}"></td>
+      <td class="n"><input name="monthly_rate" type="number" min="0" step="0.01" inputmode="decimal" value="${p.monthly_rate ?? ''}"></td>
+      <td><input name="shift_start" type="time" value="${(p.shift_start || '').slice(0, 5)}"></td>
+      <td><div class="hr-rd">${DAYN.map((n, i) => `<label title="${n}"><input type="checkbox" name="rd${i}"${(p.rest_days || []).includes(i) ? ' checked' : ''}><span>${n[0]}</span></label>`).join('')}</div></td>
+      <td><input name="department" value="${esc(p.department || '')}" maxlength="40"></td><td><input name="hired_on" type="date" value="${p.hired_on || ''}"></td>
+      ${['sss', 'philhealth', 'pagibig', 'tax'].map(k => `<td class="c"><input type="checkbox" name="${k}"${p[k] !== false ? ' checked' : ''}></td>`).join('')}
+      <td><button type="button" class="ghost sm" data-act="hrStaffSave" data-id="${e.id}">Save</button></td></tr>`; }).join('')}
+    </tbody></table></div></section>`;
+}
+ACT.hrStaffSave = async el => {
+  const tr = el.closest('tr'), v = n => tr.querySelector(`[name="${n}"]`), id = el.dataset.id;
+  const row = { employee_id: id, pay_basis: v('pay_basis').value, daily_rate: v('daily_rate').value === '' ? null : num(v('daily_rate').value), monthly_rate: v('monthly_rate').value === '' ? null : num(v('monthly_rate').value),
+    shift_start: v('shift_start').value || null, rest_days: DAYN.map((_, i) => v('rd' + i).checked ? i : -1).filter(i => i >= 0), department: v('department').value.trim() || null, hired_on: v('hired_on').value || null,
+    sss: v('sss').checked, philhealth: v('philhealth').checked, pagibig: v('pagibig').checked, tax: v('tax').checked, updated_at: new Date().toISOString() };
+  if (row.pay_basis === 'daily' && !row.daily_rate) return toast('Enter the daily rate', true);
+  if (row.pay_basis === 'monthly' && !row.monthly_rate) return toast('Enter the monthly rate', true);
+  await db.upsert('hr_pay_profiles', row, 'employee_id'); HR.data = null; el.textContent = 'Saved'; toast('Saved'); setTimeout(() => { el.textContent = 'Save'; }, 1500);
+};
+
+// Cash advances and other deductions
+async function hrDedPage(end) {
+  const c = cutoffOf(end || today());
+  const [staff, cas, runs, others] = await Promise.all([db.rpc('hr_staff'), db.select('hr_cash_advances', { order: [['released_on', false]] }), db.select('hr_payroll_runs', { eq: { status: 'approved' } }), db.select('hr_other_deductions', { eq: { cutoff_end: c.end } })]);
+  const nm = Object.fromEntries(staff.map(e => [e.id, e])), paid = {};
+  runs.forEach(r => (r.lines || []).forEach(l => (l.ca || []).forEach(x => paid[x.id] = (paid[x.id] || 0) + num(x.amt))));
+  const staffOpts = staff.filter(e => e.active).map(e => opt(e.id, `${e.code} · ${e.full_name}`)).join('');
+  return `${hrTabs('ded')}
+    <section class="card"><h2>Cash advances</h2><p class="small mut">Deducted each cut-off until paid, starting from the cut-off you choose. Keep the signed authorization on file.</p>
+      <div class="tw"><table class="hr-t"><thead><tr><th>Released</th><th>Name</th><th>Purpose</th><th class="n">Amount</th><th class="n">Per cut-off</th><th>Starts</th><th class="n">Paid</th><th class="n">Balance</th><th></th></tr></thead><tbody>
+      ${cas.map(a => { const p = r2(paid[a.id] || 0), bal = r2(num(a.amount) - p); return `<tr class="${bal <= 0 ? 'mut' : ''}"><td>${fmtD(a.released_on)}</td><td>${esc(nm[a.employee_id]?.full_name || '')}</td><td>${esc(a.purpose || '')}</td><td class="n">${peso(a.amount)}</td><td class="n">${peso(a.per_cutoff)}</td><td>${cutoffName(cutoffOf(a.start_cutoff))}</td><td class="n">${peso(p)}</td><td class="n"><b>${bal > 0 ? peso(bal) : 'Paid'}</b></td>
+        <td>${p ? '' : `<button type="button" class="ghost sm danger" data-act="hrDel" data-t="hr_cash_advances" data-id="${a.id}">Delete</button>`}</td></tr>`; }).join('') || '<tr><td colspan="9" class="mut">No cash advances.</td></tr>'}
+      </tbody></table></div>
+      <form data-form="hrCa" class="hr-add"><select name="employee_id" required><option value="">Who</option>${staffOpts}</select><input name="amount" type="number" min="1" step="0.01" placeholder="Amount" required inputmode="decimal">
+        <input name="per_cutoff" type="number" min="1" step="0.01" placeholder="Deduct per cut-off" required inputmode="decimal"><select name="start_cutoff">${[0, 1, 2].map(i => { let x = cutoffOf(today()); for (let k = 0; k < i; k++) x = cutoffShift(x, 1); return opt(x.end, 'From ' + cutoffName(x), i === 0); }).join('')}</select>
+        <input name="purpose" placeholder="Purpose" maxlength="80"><button class="pri">Add cash advance</button></form></section>
+    <section class="card"><div class="row"><h2>Other deductions</h2><span class="sp"></span><a class="btn ghost sm" href="#/hr/ded/${cutoffShift(c, -1).end}">‹</a><b>${cutoffName(c)}</b><a class="btn ghost sm" href="#/hr/ded/${cutoffShift(c, 1).end}">›</a></div>
+      <p class="small mut">One-time deductions for this cut-off only, such as uniform, breakage or a shortage. Keep the signed authorization on file.</p>
+      <div class="tw"><table class="hr-t"><tbody>${others.map(o => `<tr><td>${esc(nm[o.employee_id]?.full_name || '')}</td><td>${esc(o.label)}</td><td class="n">${peso(o.amount)}</td><td><button type="button" class="ghost sm danger" data-act="hrDel" data-t="hr_other_deductions" data-id="${o.id}">Delete</button></td></tr>`).join('') || '<tr><td class="mut">None for this cut-off.</td></tr>'}</tbody></table></div>
+      <form data-form="hrOther" class="hr-add"><input type="hidden" name="cutoff_end" value="${c.end}"><select name="employee_id" required><option value="">Who</option>${staffOpts}</select><input name="label" placeholder="What for" required maxlength="80"><input name="amount" type="number" min="1" step="0.01" placeholder="Amount" required inputmode="decimal"><button class="pri">Add deduction</button></form></section>`;
+}
+FORMS.hrCa = async fd => { await db.insert('hr_cash_advances', { employee_id: fd['employee_id'], amount: num(fd['amount']), per_cutoff: num(fd['per_cutoff']), start_cutoff: fd['start_cutoff'], purpose: fd['purpose'] || null }); HR.data = null; toast('Cash advance added'); refresh(); };
+FORMS.hrOther = async fd => { await db.insert('hr_other_deductions', { employee_id: fd['employee_id'], cutoff_end: fd['cutoff_end'], amount: num(fd['amount']), label: fd['label'].trim() }); HR.data = null; toast('Deduction added'); refresh(); };
+ACT.hrDel = async el => { if (!confirm('Delete this entry?')) return; await db.remove(el.dataset.t, { id: el.dataset.id }); HR.data = null; toast('Deleted'); refresh(); };
+
+// Settings and holidays
+const HR_SET = [['wage_order', 'Region and wage order', 'text'], ['min_wage', 'Daily minimum wage (₱)', 'num'], ['days_factor', 'Days-per-year factor (monthly-paid)', 'num'], ['shift_hours', 'Shift length (hours)', 'num'], ['paid_hours', 'Paid hours per day', 'num'],
+  ['lunch_min', 'Unpaid lunch (minutes)', 'num'], ['break_min', 'Short break (minutes)', 'num'], ['breaks_per_shift', 'Short breaks per shift', 'num'], ['grace_min', 'Grace period (minutes)', 'num'], ['ot_block_min', 'OT counted in blocks of (minutes)', 'num'],
+  ['ot_needs_approval', 'OT needs approval', 'bool'], ['missing_punch', 'Missing punch', 'mp'], ['night_rate', 'Night differential rate (0.10 = 10%)', 'num'], ['sss_rate', 'SSS employee rate', 'num'], ['sss_min_msc', 'SSS minimum MSC', 'num'], ['sss_max_msc', 'SSS maximum MSC', 'num'],
+  ['ph_rate', 'PhilHealth employee rate', 'num'], ['ph_floor', 'PhilHealth salary floor', 'num'], ['ph_ceiling', 'PhilHealth salary ceiling', 'num'], ['pagibig_rate', 'Pag-IBIG employee rate', 'num'], ['pagibig_cap', 'Pag-IBIG salary cap', 'num'],
+  ['company', 'Company name (printouts)', 'text'], ['address', 'Company address', 'text'], ['branch', 'Payroll for (branch)', 'text'], ['prepared_by', 'Prepared by', 'text'], ['noted_by', 'Noted by', 'text'], ['approved_by', 'Approved by', 'text']];
+async function hrSettingsPage() {
+  const [[set], hols] = await Promise.all([db.select('hr_settings'), db.select('hr_holidays', { order: [['day']] })]); const s = set?.s || {};
+  return `${hrTabs('settings')}<form class="card" data-form="hrSettings"><h2>Pay rules</h2><p class="small mut">Copied from the old HR sheet. Changes apply to draft cut-offs; approved cut-offs keep their figures.</p><div class="g2 hr-set">
+    ${HR_SET.map(([k, l, t]) => `<label>${l}${t === 'bool' ? `<select name="${k}">${opt('1', 'Yes', !!s[k])}${opt('', 'No', !s[k])}</select>` : t === 'mp' ? `<select name="${k}">${opt('schedule_flag', 'Pay by schedule and flag', s[k] !== 'hold')}${opt('hold', 'Hold the day until fixed', s[k] === 'hold')}</select>` : `<input name="${k}" value="${esc(s[k] ?? '')}"${t === 'num' ? ' inputmode="decimal"' : ''}>`}</label>`).join('')}</div>
+    <h3>Day rates</h3><div class="tw"><table class="hr-t"><thead><tr><th>Day</th><th class="n">Day ×</th><th class="n">OT ×</th></tr></thead><tbody>${Object.entries(DT_LABEL).map(([k, l]) => `<tr><td>${l}</td><td class="n"><input name="dt_${k}_0" value="${s.day_types?.[k]?.[0] ?? ''}" inputmode="decimal"></td><td class="n"><input name="dt_${k}_1" value="${s.day_types?.[k]?.[1] ?? ''}" inputmode="decimal"></td></tr>`).join('')}</tbody></table></div>
+    <h3>Withholding tax, semi-monthly</h3><p class="small mut">${(s.tax_table || []).map(r => `over ${peso(r[0])}${r[1] != null ? ' up to ' + peso(r[1]) : ''}: ${peso(r[2])} + ${Math.round(r[3] * 100)}% of the excess`).join(' · ')}. Minimum wage earners are exempt.</p>
+    <div class="row end"><button class="pri">Save rules</button></div></form>
+    <section class="card"><h2>Holidays</h2><p class="small mut">Add next year's holidays when the proclamation comes out.</p><div class="tw"><table class="hr-t"><tbody>${hols.map(h => `<tr><td>${fmtD(h.day)}</td><td>${esc(h.name)}</td><td>${{ regular: 'Regular holiday', special: 'Special non-working', special_working: 'Special working' }[h.kind]}</td><td><button type="button" class="ghost sm danger" data-act="hrHolDel" data-d="${h.day}">Remove</button></td></tr>`).join('')}</tbody></table></div>
+      <form data-form="hrHol" class="hr-add"><input type="date" name="day" required><input name="name" placeholder="Holiday name" required maxlength="60"><select name="kind">${opt('regular', 'Regular holiday')}${opt('special', 'Special non-working')}${opt('special_working', 'Special working')}</select><button class="pri">Add holiday</button></form></section>`;
+}
+FORMS.hrSettings = async fd => {
+  const [[set]] = await Promise.all([db.select('hr_settings')]); const s = { ...(set?.s || {}) };
+  HR_SET.forEach(([k, , t]) => { const v = fd[k]; s[k] = t === 'num' ? num(v) : t === 'bool' ? !!v : v; });
+  s.day_types = Object.fromEntries(Object.keys(DT_LABEL).map(k => [k, [num(fd[`dt_${k}_0`]), num(fd[`dt_${k}_1`])]]));
+  if (!(s.min_wage > 0) || !(s.paid_hours > 0) || !(s.shift_hours >= s.paid_hours)) throw new Error('Check the minimum wage and the shift hours.');
+  await db.update('hr_settings', { s, updated_at: new Date().toISOString() }, { id: 1 }); HR.data = null; toast('Rules saved'); refresh();
+};
+FORMS.hrHol = async fd => { await db.upsert('hr_holidays', { day: fd['day'], name: fd['name'].trim(), kind: fd['kind'] }, 'day'); HR.data = null; toast('Holiday added'); refresh(); };
+ACT.hrHolDel = async el => { if (!confirm('Remove this holiday?')) return; await db.remove('hr_holidays', { day: el.dataset.d }); HR.data = null; refresh(); };
+
+// Printouts: payroll register (landscape), payslips (two per A4 page), signing sheet
+const HR_CSS = `*{box-sizing:border-box}body{font-family:Montserrat,Arial,sans-serif;color:#14213f;margin:0;font-size:10.5pt}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #1A2C54;padding-bottom:6px;margin-bottom:8px}.hd b{font-size:12.5pt}.hd small{display:block;color:#4a5568;font-size:9pt}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #b8c2d6;padding:4px 5px;text-align:left;vertical-align:top}th{background:#1A2C54;color:#fff;font-weight:600;font-size:9pt}
+td.n,th.n{text-align:right;white-space:nowrap}tfoot td{font-weight:700;background:#eef1f6}.sig{display:flex;gap:30px;margin-top:26px}.sig div{flex:1;border-top:1px solid #14213f;padding-top:4px;font-size:9.5pt}
+.slip{height:131mm;overflow:hidden;border:1.5px solid #1A2C54;border-radius:6px;padding:9px 12px;margin-bottom:6mm;break-inside:avoid;display:flex;flex-direction:column}.slip:nth-of-type(2n){break-after:page}
+.slip .hd b{font-size:11pt}.slip .hd small{font-size:8pt}.slip .who{display:flex;justify-content:space-between;margin:6px 0;font-size:10pt}.slip .cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;flex:1}.slip table td{border:0;border-bottom:1px solid #e2e7f0;padding:2.5px 3px}
+.slip .net{display:flex;justify-content:space-between;align-items:center;border-top:2px solid #1A2C54;margin-top:6px;padding-top:5px;font-size:12.5pt;font-weight:700}.slip .rcv{font-size:9pt;margin-top:12px;display:flex;justify-content:space-between}
+.small{font-size:9pt;color:#4a5568}`;
+function hrPrintDoc(title, body, landscape) {
+  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for romualdos.ph to print.', true);
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:A4${landscape ? ' landscape' : ''};margin:10mm}${HR_CSS}</style></head><body>${body}<script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close();
+}
+const hrHead = (S, c, what) => `<div class="hd"><div><b>${esc(S.company || '')}</b><small>${esc(S.address || '')}</small><small>Payroll for: ${esc(S.branch || '')}</small></div><div style="text-align:right"><b>${what}</b><small>Cut-off ${cutoffName(c)} · Pay day ${fmtD(c.pay)}</small></div></div>`;
+const hrSigs = S => `<div class="sig"><div>Prepared by: ${esc(S.prepared_by || '')}</div><div>Noted by: ${esc(S.noted_by || '')}</div><div>Approved by: ${esc(S.approved_by || '')}</div></div>`;
+function hrSlip(l, S, c) {
+  const e = [[l.basis === 'Monthly' ? 'Basic (half month)' : `Regular pay (${l.daysWorked} day${l.daysWorked === 1 ? '' : 's'})`, l.basis === 'Monthly' ? l.base : l.regPay], [`Overtime (${hrsTxt(l.otMin)} h)`, l.otPay], ['Night differential', l.nightPay], ['Holiday pay', l.holPay]].filter(([, v]) => num(v));
+  const d = [['SSS', l.sss], ['PhilHealth', l.ph], ['Pag-IBIG', l.pagibig], ['Withholding tax', l.tax], ...(l.ca || []).map(x => ['Cash advance', x.amt]), ...(l.other || []).map(x => [x.label, x.amt])].filter(([, v]) => num(v));
+  return `<div class="slip">${hrHead(S, c, 'PAYSLIP')}<div class="who"><span><b>${esc(l.name)}</b> · ${esc(l.code)}</span><span>${esc(l.position || '')}${l.department ? ' · ' + esc(l.department) : ''}</span><span>Rate ${peso(l.daily)}/${l.basis === 'Monthly' ? 'day equiv.' : 'day'}</span></div>
+    <div class="small">Days worked ${l.daysWorked} · Absent ${l.absent} · Late/undertime/overbreak ${l.late + l.under + l.over} min${l.mwe ? ' · Minimum wage earner' : ''}</div>
+    <div class="cols"><div><b>Earnings</b><table>${e.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${peso(v)}</td></tr>`).join('')}<tr><td><b>Gross pay</b></td><td class="n"><b>${peso(l.gross)}</b></td></tr></table></div>
+      <div><b>Deductions</b><table>${d.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${peso(v)}</td></tr>`).join('') || '<tr><td>None</td><td></td></tr>'}<tr><td><b>Total deductions</b></td><td class="n"><b>${peso(l.ded)}</b></td></tr></table>
+      ${(l.ca || []).length ? `<div class="small">Cash advance balance after this pay: ${peso((l.ca || []).reduce((t, x) => t + num(x.left), 0))}</div>` : ''}</div></div>
+    <div class="net"><span>NET PAY</span><span>${peso(l.net)}</span></div><div class="rcv"><span>Received by: ______________________</span><span>Date: ____________</span></div></div>`;
+}
+ACT.hrPrint = el => {
+  const D = HR.data, c = HR.c; if (!D || !c) return toast('Open the cut-off first', true);
+  const S = D.S, L = el.dataset.id ? D.lines.filter(l => l.id === el.dataset.id) : D.lines.filter(l => l.gross > 0 || l.active), T = hrTotals(L), draft = D.run?.status !== 'approved';
+  const mark = draft ? '<p style="color:#b42318;font-weight:700;margin:0 0 6px">DRAFT: not yet approved</p>' : '';
+  if (el.dataset.what === 'register') {
+    const cols = [['Days', l => l.daysWorked], ['Rate', l => peso(l.daily)], ['Regular', l => peso(l.basis === 'Monthly' ? l.base : l.regPay)], ['OT', l => peso(l.otPay)], ['Night', l => peso(l.nightPay)], ['Holiday', l => peso(l.holPay)], ['Gross', l => peso(l.gross)], ['SSS', l => peso(l.sss)], ['PhilHealth', l => peso(l.ph)], ['Pag-IBIG', l => peso(l.pagibig)], ['Tax', l => peso(l.tax)], ['Cash adv.', l => peso(l.caAmt)], ['Other', l => peso(l.otherAmt)], ['Deductions', l => peso(l.ded)], ['Net pay', l => `<b>${peso(l.net)}</b>`]];
+    hrPrintDoc('Payroll register ' + cutoffName(c), `${hrHead(S, c, 'PAYROLL REGISTER')}${mark}<table style="font-size:9pt"><thead><tr><th>Code</th><th style="min-width:42mm">Name</th>${cols.map(([h]) => `<th class="n">${h}</th>`).join('')}</tr></thead><tbody>
+      ${L.map(l => `<tr><td>${esc(l.code)}</td><td>${esc(l.name)}<div class="small">${esc(l.position || '')}</div></td>${cols.map(([, f]) => `<td class="n">${f(l)}</td>`).join('')}</tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="4">Total (${L.length})</td><td class="n">${peso(L.reduce((t, l) => t + num(l.basis === 'Monthly' ? l.base : l.regPay), 0))}</td><td class="n">${peso(T.otPay)}</td><td class="n">${peso(T.nightPay)}</td><td class="n">${peso(T.holPay)}</td><td class="n">${peso(T.gross)}</td><td class="n">${peso(T.sss)}</td><td class="n">${peso(T.ph)}</td><td class="n">${peso(T.pagibig)}</td><td class="n">${peso(T.tax)}</td><td class="n">${peso(T.caAmt)}</td><td class="n">${peso(T.otherAmt)}</td><td class="n">${peso(T.ded)}</td><td class="n">${peso(T.net)}</td></tr></tfoot></table>${hrSigs(S)}`, true);
+  } else if (el.dataset.what === 'sign') {
+    hrPrintDoc('Payroll signing sheet ' + cutoffName(c), `${hrHead(S, c, 'PAYROLL SIGNING SHEET')}${mark}<table><thead><tr><th style="width:9%">Code</th><th>Name</th><th class="n" style="width:16%">Net pay</th><th style="width:28%">Signature</th><th style="width:14%">Date</th></tr></thead><tbody>
+      ${L.map(l => `<tr style="height:11mm"><td>${esc(l.code)}</td><td>${esc(l.name)}</td><td class="n"><b>${peso(l.net)}</b></td><td></td><td></td></tr>`).join('')}</tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${peso(T.net)}</td><td colspan="2"></td></tr></tfoot></table>${hrSigs(S)}`);
+  } else hrPrintDoc('Payslips ' + cutoffName(c), (draft ? mark : '') + L.map(l => hrSlip(l, S, c)).join(''));
+};
 
 /* ================= Profile photos ================= */
 // Small square JPEGs kept in the database; each phone keeps a copy and only downloads photos that changed.

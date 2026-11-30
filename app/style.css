@@ -1425,3 +1425,40 @@ html .fe.fw.sel,html.night .fe.fw.sel{background-color:#c9a227}
 .fl-draft span{flex:1;min-width:220px}
 .fl-draft button{border-radius:999px;padding:6px 12px;font-size:13px}
 html.night .fl-draft{background:#bdc9df}
+
+/* HR desk: payroll */
+.hr-head{flex-wrap:wrap;gap:10px}
+.hr-tabs{display:flex;gap:4px;flex-wrap:wrap}
+.hr-tabs a{padding:7px 14px;border-radius:999px;border:1px solid #d0d9e9;text-decoration:none;color:inherit;font-weight:600;font-size:14px}
+.hr-tabs a.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.hr-cut{align-items:center;gap:10px;margin:8px 0}
+.hr-cut b{font-size:17px}
+.hr-k{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0}
+@media (max-width:760px){.hr-k{grid-template-columns:1fr 1fr}}
+.hr-acts{gap:8px;flex-wrap:wrap;margin:6px 0 12px}
+.hr-flags{max-height:420px;overflow:auto}
+.hr-f{display:grid;grid-template-columns:200px 1fr auto;gap:10px;padding:7px 4px;border-bottom:1px solid #e5e9f0;text-decoration:none;color:inherit;font-size:14px}
+.hr-f:hover{background:#f5f7fb}
+@media (max-width:640px){.hr-f{grid-template-columns:1fr}}
+.hr-t{width:100%;border-collapse:collapse;font-size:13.5px}
+.hr-t th,.hr-t td{padding:7px 8px;border-bottom:1px solid #e5e9f0;text-align:left;vertical-align:top}
+.hr-t th{font-size:12px;color:#5b6474;font-weight:700;white-space:nowrap}
+.hr-t .n{text-align:right;white-space:nowrap}.hr-t .c{text-align:center}
+.hr-t tfoot td,.hr-t tr.tot td{font-weight:700;border-top:2px solid #d0d9e9}
+.hr-row{cursor:pointer}.hr-row:hover{background:#f5f7fb}
+.hr-days tr.flag{background:#fffaf0}
+.hr-sum{max-width:560px}
+.hr-staff input,.hr-staff select{min-width:0;padding:5px 6px;font-size:13px;margin:0}
+.hr-staff input[type=number]{width:92px}.hr-staff input[name=department]{width:110px}.hr-staff input[type=date]{width:130px}.hr-staff input[type=time]{width:98px}
+.hr-staff input.need{border-color:#b42318;background:#fdf0ef}
+.hr-staff tr.inact{opacity:.6}
+.hr-rd{display:flex;gap:2px}.hr-rd label{display:block;margin:0}.hr-rd input{display:none}
+.hr-rd span{display:grid;place-items:center;width:22px;height:24px;border:1px solid #d0d9e9;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer}
+.hr-rd input:checked+span{background:var(--navy);color:#fff;border-color:var(--navy)}
+.hr-add{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.hr-add>*{flex:1 1 140px;margin:0}.hr-add button{flex:0 0 auto}
+.hr-set label{margin-bottom:6px}
+.hr-t input{width:80px}
+.ok-t{color:#1d7a3a;font-weight:600}
+html.night .hr-row:hover,html.night .hr-f:hover{background:#d0d9e9}
+html.night .hr-days tr.flag{background:#efe0bd}
