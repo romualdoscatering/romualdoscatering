@@ -1421,3 +1421,7 @@ html.night .fl-hint{background:#efe0bd}
 html .fe.fw.wall,html.night .fe.fw.wall{background-color:#14213f}
 html .fe.fw.divider,html.night .fe.fw.divider{background-color:transparent}
 html .fe.fw.sel,html.night .fe.fw.sel{background-color:#c9a227}
+.fl-draft{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#e7f4ec;color:#1d5c32;border-radius:10px;padding:8px 12px;margin:6px 0;font-size:14px}
+.fl-draft span{flex:1;min-width:220px}
+.fl-draft button{border-radius:999px;padding:6px 12px;font-size:13px}
+html.night .fl-draft{background:#bdc9df}

@@ -2759,12 +2759,22 @@ document.addEventListener('click', e => {
 });
 
 /* Floor editor (#/r/floor): drag tables, resize from the corner, edit number, seats and shape; Save writes the whole layout */
-const FL = { items: [], sel: null, area: 'Dining', dirty: false, draw: null };
+const FL = { items: [], sel: null, area: 'Dining', dirty: false, draw: null, draftAt: null };
+// Drafts: every change is kept on this device, so a reload, an app update or a closed tab loses nothing before Save layout
+const FL_DRAFT = () => 'rom-floor-draft:' + (S.user?.id || '');
+function flDraftSave() { try { FL.draftAt = Date.now(); localStorage.setItem(FL_DRAFT(), JSON.stringify({ at: FL.draftAt, area: FL.area, items: FL.items })); } catch (e) {} }
+function flDraftLoad() { try { return JSON.parse(localStorage.getItem(FL_DRAFT()) || 'null'); } catch (e) { return null; } }
+function flDraftClear() { try { localStorage.removeItem(FL_DRAFT()); } catch (e) {} FL.draftAt = null; }
 routes['r/floor'] = async () => {
   if (!canFloorEdit()) return '<div class="card">Only the owner or a restaurant manager can change the floor plan.</div>';
   const items = await floorLoad();
   if (!items) return '<div class="card"><h2>Floor plan</h2><p>Needs the latest database update (SQL 31).</p></div>';
-  if (!FL.dirty) { FL.items = items.map(t => ({ ...t, x: num(t.x), y: num(t.y), w: num(t.w), h: num(t.h) })); FL.sel = null; }
+  if (!FL.dirty) {
+    const d = flDraftLoad();
+    if (d && Array.isArray(d.items)) { FL.items = d.items; FL.area = d.area || FL.area; FL.dirty = true; FL.draftAt = d.at; FL.restored = true; }
+    else FL.items = items.map(t => ({ ...t, x: num(t.x), y: num(t.y), w: num(t.w), h: num(t.h) }));
+    FL.sel = null;
+  }
   const areas = floorAreas(FL.items); if (!areas.includes(FL.area)) FL.area = areas[0] || 'Dining';
   return flEditorHtml();
 };
@@ -2774,6 +2784,7 @@ function flEditorHtml() {
   const nT = FL.items.filter(t => isTbl(t)).length;
   return `<div class="row"><h1>Floor plan</h1><span class="sp"></span><a class="btn ghost" href="#/r/pos">Back to POS</a>
       <button type="button" class="pri" data-act="flSave"${FL.dirty ? '' : ' disabled'}>${FL.dirty ? 'Save layout' : 'Saved'}</button></div>
+    ${FL.dirty ? `<div class="fl-draft"><span>${FL.restored ? `<b>Your unsaved draft is back</b> (last change ${new Date(FL.draftAt || Date.now()).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}).` : '<b>Draft saved on this device.</b>'} The POS keeps the old layout until you tap Save layout.</span><button type="button" class="ghost" data-act="flDiscard">Discard draft</button></div>` : ''}
     <p class="small mut">Drag a table to move it, drag its corner to resize. Tap it to change its number, seats or shape. ${nT} table${nT === 1 ? '' : 's'}.</p>
     <div class="fl-tools"><div class="seg">${areas.map(a => `<button type="button" class="${FL.area === a ? 'on' : ''}" data-flarea="${esc(a)}">${esc(a)}</button>`).join('')}<button type="button" data-act="flNewArea" title="Another room or floor">＋ Area</button></div>
       <span class="sp"></span><button type="button" data-act="flAdd" data-kind="table">＋ Table</button><button type="button" data-act="flAdd" data-kind="label">＋ Label</button><button type="button" class="${FL.draw === 'wall' ? 'pri' : ''}" data-act="flDraw" data-kind="wall">${FL.draw === 'wall' ? 'Done drawing' : '＋ Wall'}</button><button type="button" class="${FL.draw === 'divider' ? 'pri' : ''}" data-act="flDraw" data-kind="divider">${FL.draw === 'divider' ? 'Done drawing' : '＋ Divider'}</button><button type="button" class="ghost" data-act="flQuick">Quick add…</button></div>
@@ -2792,7 +2803,7 @@ function flEditorHtml() {
       : `<h3>Tips</h3><ul class="small"><li>Tap <b>＋ Table</b>, then drag it into place.</li><li><b>Quick add</b> lays out many numbered tables at once.</li><li>Use <b>＋ Label</b> for the counter, door, kitchen pass or windows.</li><li>Use <b>＋ Wall</b> and <b>＋ Divider</b>, then drag on the floor to draw walls and partitions.</li><li>Use <b>＋ Area</b> for a second room or the al fresco side.</li><li>Tap <b>Save layout</b> when done; the POS updates right away.</li></ul>`}</div>
     </div>`;
 }
-function flPaint() { if (current !== 'r/floor') return; const y = scrollY; $('#main').innerHTML = flEditorHtml(); scrollTo(0, y); }
+function flPaint() { if (FL.dirty) flDraftSave(); if (current !== 'r/floor') return; const y = scrollY; $('#main').innerHTML = flEditorHtml(); scrollTo(0, y); }
 const flKey = () => 'n' + Math.random().toString(36).slice(2, 9);
 const flGet = k => FL.items.find(t => (t.id || t._k) === k);
 const flNextNo = () => { const n = FL.items.filter(t => isTbl(t)).map(t => parseInt(t.label, 10)).filter(x => !isNaN(x)); return String((n.length ? Math.max(...n) : 0) + 1); };
@@ -2813,6 +2824,7 @@ ACT.flQuick = () => {
   for (let i = 0; i < n; i++) { const p = flFree(10, 14); FL.items.push({ _k: flKey(), area: FL.area, kind: 'table', label: flNextNo(), seats, shape: 'square', w: 10, h: 14, ...p }); }
   FL.dirty = true; flPaint();
 };
+ACT.flDiscard = () => { if (!confirm('Discard the unsaved changes and go back to the saved layout?')) return; flDraftClear(); FL.dirty = false; FL.restored = false; FL.sel = null; FL.draw = null; refresh(); };
 ACT.flDraw = el => { FL.draw = FL.draw === el.dataset.kind ? null : el.dataset.kind; FL.sel = null; flPaint(); };
 ACT.flTurn = () => { const s = flGet(FL.sel); if (!s) return; const cx = s.x + s.w / 2, cy = s.y + s.h / 2, horiz = wallH(s);
   const len = horiz ? s.w * 16 / 10 : s.h * 10 / 16, th = horiz ? s.h : s.w * 16 / 10;   // keep the same length and thickness on screen
@@ -2824,7 +2836,7 @@ ACT.flDel = () => { const s = flGet(FL.sel); if (!s) return; FL.items = FL.items
 ACT.flSave = async () => {
   const bad = FL.items.find(t => !String(t.label || '').trim()); if (bad) return toast('Every table needs a number or name', true);
   await db.rpc('floor_save', { p_items: FL.items.map(t => ({ id: t.id || null, area: t.area || 'Dining', kind: t.kind, label: String(t.label).trim(), seats: t.seats || null, shape: t.shape, x: +t.x.toFixed(2), y: +t.y.toFixed(2), w: +t.w.toFixed(2), h: +t.h.toFixed(2) })) });
-  FL.dirty = false; POS.tables = null; toast('Floor plan saved'); refresh();
+  FL.dirty = false; FL.restored = false; flDraftClear(); POS.tables = null; toast('Floor plan saved'); refresh();
 };
 document.addEventListener('click', e => {
   if (current !== 'r/floor') return;
@@ -2835,7 +2847,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const f = e.target.dataset?.flf; if (!f || current !== 'r/floor') return; const s = flGet(FL.sel); if (!s) return;
-  s[f] = f === 'seats' ? (parseInt(e.target.value, 10) || null) : e.target.value; FL.dirty = true;
+  s[f] = f === 'seats' ? (parseInt(e.target.value, 10) || null) : e.target.value; FL.dirty = true; flDraftSave();
   const el = document.querySelector(`[data-fl="${FL.sel}"] b`); if (el && f === 'label') el.textContent = e.target.value;
   const sv = document.querySelector('[data-act="flSave"]'); if (sv) { sv.disabled = false; sv.textContent = 'Save layout'; }
 });
