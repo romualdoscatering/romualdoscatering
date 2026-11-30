@@ -809,7 +809,14 @@ function formulaRate(cat,dish){const h=FORMULA[fKey(dish)];return h>0?Math.ceil(
 async function loadFormula(){try{const C=window.ROMUALDOS_CONFIG||{};if(!C.SUPABASE_URL||!C.SUPABASE_KEY)return;
   const r=await fetch(C.SUPABASE_URL+"/rest/v1/rpc/website_dish_prices",{method:"POST",headers:{"Content-Type":"application/json",apikey:C.SUPABASE_KEY,Authorization:"Bearer "+C.SUPABASE_KEY},body:"{}"});
   if(!r.ok)return;const rows=await r.json();const f={};(rows||[]).forEach(x=>{const k=fKey(x.name),h=Number(x.head);if(k&&h>0)f[k]=Math.max(f[k]||0,h)});FORMULA=f}catch(e){}}
-function dishRate(tier,cat,dish){if(tier==="request")return rate("standard",cat);const o=PRICE_OVERRIDE[tier+"|"+cat+"|"+dish];return Math.max(o!=null?o:rate(tier,cat),formulaRate(cat,dish))}
+/* A recipe price far above the course rate is more likely a recipe-card mistake than a real cost:
+   it is held back (course rate used) until the recipe is checked or the owner sets the dish's own price. */
+const FORMULA_MAX_X=2.5;
+function formulaHeld(tier,cat,dish){const f=formulaRate(cat,dish),r=rate(tier,cat);return f>0&&r>0&&f>r*FORMULA_MAX_X}
+/* Price order: the owner's own price for the dish (Menu items) wins; otherwise the higher of the course rate
+   and the recipe formula, unless the formula is held back as suspicious. */
+function dishRate(tier,cat,dish){if(tier==="request")return rate("standard",cat);const o=PRICE_OVERRIDE[tier+"|"+cat+"|"+dish];if(o!=null)return o;
+  return formulaHeld(tier,cat,dish)?rate(tier,cat):Math.max(rate(tier,cat),formulaRate(cat,dish))}
 const REQ_MAX=5;const reqLabel="special request";
 function rate(tier,cat){const v=Number(state.rates?.[tier]?.[cat]);return isFinite(v)?v:DEFAULT_RATES[tier][cat]}
 function newRef(){const d=new Date();const p=n=>String(n).padStart(2,"0");const a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";let r="";for(let i=0;i<4;i++)r+=a[Math.floor(Math.random()*a.length)];return `RCS-${String(d.getFullYear()).slice(2)}${p(d.getMonth()+1)}${p(d.getDate())}-${r}`}
@@ -1374,7 +1381,7 @@ function viewRates(){
     <td class="num"><input type="number" min="0" data-rate="standard|${c}" value="${esc(r.standard?.[c]??DEFAULT_RATES.standard[c])}"></td>
     <td class="num"><input type="number" min="0" data-rate="premium|${c}" value="${esc(r.premium?.[c]??DEFAULT_RATES.premium[c])}"></td></tr>`).join("");
   return `<h1>Custom menu rates</h1>
-  <p class="hint">These per-head amounts drive the estimates on <b>Build Your Own Menu</b>. Estimated per head = rice & softdrinks + the rate of each dish chosen. A dish with a priced recipe in the staff app is never estimated below its recipe formula (price per head at its course share), even if the rate here is lower. Package prices stay fixed at ₱500 / ₱650 / ₱850 / ₱990; the staff app's price guard checks each quotation against the floor.</p>
+  <p class="hint">These per-head amounts drive the estimates on <b>Build Your Own Menu</b>. Estimated per head = rice & softdrinks + the rate of each dish chosen. A dish with a priced recipe in the staff app is never estimated below its recipe formula (price per head at its course share), even if the rate here is lower. A recipe price more than ${FORMULA_MAX_X}× the course rate is held back as a likely recipe mistake. A price you set for a dish on Menu items always wins. Package prices stay fixed at ₱500 / ₱650 / ₱850 / ₱990; the staff app's price guard checks each quotation against the floor.</p>
   <div class="panel rates" style="max-width:620px">
     <table><thead><tr><th>Course</th><th class="num">Standard ₱/head</th><th class="num">Premium ₱/head</th></tr></thead><tbody>
       <tr><td><b>Rice & softdrinks</b> (every custom menu)</td><td class="num" colspan="2"><input type="number" min="0" data-rate="base" value="${esc(r.base)}"></td></tr>
@@ -1401,7 +1408,7 @@ function viewMenu(){
   const courseTabs=COURSE_ORDER.map(k=>`<button class="chip" data-mcat="${k}" aria-pressed="${k===c}">${esc(COURSES[k])} <span class="p">${state.menuDraft[t][k].length}</span></button>`).join("");
   const rows=list.map((it,i)=>`<tr>
       <td style="width:36px;color:var(--muted)">${i+1}</td>
-      <td><input data-mname="${i}" value="${esc(it.name)}" maxlength="100" style="width:100%;padding:7px 9px;border:1.5px solid var(--line);border-radius:6px"></td>
+      <td><input data-mname="${i}" value="${esc(it.name)}" maxlength="100" style="width:100%;padding:7px 9px;border:1.5px solid var(--line);border-radius:6px">${formulaRate(c,it.name)?`<div style="font-size:12px;margin-top:3px;color:${formulaHeld(t,c,it.name)?"var(--wine)":"var(--muted)"}">Recipe price ${peso(formulaRate(c,it.name))}/head${formulaHeld(t,c,it.name)?" · held back, check the recipe card":""}</div>`:""}</td>
       <td class="num"><input data-mprice="${i}" type="number" min="0" value="${esc(it.price)}" placeholder="${rate(t,c)}" style="width:96px;padding:7px 9px;border:1.5px solid var(--line);border-radius:6px;text-align:right"></td>
       <td style="white-space:nowrap"><button class="btn small ghost" data-mup="${i}" ${i===0?"disabled":""} aria-label="Move up">↑</button> <button class="btn small ghost" data-mdown="${i}" ${i===list.length-1?"disabled":""} aria-label="Move down">↓</button> <button class="btn small danger" data-mdel="${i}">Remove</button></td>
     </tr>`).join("");
