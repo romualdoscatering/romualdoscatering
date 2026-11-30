@@ -1532,3 +1532,5 @@ button.ev-done{background:#2f6b45;border-color:#2f6b45;color:#fff}
 .fl-it{z-index:1}
 .fl-wrap .fe.lab b,.fl-it.lab span{font-size:10.5px;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:clip}
 .fl-wrap .fe.lab{padding:0 4px}
+.fe.lab.vert b,.fl-it.lab.vert span{writing-mode:vertical-rl;text-orientation:mixed;max-width:none;max-height:100%}
+.fe.lab.vert{padding:4px 0 14px}

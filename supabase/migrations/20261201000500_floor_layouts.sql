@@ -54,7 +54,7 @@ begin
     update pos_tables set layout = 'Previous' where layout = 'Default';
     insert into pos_tables(layout, area, kind, label, seats, shape, x, y, w, h, sort) values
     ('Default', 'Dining', 'label', 'Entrance', null, 'square', 30, 0.5, 17, 6, 1),
-    ('Default', 'Dining', 'label', 'Hotel door', null, 'square', 84, 13, 15.5, 6, 2),
+    ('Default', 'Dining', 'label', 'Hotel door', null, 'square', 96, 5, 3.5, 28, 2),
     ('Default', 'Dining', 'label', 'Cashier', null, 'square', 35, 40, 15, 6, 3),
     ('Default', 'Dining', 'label', 'Kitchen door', null, 'square', 14, 40, 17, 6, 4),
     ('Default', 'Dining', 'table', '1', 4, 'square', 3, 6, 10, 14, 5),
@@ -76,7 +76,7 @@ begin
   if not exists (select 1 from pos_tables where layout = 'Variation 1') then
     insert into pos_tables(layout, area, kind, label, seats, shape, x, y, w, h, sort) values
     ('Variation 1', 'Dining', 'label', 'Entrance', null, 'square', 30, 0.5, 17, 6, 1),
-    ('Variation 1', 'Dining', 'label', 'Hotel door', null, 'square', 84, 13, 15.5, 6, 2),
+    ('Variation 1', 'Dining', 'label', 'Hotel door', null, 'square', 96, 5, 3.5, 28, 2),
     ('Variation 1', 'Dining', 'label', 'Cashier', null, 'square', 35, 40, 15, 6, 3),
     ('Variation 1', 'Dining', 'label', 'Kitchen door', null, 'square', 14, 40, 17, 6, 4),
     ('Variation 1', 'Dining', 'table', '1', 10, 'long', 3, 6, 26, 13, 5),
@@ -90,7 +90,7 @@ begin
   if not exists (select 1 from pos_tables where layout = 'Variation 2') then
     insert into pos_tables(layout, area, kind, label, seats, shape, x, y, w, h, sort) values
     ('Variation 2', 'Dining', 'label', 'Entrance', null, 'square', 30, 0.5, 17, 6, 1),
-    ('Variation 2', 'Dining', 'label', 'Hotel door', null, 'square', 84, 13, 15.5, 6, 2),
+    ('Variation 2', 'Dining', 'label', 'Hotel door', null, 'square', 96, 5, 3.5, 28, 2),
     ('Variation 2', 'Dining', 'label', 'Cashier', null, 'square', 35, 40, 15, 6, 3),
     ('Variation 2', 'Dining', 'label', 'Kitchen door', null, 'square', 14, 40, 17, 6, 4),
     ('Variation 2', 'Dining', 'label', 'Buffet', null, 'square', 3, 48, 26, 7, 5),
