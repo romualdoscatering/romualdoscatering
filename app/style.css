@@ -1388,3 +1388,13 @@ html.night .kds-ready,html.night .p-ready{background:#bdc9df}
 .fl-shape button{flex:1;border-radius:8px}.fl-shape button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 @media (max-width:860px){.fl-ed{grid-template-columns:1fr}}
 html.night .fe,html.night .fl-wrap .fl-in{background-color:#d0d9e9}
+
+/* Kitchen stations */
+.kds-st{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:8px 0 4px}
+.kds-st button{border-radius:999px;padding:10px 18px;font-size:15px;font-weight:700;border:2px solid #d0d9e9;background:#fff;color:var(--navy)}
+.kds-st button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.kd-tag.br{background:#fde7ef;color:#8a1f4b}
+.pr-i.bar{background:#fde7ef}
+.kds-sec{display:flex;align-items:center;gap:6px;padding:8px 0;border-top:1px solid #e5e9f0;flex-wrap:wrap}
+.kds-sec button{border-radius:999px;padding:6px 12px;font-size:13px}
+.kds-sec button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
