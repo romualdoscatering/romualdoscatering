@@ -43,6 +43,16 @@ input,select,textarea{font-family:inherit;font-size:15px;color:var(--navy)}
 header.top{background:var(--paper);border-bottom:3px solid var(--gold)}
 header .bar{display:flex;align-items:center;gap:20px;padding:14px 20px;flex-wrap:wrap}
 header img{width:220px;height:auto;display:block}
+.testis{background:var(--navy);color:#fff;border-radius:18px;padding:28px 28px 30px;margin:26px 0;position:relative;overflow:hidden}
+.testis::before{content:"";position:absolute;inset:0 0 auto 0;height:6px;background:repeating-linear-gradient(90deg,var(--gold) 0 18px,var(--wine) 18px 36px,var(--custard) 36px 54px)}
+.testis h2{color:var(--custard);text-align:center;margin:4px 0 6px}
+.testi-note{text-align:center;font-size:13px;color:#C9CFDD;margin:0 0 18px}.testi-note a{color:var(--gold);font-weight:600}
+.testi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.testi{margin:0;background:rgba(255,255,255,.06);border:1px solid rgba(229,222,178,.25);border-radius:14px;padding:20px 20px 16px;display:flex;flex-direction:column;justify-content:space-between}
+.testi blockquote{margin:0 0 14px;font:italic 400 16px/1.6 "Libre Baskerville",Georgia,serif;color:#fff;position:relative;padding-top:22px}
+.testi blockquote::before{content:"\201C";position:absolute;top:-14px;left:-4px;font:700 56px/1 "Libre Baskerville",Georgia,serif;color:var(--gold)}
+.testi figcaption b{display:block;font:700 14px Montserrat,sans-serif;color:var(--custard)}.testi figcaption span{font-size:12.5px;color:#C9CFDD}
+@media (max-width:700px){.testi-row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;margin:0 -8px;padding:0 8px 6px}.testi{flex:0 0 82%;scroll-snap-align:start}}
 .logo-home{display:block;border-radius:6px}.logo-home:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
 header nav{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
 header nav button{border:0;background:transparent;padding:10px 14px;border-radius:999px;font-weight:600;color:var(--blue);font-size:14px}
@@ -1735,6 +1745,8 @@ function viewHome(){
     ${(()=>{const P=profData(),L=P.steps.filter(x=>x.t);return `${P.stepsIntro?`<p class="steps-intro">${esc(P.stepsIntro)}</p>`:""}<ol class="steps-grid">${L.map((x,i)=>`<li class="step-card"><span class="n">${i+1}</span><b>${esc(x.t)}</b><span>${esc(x.d)}</span>${x.btn&&x.go?`<button class="go" data-go="${esc(x.go)}">${esc(x.btn)} →</button>`:""}</li>`).join("")}</ol>
     ${P.stepsCorp?`<p class="steps-corp">${esc(P.stepsCorp)} <button class="linkbtn" data-go="corporate">See For Corporate Clients →</button></p>`:""}`})()}
   </section>
+  ${(()=>{const P=profData(),T=P.testis.filter(x=>x.q&&x.n);return T.length?`<section class="testis" aria-labelledby="testiTitle"><h2 id="testiTitle">${esc(P.testiTitle||"What our clients say")}</h2>${P.testiNote?`<p class="testi-note">${esc(P.testiNote)} · <a href="https://www.google.com/maps/place/Romualdo%27s+Catering+Services/@7.0605325,125.5938777,17z/data=!4m6!3m5!1s0x32f96d45bfd3a5af:0xbe768bd50b43d9df!8m2!3d7.0605325!4d125.5938777!16s%2Fg%2F11vyvydlx2" target="_blank" rel="noopener">Google</a> · <a href="https://www.facebook.com/romualdoscatering/reviews" target="_blank" rel="noopener">Facebook</a></p>`:""}
+    <div class="testi-row">${T.map(x=>`<figure class="testi"><blockquote>${esc(x.q)}</blockquote><figcaption><b>${esc(x.n)}</b>${x.r?`<span>${esc(x.r)}</span>`:""}</figcaption></figure>`).join("")}</div></section>`:""})()}
   ${pics.length?`<section class="home-pics"><div class="gallery-head"><h2 style="margin:0">${esc(a.homePhotosTitle)}</h2><button class="btn ghost small" data-go="about">See all photos →</button></div>
     <div class="gallery four">${pics.map(p=>`<figure data-photo="${esc(photoKey(p))}" tabindex="0">${imgTag(p,700,'loading="lazy"',p.caption||catLabel(p.category))}${p.caption?`<figcaption>${esc(p.caption)}</figcaption>`:""}</figure>`).join("")}</div></section>`:""}
   <div class="next-band"><span>Start by getting to know us.</span><button class="btn gold" data-go="about">Next: About Us →</button></div>`;
@@ -2542,6 +2554,13 @@ function bindAboutEdit(v){
 
 /* ============ COMPANY PROFILE CONTENT (Nov 2026) — stored as JSON in about.profile, edited in "Edit profile" ============ */
 const PROFILE_DEFAULT={
+  testiTitle:"What our clients say",
+  testiNote:"4.9 on Google (17 reviews) · 100% recommend on Facebook (7 reviews)",
+  /* Quoted word for word from public reviews (Google and Facebook, read Dec 1, 2026); reviewer shown by first name and last initial. */
+  testis:[{q:"Exceptional service from start to finish! The food was delicious, the presentation was great, and everything was well-organized.",n:"MG E.",r:"Google review, 2026"},
+    {q:"We recently ordered several food trays from Romualdo’s Catering, and we were thoroughly impressed.",n:"Justin L.",r:"Facebook review · food trays, 2025"},
+    {q:"Highly recommended. The selection of food prepared for us were definitely very good. Even our guests gave a very good feedback.",n:"Dayday P.",r:"Facebook review, 2021"},
+    {q:"5-star! I’ve never had cordon bleu as tasty as theirs ever.",n:"Boots B.",r:"Facebook review, 2022"}],
   stats:[{n:"2020",l:"Year founded"},{n:"2,000+",l:"Guests per order"},{n:"1,873",l:"Pax served in a single corporate order"},{n:"100+",l:"Dishes on our buffet & tray menus"}],
   svcKicker:"02 · Our services",svcTitle:"What we do",
   svcIntro:"From sealed corporate packed meals to full-service buffets — every menu planned by our chefs and adjusted to each client's occasion, budget and dietary needs.",
@@ -2584,7 +2603,7 @@ const PROFILE_DEFAULT={
   corpBandText:"Packed meals, snack boxes, meetings and company events — with POs, BEOs, BIR invoices and one account officer. Download our Products & Services Catalogue.",
   corpBandBtn:"For corporate clients →",corpBandPhoto:S_("packed2140")
 };
-const PROF_LISTS={teamPhotos:30,steps:6,stats:4,svcs:12,work:6,values:9,depts:6,record:12,capacity:6};
+const PROF_LISTS={testis:8,teamPhotos:30,steps:6,stats:4,svcs:12,work:6,values:9,depts:6,record:12,capacity:6};
 function profData(){
   let x={};try{x=JSON.parse(state.about.profile||"{}")||{}}catch(e){x={}}
   const d=JSON.parse(JSON.stringify(PROFILE_DEFAULT));
@@ -2745,6 +2764,8 @@ function viewProfEdit(){
   const D=state.pfDraft,{inp,ta,photo,sec,rows}=edHelpers("pf",D);
   return `<div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap"><h1>Edit company profile sections</h1><span class="who">Admin only · the profile sections on the Welcome and About Us pages · <a href="#about" data-go="about">view About Us</a> · other wording: <a href="#" data-go="aboutEdit">Edit pages</a></span></div>
   <div class="formmsg" style="color:var(--blue);min-height:0;margin-bottom:8px">${esc(state.pfUpMsg||"")}</div>
+  ${sec("Client testimonials (Welcome page)",`<p class="hint">Real words from real clients only, and ask their permission first. Leave the list empty and the strip stays hidden. "Who" can be a name with a company or occasion, e.g. "Maria S., debut, Nov 2026".</p>${inp("testiTitle","Heading",D.testiTitle,60)}${inp("testiNote","Ratings line under the heading (links to Google and Facebook reviews; leave empty to hide)",D.testiNote,120)}
+    ${rows("testis",D.testis,[["q","What they said",300,"ta"],["n","Who",60],["r","Company or occasion (optional)",80]],8,"Add testimonial")}`)}
   ${sec("Highlights (numbers)",rows("stats",D.stats,[["n","Number",20],["l","Label",80]],4,"Add highlight"))}
   ${sec("How to book — steps (Welcome page)",`<p class="hint">The heading is in <a href="#" data-go="aboutEdit">Edit pages</a> (Steps heading). "Opens" can be: packages, custom, packed, trays, grazing, kaarawan, corporate, about or contact.</p>${ta("stepsIntro","Intro line",D.stepsIntro,2,300)}
     ${rows("steps",D.steps,[["t","Step",60],["d","What happens",260,"ta"],["btn","Button text",30],["go","Opens",20]],6,"Add step")}${inp("stepsCorp","Corporate line under the steps (leave empty to hide)",D.stepsCorp,120)}`)}
@@ -2814,7 +2835,7 @@ function bind(){
   if(state.view==="aboutEdit")bindAboutEdit(v);
   if(state.view==="corporate")bindCorporate(v);
   if(state.view==="profEdit"&&state.pfFocus){const id=state.pfFocus;state.pfFocus=null;setTimeout(()=>document.getElementById(id)?.scrollIntoView({behavior:"smooth",block:"start"}),60)}
-  if(state.view==="profEdit")bindJsonEdit(v,"pf","profile",()=>state.pfDraft,startProfDraft,{teamPhotos:{photo:null,label:""},steps:{t:"",d:"",btn:"",go:""},stats:{n:"",l:""},svcs:{t:"New service",d:"",go:"",photo:null},work:{t:"",d:""},values:{t:"",d:""},depts:{t:"",d:""},record:{c:"",s:"",d:""},capacity:{l:"",v:""}},"Profile sections");
+  if(state.view==="profEdit")bindJsonEdit(v,"pf","profile",()=>state.pfDraft,startProfDraft,{testis:{q:"",n:"",r:""},teamPhotos:{photo:null,label:""},steps:{t:"",d:"",btn:"",go:""},stats:{n:"",l:""},svcs:{t:"New service",d:"",go:"",photo:null},work:{t:"",d:""},values:{t:"",d:""},depts:{t:"",d:""},record:{c:"",s:"",d:""},capacity:{l:"",v:""}},"Profile sections");
   if(state.view==="corpEdit")bindJsonEdit(v,"cp","corporate",()=>state.cpDraft,startCorpDraft,{lines:{t:"New service",d:"",p:"",photo:null}},"Corporate page");
   if(state.view==="trayEdit")bindTrayEdit(v);
   if(state.view==="kaarEdit")bindKaarEdit(v);
