@@ -2711,8 +2711,6 @@ function posRail(o, T, unsent) {
   const st = posStage(o), dine = o.kind === 'dine_in', settleHot = !dine || st === 'billing', paid = o.lines.length && posCash();
   const tables = POS.tables?.some(t => isTbl(t)), held = o.lines.filter(l => l.held && !l.sent_at).reduce((a, l) => a + num(l.qty), 0);
   return `<div class="p-rail">
-    <button type="button" class="r-send${unsent ? ' hot' : ''}" data-act="posSend"${unsent ? '' : ' disabled'}><span>Send to kitchen</span>${unsent ? `<em>${fq(unsent)} new</em>` : '<small>All sent</small>'}</button>
-    ${held ? `<button type="button" class="r-fire" data-act="posFire">Fire held <em>${fq(held)}</em></button>` : ''}
     <button type="button" class="r-btn${dine && st !== 'billing' && o.lines.length && !unsent && !held ? ' next' : ''}" data-act="posPreBill"${o.lines.length ? '' : ' disabled'}>${st === 'ordering' ? 'Print bill' : 'Print bill again'}</button>
     <button type="button" class="r-btn${POS.tab === 'discount' ? ' on' : ''}" data-postab="discount">Guests &amp; Senior/PWD${o.seniors ? ` <em>${o.seniors}</em>` : ''}</button>
     ${dine ? `<button type="button" class="r-btn" ${tables ? 'data-pospick' : 'data-act="posTransfer"'}${o.id || o.lines.length ? '' : ' disabled'}>Transfer table</button>` : ''}
@@ -2721,6 +2719,8 @@ function posRail(o, T, unsent) {
     <button type="button" class="r-btn sm" data-act="kSlip" title="Print a kitchen slip on this tablet each time you tap Send">Kitchen slip: ${kSlipOn() ? 'On' : 'Off'}</button>
     ${o.id && (!o.lines.some(l => l.sent_at) || can('restaurant', 'manager')) ? '<button type="button" class="r-btn sm danger" data-act="posVoid">Void order</button>' : ''}
     <span class="sp"></span>
+    ${held ? `<button type="button" class="r-fire" data-act="posFire">Fire held <em>${fq(held)}</em></button>` : ''}
+    <button type="button" class="r-send${unsent ? ' hot' : ''}" data-act="posSend"${unsent ? '' : ' disabled'}><span>Send to kitchen</span>${unsent ? `<em>${fq(unsent)} new</em>` : '<small>All sent</small>'}</button>
     <div class="r-settle${settleHot ? ' hot' : ''}"><small>${dine && st !== 'billing' ? 'Settle when the guest asks for the bill' : 'Settle'}</small>
      <button type="button" class="r-cash" data-act="posCharge"${paid ? '' : ' disabled'}>Cash <b>${peso(T.total).replace('.00', '')}</b></button>
      <button type="button" class="r-gcash" data-act="posGcash"${paid ? '' : ' disabled'}>GCash</button></div>
