@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="theme-color" content="#1A2C54">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&family=Playfair+Display:ital,wght@0,500;0,600;1,400;1,500&family=Shrikhand&family=Montserrat:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&family=Playfair+Display:ital,wght@0,500;0,600;1,400;1,500&family=Montserrat:wght@400;500;600;700&display=swap">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js"></script>
 <style>
@@ -270,10 +270,10 @@ ol.steps-grid{list-style:none;padding:0;margin:0;counter-reset:none}
 .te-sz{margin:2px 0 8px 18px;padding-left:10px;border-left:2px solid var(--gold)}.te-sz .te-row{grid-template-columns:1fr 110px auto}.te-szb{font-size:12px;padding:2px 8px}.te-link{background:none;border:0;padding:0 2px;font:600 12px inherit;color:var(--blue,#1A2C54);text-decoration:underline;cursor:pointer;opacity:.75}.te-link:hover{opacity:1}
 
 /* ===== Maligayang Kaarawan page: Pinoy fiesta look, scoped to .kaar ===== */
-.nav-kaar{font-family:Shrikhand,"Libre Baskerville",serif!important;font-weight:400!important;font-size:16px!important;letter-spacing:.02em;color:#C8372D!important}
+.nav-kaar{font-family:Montserrat,sans-serif!important;font-weight:400!important;font-size:16px!important;letter-spacing:.02em;color:#C8372D!important}
 header nav button.nav-kaar[aria-current="true"]{color:#F2B33D!important}
-.kaar{background:var(--k-page,transparent);border-radius:18px;--k-red:#C8372D;--k-yel:#F2B33D;--k-blu:#2C5AA0;--k-grn:#3C8A5A;--k-ink:#3A2418;--k-cream:#FFF7E8;--k-paper:#FFFDF7;color:var(--k-ink);margin:-8px 0 0}
-.kaar .fiesta{font-family:Shrikhand,'Libre Baskerville',serif;font-weight:400;letter-spacing:.01em}
+.kaar{background:var(--k-page,transparent);border-radius:18px;--k-red:#631B1C;--k-yel:#E89908;--k-blu:#294074;--k-grn:#1A2C54;--k-ink:#1A2C54;--k-cream:#F8F2DD;--k-paper:#FFFDF7;color:var(--k-ink);margin:-8px 0 0}
+.kaar .fiesta{font-family:'Libre Baskerville',serif;font-weight:400;letter-spacing:.01em}
 .kaar .bunting{height:34px;background:
   linear-gradient(135deg,var(--k-red) 25%,transparent 25%) 0 0/56px 34px,
   linear-gradient(225deg,var(--k-red) 25%,transparent 25%) 0 0/56px 34px;position:relative}
@@ -290,7 +290,7 @@ header nav button.nav-kaar[aria-current="true"]{color:#F2B33D!important}
 .kaar-hero .ph{position:relative;min-height:320px;background:#E9D9BC}
 .kaar-hero .ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .kaar-price{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:6px 0 18px}
-.kaar-price .big{font-family:Shrikhand,serif;font-size:44px;color:var(--k-ink);line-height:1}
+.kaar-price .big{font-family:'Libre Baskerville',serif;font-size:44px;color:var(--k-ink);line-height:1}
 .kaar-price .sub{font:600 13px/1.5 Montserrat,sans-serif;color:#6B5444}
 .kaar-price .stamp{border:2px dashed var(--k-red);color:var(--k-red);border-radius:999px;padding:6px 14px;font:700 13px Montserrat,sans-serif;transform:rotate(-3deg)}
 .kaar .kbtn{display:inline-block;background:var(--k-red);color:#fff;border:0;border-radius:999px;padding:13px 26px;font:700 15px Montserrat,sans-serif;cursor:pointer;box-shadow:0 3px 0 #8E2019}
@@ -316,7 +316,7 @@ header nav button.nav-kaar[aria-current="true"]{color:#F2B33D!important}
 .kaar-menu small{display:block;font:500 12px Montserrat,sans-serif;color:#8A7260}
 .kaar-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:22px 0}
 .kaar-steps div{background:var(--k-cream);border-radius:14px;padding:16px 18px;font-size:14px;line-height:1.5}
-.kaar-steps b{display:block;font-family:Shrikhand,serif;font-weight:400;font-size:22px;color:var(--k-red);margin-bottom:2px}
+.kaar-steps b{display:block;font-family:'Libre Baskerville',serif;font-weight:400;font-size:22px;color:var(--k-red);margin-bottom:2px}
 .kaar-grid>*,.kaar-hero .in>*{min-width:0}
 .kaar form label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13px;margin-bottom:10px;color:var(--k-ink);min-width:0}
 .kaar form input,.kaar form textarea{width:100%;box-sizing:border-box;min-width:0;padding:10px 12px;border:1.5px solid #DCC7A4;border-radius:10px;background:#fff;font-size:15px;color:var(--k-ink)}
@@ -326,7 +326,7 @@ header nav button.nav-kaar[aria-current="true"]{color:#F2B33D!important}
 @media (max-width:480px){.kaar form .two{grid-template-columns:1fr!important}}
 .kaar .fine{font-size:12.5px;color:#7A6553;line-height:1.5}
 .kaar-total{display:flex;justify-content:space-between;align-items:baseline;border-top:2px solid var(--k-ink);margin:12px 0 4px;padding-top:10px;font:700 15px Montserrat,sans-serif}
-.kaar-total b{font-family:Shrikhand,serif;font-weight:400;font-size:28px}
+.kaar-total b{font-family:'Libre Baskerville',serif;font-weight:400;font-size:28px}
 .kaar-hero figure.ph{margin:0}.kaar-hero .ph figcaption{position:absolute;left:12px;right:12px;bottom:12px;background:rgba(58,36,24,.78);color:#fff;font:600 13px Montserrat,sans-serif;padding:7px 12px;border-radius:10px}
 .kaar-h2{font-size:34px;color:var(--k-red);margin:4px 0 2px;text-align:center}.kaar-sub{text-align:center;margin:0 0 14px;color:#6B5444}
 .kaar-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:0 0 22px}
@@ -338,6 +338,47 @@ header nav button.nav-kaar[aria-current="true"]{color:#F2B33D!important}
 .kaar-opt .tbf,.kaar-pick b{color:var(--k-red)}.kaar-opt .tbf{border:1.5px dashed var(--k-red);border-radius:999px;padding:3px 10px;font-size:12.5px}
 .kaar-pick{background:#FCEBD0;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:14px}
 .kaar-tbf{background:var(--k-cream);border:2px dashed #E2CFAE;border-radius:14px;padding:16px 18px;margin-top:12px}.kaar-tbf b{font-size:24px;color:var(--k-red);font-weight:400}.kaar-tbf p{margin:6px 0 0;line-height:1.55}
+
+/* ===== Kaarawan, Dec 2026: festive but on-brand. Banderitas in the brand colours, a woven banig band,
+   kiping-leaf scallops (Pahiyas), confetti, a stamp-style price. Fonts: Libre Baskerville Bold + Montserrat. ===== */
+.nav-kaar{font-family:Montserrat,system-ui,sans-serif!important;font-weight:700!important;font-size:14px!important;letter-spacing:0;color:var(--wine)!important}
+header nav button.nav-kaar[aria-current="true"]{color:#fff!important;background:var(--wine)!important}
+.kaar .fiesta,.kaar-price .big,.kaar-steps b,.kaar-total b{font-family:"Libre Baskerville",Georgia,serif!important;font-weight:700!important;letter-spacing:-.01em}
+.kaar-hero{background:var(--k-cream);position:relative;box-shadow:0 2px 0 #E4D6B0,0 18px 40px -28px rgba(26,44,84,.45)}
+.kaar-hero .txt{position:relative;background:
+  radial-gradient(circle at 8% 18%,rgba(232,153,8,.22) 0 4px,transparent 5px),radial-gradient(circle at 86% 12%,rgba(99,27,28,.18) 0 5px,transparent 6px),
+  radial-gradient(circle at 72% 78%,rgba(41,64,116,.16) 0 4px,transparent 5px),radial-gradient(circle at 18% 88%,rgba(232,153,8,.2) 0 3px,transparent 4px),
+  radial-gradient(circle at 54% 30%,rgba(99,27,28,.12) 0 3px,transparent 4px),radial-gradient(circle at 92% 60%,rgba(232,153,8,.18) 0 3px,transparent 4px)}
+.kaar-hero .kick{color:#A86A00}
+.kaar-hero h1{font-size:clamp(36px,5vw,58px);line-height:1.04;color:var(--wine);text-shadow:2px 2px 0 var(--custard),4px 4px 0 rgba(232,153,8,.55)}
+.kaar-hero h1::after{content:"";display:block;width:92px;height:10px;margin:14px 0 0;background:radial-gradient(circle,var(--gold) 0 3px,transparent 3.5px) 0 50%/16px 10px repeat-x}
+.kaar-hero::after{content:"";display:block;height:14px;background:
+  repeating-linear-gradient(45deg,var(--gold) 0 6px,transparent 6px 12px),repeating-linear-gradient(-45deg,rgba(99,27,28,.85) 0 6px,var(--custard) 6px 12px)}
+.kaar .flags{height:34px}
+.kaar .flags::before{border-top:2px solid var(--navy);opacity:.35}
+.kaar .flags i{flex:0 0 24px;height:28px;margin-top:4px;clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%);transform-origin:50% 0;animation:kaarSway 3.6s ease-in-out infinite}
+.kaar .flags i:nth-child(5n+1){background:var(--wine)}.kaar .flags i:nth-child(5n+2){background:var(--gold)}.kaar .flags i:nth-child(5n+3){background:var(--navy)}
+.kaar .flags i:nth-child(5n+4){background:var(--custard)}.kaar .flags i:nth-child(5n){background:var(--blue)}
+.kaar .flags i:nth-child(2n){animation-delay:-1.8s}.kaar .flags i:nth-child(3n){animation-duration:4.2s}
+@keyframes kaarSway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+@media (prefers-reduced-motion:reduce){.kaar .flags i{animation:none}}
+.kaar-price .big{color:var(--wine);font-size:46px}
+.kaar-price .stamp{border:2px solid var(--wine);color:var(--wine);background:#fff;border-radius:999px;box-shadow:inset 0 0 0 3px #fff,inset 0 0 0 4px var(--gold);padding:7px 16px;letter-spacing:.04em;text-transform:uppercase;font-size:11.5px}
+.kaar .kbtn{background:var(--wine);box-shadow:0 3px 0 #3E1011}.kaar .kbtn:active{box-shadow:0 1px 0 #3E1011}
+.kaar .kbtn:hover{background:#7A2425;filter:none}
+.kaar-h2{color:var(--wine)}.kaar-card h2{color:var(--navy)}.kaar-opt .ob b{color:var(--navy);font-size:20px}
+.kaar-opt{border-color:#E8DDB8;position:relative}
+.kaar-opt.on{border-color:var(--gold);box-shadow:0 0 0 3px rgba(232,153,8,.28)}
+.kaar-opt.on::after{content:"✓";position:absolute;top:10px;right:10px;width:28px;height:28px;border-radius:50%;background:var(--gold);color:var(--navy);display:grid;place-items:center;font:700 15px Montserrat,sans-serif}
+.kaar-card{border-color:#E8DDB8}
+.kaar-steps div{position:relative;background:var(--k-cream);padding-top:26px;border-radius:0 0 14px 14px}
+.kaar-steps div::before{content:"";position:absolute;left:0;right:0;top:-9px;height:10px;background:radial-gradient(circle at 50% 100%,var(--k-cream) 9px,transparent 9.5px) 0 0/20px 10px repeat-x}
+.kaar-steps b{color:var(--wine);font-size:19px}
+.kaar-menu li{border-bottom-color:#E8DDB8}.kaar-menu .dot{background:#F6EBCB}
+.kaar-pick{background:#F6EBCB}.kaar-pick b,.kaar-opt .tbf{color:var(--wine)}.kaar-opt .tbf{border-color:var(--wine)}
+.kaar form input:focus,.kaar form textarea:focus{outline:2px solid var(--gold);border-color:var(--navy)}
+.kaar-total{border-top-color:var(--navy)}.kaar-total b{color:var(--wine)}
+.kaar-tbf b{color:var(--wine)}
 .kaar-fig{margin:12px 0 4px}.kaar-fig img{width:100%;max-height:220px;object-fit:cover;border-radius:12px;display:block}.kaar-fig figcaption{font-size:13px;color:#6B5444;margin-top:5px;font-style:italic}
 .kslot{display:flex;gap:12px;align-items:center;margin:0 0 12px}.kslot-img{width:150px;height:96px;border-radius:10px;overflow:hidden;background:#f2ede0;display:grid;place-items:center;flex:0 0 auto}.kslot-img img{width:100%;height:100%;object-fit:cover}.kslot-b{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media (max-width:640px){.g2{grid-template-columns:1fr}}
@@ -345,10 +386,10 @@ header nav button.nav-kaar[aria-current="true"]{color:#F2B33D!important}
 .kchecks{display:flex;flex-wrap:wrap;gap:6px 18px}.kchecks .inl,.kcolors .inl{display:flex!important;flex-direction:row!important;align-items:center;gap:6px;margin:0!important;font-weight:600}.kchecks input{width:auto}.kcolors{display:flex;flex-wrap:wrap;gap:8px 18px}.kcolors input[type=color]{width:36px;height:28px;padding:0;border:1px solid var(--line);border-radius:6px}
 .kmenu-row{display:grid;grid-template-columns:118px 1.6fr 1fr auto;gap:6px;align-items:center;margin:6px 0}.kmenu-row input{margin:0;width:100%;box-sizing:border-box;min-width:0;text-align:left}.kmph{display:flex;align-items:center;gap:4px}.kmph>img,.kmph>span{width:44px;height:44px;border-radius:8px;object-fit:cover;background:#f2ede0;display:grid;place-items:center;flex:0 0 44px}.kmph label{font:600 11.5px inherit;color:var(--blue);cursor:pointer;text-decoration:underline;margin:0!important;display:inline!important}.kmph button{border:0;background:none;color:#9B1C1C;cursor:pointer;font-size:12px;padding:0 2px}.kmenu-row .acts{display:flex;gap:3px}
 @media (max-width:640px){.kmenu-row{grid-template-columns:1fr 1fr}.kmenu-row .kmph{grid-column:1/-1}.kmenu-row .acts{grid-column:1/-1;justify-content:flex-end}}
-.kaar-promo{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:#FFF2DC;border:2px solid #F2B33D;border-radius:16px;padding:14px 20px;margin:0 0 18px;color:#3A2418}
-.kaar-promo .fiesta{font-family:Shrikhand,serif;font-size:24px;color:#C8372D}
+.kaar-promo{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:#F8F2DD;border:2px solid var(--gold);border-radius:16px;padding:14px 20px;margin:0 0 18px;color:var(--navy)}
+.kaar-promo .fiesta{font-family:"Libre Baskerville",Georgia,serif;font-weight:700;font-size:22px;color:var(--wine)}
 .kaar-promo span{flex:1;min-width:220px;font-size:14.5px}
-.kaar-promo button{background:#C8372D;color:#fff;border:0;border-radius:999px;padding:10px 18px;font:700 14px Montserrat,sans-serif;cursor:pointer}
+.kaar-promo button{background:var(--wine);color:#fff;border:0;border-radius:999px;padding:10px 18px;font:700 14px Montserrat,sans-serif;cursor:pointer}
 @media (max-width:860px){.kaar-hero .in,.kaar-grid{grid-template-columns:1fr}.kaar-hero .ph{min-height:220px;order:-1}.kaar-steps{grid-template-columns:1fr}.kaar-hero .txt{padding:20px 20px 24px}.kaar-card{padding:18px}}
 
 /* ===== Grazing & Pica-Pica page: elegant Romualdo's navy/gold/cream ===== */
@@ -1914,7 +1955,9 @@ const kDishPhoto=m=>kRef(m.photo)||(m.photo===null?null:(KAAR_DISH_IMG[String(m.
 const kThumb=m=>{const ph=kDishPhoto(m);return ph?`<span class="mthumb" tabindex="0" aria-label="Photo of ${esc(m.dish)}">${kImg(ph,240,m.dish,'loading="lazy"')}<span class="zoom">${kImg(ph,800,"",'loading="lazy"')}</span></span>`:`<span class="mthumb empty" aria-hidden="true"><span>📷</span></span>`};
 const kReady=o=>o.perHead>0&&o.menu.length>0;
 const kFill=(t,v)=>String(t||"").replace(/\{(\w+)\}/g,(m,k)=>v[k]!=null?v[k]:m);
-const kStyle=K=>{const c=K.colors;return `--k-red:${c.red};--k-yel:${c.yellow};--k-blu:${c.blue};--k-grn:${c.green};--k-ink:${c.ink};--k-cream:${c.cream};--k-page:${c.page}`};
+/* The Kaarawan page uses the brand palette (Brand Guidelines v1): night bordeaux, golden orange, deep muted blue, navy, vanilla custard */
+const KAAR_BRAND={red:"#631B1C",yellow:"#E89908",blue:"#294074",green:"#1A2C54",ink:"#1A2C54",cream:"#F8F2DD",page:"#F0DFCC"};
+const kStyle=K=>{const c=KAAR_BRAND;return `--k-red:${c.red};--k-yel:${c.yellow};--k-blu:${c.blue};--k-grn:${c.green};--k-ink:${c.ink};--k-cream:${c.cream};--k-page:${c.page}`};
 state.kForm=state.kForm||{name:"",phone:"",email:"",date:"",time:"",venue:"",celebrant:"",notes:""};
 function kaarPromo(){const K=kaarData();if(!K.showPromo)return "";const ready=K.options.filter(o=>o.show&&kReady(o));if(!ready.length)return "";const lo=Math.min(...ready.map(o=>o.perHead*o.pax));
   return `<div class="kaar-promo" style="${kStyle(K)}"><b class="fiesta">${esc(K.title)}</b><span>${esc(kFill(K.promoText,{price:"₱"+lo.toLocaleString("en-PH")}))}</span>${K.promoBtn?`<button data-go="kaarawan">${esc(K.promoBtn)}</button>`:""}</div>`}
@@ -2039,8 +2082,7 @@ function viewKaarEdit(){
   ${sec("Menu button, banner &amp; look",`<div class="g2">${inp("navLabel","Top menu button",D.navLabel,30)}${inp("promoBtn","Banner button",D.promoBtn,30)}</div>
     ${ta("promoText","Banner text on the Packages page ({price} = cheapest package)",D.promoText,2,200)}
     <div class="kchecks"><label class="inl"><input type="checkbox" data-kb="showPromo" ${D.showPromo?"checked":""}> Show the banner on the Packages page</label><label class="inl"><input type="checkbox" data-kb="showFlags" ${D.showFlags?"checked":""}> Show the banderitas</label><label class="inl"><input type="checkbox" data-kb="showSteps" ${D.showSteps?"checked":""}> Show the three steps</label></div>
-    <b style="display:block;margin:12px 0 6px">Colors</b><div class="kcolors">${[["red","Title &amp; buttons"],["yellow","Title shadow &amp; accents"],["blue","Headings"],["green","Banderitas"],["ink","Text"],["cream","Boxes"],["page","Page background"]].map(([k,l])=>`<label class="inl"><input type="color" data-kc="${k}" value="${esc(D.colors[k])}"> ${l}</label>`).join("")}</div>
-    <button class="btn small ghost" id="kColorsReset" style="margin-top:8px">Reset colors</button>`)}
+    <p class="hint" style="margin:12px 0 0">Colors and fonts follow the Romualdo's brand guide (bordeaux, golden orange, navy, vanilla custard · Libre Baskerville and Montserrat).</p>`)}
   ${sec("Three steps",D.steps.map((x,i)=>`<div class="g2">${inp(`steps.${i}.t`,`Step ${i+1} title`,x.t,40)}${inp(`steps.${i}.d`,`Step ${i+1} text`,x.d,160)}</div>`).join(""))}
   <div class="panel" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:sticky;bottom:10px;z-index:5;border-color:${state.kDirty?"var(--gold)":"var(--line)"}">
     <button class="btn gold" id="saveKaar" ${state.kDirty?"":"disabled"}>Save changes</button><button class="btn ghost" id="discardKaar" ${state.kDirty?"":"disabled"}>Discard changes</button>
