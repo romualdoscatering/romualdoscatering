@@ -1508,3 +1508,7 @@ nav .ng:first-child{margin-left:0;padding-left:0;border-left:0}
 button.ev-done{background:#2f6b45;border-color:#2f6b45;color:#fff}
 .evb-foot{gap:8px}.evb-foot .sm{margin-left:auto}
 .qt-tot{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end}.qt-tot b{font-size:20px;color:var(--navy)}
+/* Price guard on quotations */
+.pguard{border:1px solid var(--line,#ddd);border-left:4px solid var(--ok);border-radius:10px;padding:10px 12px}
+.pguard.bad{border-left-color:var(--bad)}
+.pguard table.kv td.n{text-align:right;white-space:nowrap}

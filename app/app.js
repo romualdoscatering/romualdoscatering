@@ -1547,6 +1547,7 @@ routes['c/recipe'] = async id => {
 const HOUSE = { markup: 3, pax: 10, servingsPerTray: 3, trayCost: 45, get buffetLess() { return buffetLessPct() / 100; } };
 // Buffet deduction: 40% by default, up to 50% for volume events (kept per device)
 const buffetLessPct = () => { try { const v = num(localStorage.getItem('rom-buffet-less')); return v >= 35 && v <= 50 ? v : 40; } catch (e) { return 40; } };
+const pkgPax = () => { try { const v = num(localStorage.getItem('rom-pkg-pax')); return v >= 1 ? Math.round(v) : 50; } catch (e) { return 50; } };
 const portionPct = () => { try { const v = num(localStorage.getItem('rom-buffet-portion')); return v >= 20 && v <= 100 ? v : 60; } catch (e) { return 60; } };
 const FC_TARGET = 100 / HOUSE.markup;                       // 33.3% food cost on a tray
 const fcTone = pct => pct > FC_TARGET + 10 ? 'bad-t' : pct > FC_TARGET + 2 ? 'warn-t' : 'ok-t';
@@ -1628,7 +1629,7 @@ const pkgPicks = () => { try { return JSON.parse(localStorage.getItem('rom-pkg-p
 function packageCheck() {
   const cur = (() => { try { return localStorage.getItem('rom-pkg') || 's650'; } catch (e) { return 's650'; } })(), P = PACKAGES.find(x => x.k === cur) || PACKAGES[2], picks = pkgPicks()[P.k] || [];
   return `<section class="card pkg" id="pkg"><div class="row"><h2>Package check</h2><select id="pkgSel">${PACKAGES.map(x => opt(x.k, `${TIER_LBL[x.tier]} ₱${x.price} per head`, x.k === P.k)).join('')}</select><span class="small mut">${esc(P.note)}</span></div>
-   <p class="small mut">Pick one dish per course. Only dishes with a recipe can be priced. With several dishes on the table, each guest takes about <input id="pkPortion" type="number" min="20" max="100" step="5" value="${portionPct()}">% of a tray portion of each dish.</p>
+   <p class="small mut">Pick one dish per course. Only dishes with a recipe can be priced. Each dish counts at its course share, the same as on events and quotations: soup and rice 100%, salad and dessert 80%, pasta 70%, mains and vegetables 60%. Rice &amp; drinks (unless rice is picked) and the service team are added, so the package is checked against its full floor at <input id="pkPax" type="number" min="1" step="1" value="${pkgPax()}"> guests.</p>
    <datalist id="dl-pkgdish">${COST_ROWS.map(x => `<option value="${esc(x.d.name)}">${x.d.tier ? TIER_LBL[x.d.tier] : ''}</option>`).join('')}</datalist>
    <table class="pkt"><thead><tr><th>Course</th><th>Dish</th><th class="n">Buffet price share</th><th class="n">Ingredients / head</th></tr></thead><tbody>
    ${P.slots.map((sl, i) => `<tr><td>${esc(sl)}</td><td><input data-pkslot="${i}" list="dl-pkgdish" value="${esc(picks[i] || '')}" placeholder="pick a dish" autocomplete="off"></td><td class="n" id="pkh${i}">—</td><td class="n" id="pkc${i}">—</td></tr>`).join('')}
@@ -1639,27 +1640,28 @@ function recalcPackage(all) {
   const box = $('#pkg'); if (!box) return;
   all = all || costRowsCalc().rows;
   const P = PACKAGES.find(x => x.k === $('#pkgSel').value), byName = Object.fromEntries(all.map(x => [normName(x.d.name), x]));
-  let H = 0, C = 0, n = 0, off = [];
+  let H = 0, C = 0, n = 0, off = [], rice = false;
   box.querySelectorAll('[data-pkslot]').forEach(inp => {
     const i = inp.dataset.pkslot, x = byName[normName(inp.value)];
-    $('#pkh' + i).textContent = x ? pesoR(x.head) : '—'; $('#pkc' + i).textContent = x ? peso(x.S / HOUSE.pax) : '—';
-    const sh = portionPct() / 100;
-    if (x) { $('#pkh' + i).textContent = pesoR(roundUp(x.head * sh, 1)); $('#pkc' + i).textContent = peso(x.S / HOUSE.pax * sh); H += x.head * sh; C += x.S / HOUSE.pax * sh; n++; if (x.d.tier && !(x.d.tier === P.tier || x.d.tier === 'both')) off.push(x.d.name); }
+    $('#pkh' + i).textContent = '—'; $('#pkc' + i).textContent = '—';
+    if (x) { const sh = shareOf(x.d.course); if (x.d.course === 'Rice') rice = true;
+      $('#pkh' + i).textContent = pesoR(roundUp(x.head * sh, 1)); $('#pkc' + i).textContent = peso(x.S / HOUSE.pax * sh); H += x.head * sh; C += x.S / HOUSE.pax * sh; n++; if (x.d.tier && !(x.d.tier === P.tier || x.d.tier === 'both')) off.push(x.d.name); }
   });
   H = roundUp(H, 1); $('#pkH').textContent = n ? pesoR(H) : '—'; $('#pkC').textContent = n ? peso(C) : '—';
   if (!n) { $('#pkOut').innerHTML = '<p class="small mut">Pick dishes to see if the package price covers them.</p>'; return; }
-  const gap = P.price - H, fc = C / P.price * 100;
+  const extra = (rice ? 0 : GUARD.riceDrinks) + serviceHead(pkgPax()), F = roundUp(H + extra, 1), gap = P.price - F, fc = C / P.price * 100;
   $('#pkOut').innerHTML = `<div class="kpis kp3"><div><span>Package price</span><b>${pesoR(P.price)}</b><small>${n} of ${P.slots.length} courses picked</small></div>
-    <div><span>Dishes at buffet prices</span><b class="${gap < 0 ? 'bad-t' : 'ok-t'}">${pesoR(H)}</b><small>${gap < 0 ? `${pesoR(-gap)} more than the package` : `${pesoR(gap)} left for service &amp; setup`}</small></div>
-    <div><span>Food cost per head</span><b class="${fcTone(fc)}">${fc.toFixed(0)}%</b><small>${peso(C)} of ${pesoR(P.price)} at ${portionPct()}% portions</small></div></div>
+    <div><span>Floor: dishes + ${rice ? '' : 'rice &amp; drinks + '}service</span><b class="${gap < 0 ? 'bad-t' : 'ok-t'}">${pesoR(F)}</b><small>${pesoR(H)} dishes + ${pesoR(roundUp(extra, 1))} · ${gap < 0 ? `${pesoR(-gap)} more than the package` : `${pesoR(gap)} margin left`}</small></div>
+    <div><span>Food cost per head</span><b class="${fcTone(fc)}">${fc.toFixed(0)}%</b><small>${peso(C)} of ${pesoR(P.price)} at course shares</small></div></div>
     ${off.length ? `<p class="small warn-t">Not on the ${TIER_LBL[P.tier]} list: ${off.map(esc).join(', ')}</p>` : ''}`;
 }
 document.addEventListener('input', e => {
+  if (e.target.id === 'pkPax' && num(e.target.value) >= 1) try { localStorage.setItem('rom-pkg-pax', Math.round(num(e.target.value))); } catch (er) {}
   if (e.target.id === 'ktLess' || e.target.id === 'cLess' || e.target.id === 'pkPortion') {
     const v = num(e.target.value), [key, lo, hi] = e.target.id === 'pkPortion' ? ['rom-buffet-portion', 20, 100] : ['rom-buffet-less', 35, 50];
     if (v >= lo && v <= hi) try { localStorage.setItem(key, v); } catch (er) {}
   }
-  if (e.target.closest('.ctools') || e.target.id === 'pkPortion') recalcCostTab();
+  if (e.target.closest('.ctools') || e.target.id === 'pkPortion' || e.target.id === 'pkPax') recalcCostTab();
   if (e.target.dataset?.pkslot !== undefined) {
     const k = $('#pkgSel').value, all = pkgPicks(); all[k] = [...document.querySelectorAll('[data-pkslot]')].map(i => i.value);
     try { localStorage.setItem('rom-pkg-picks', JSON.stringify(all)); } catch (er) {}
@@ -1952,6 +1954,8 @@ routes['c/inquiry'] = async id => {
   const canAct = can('catering', 'event_specialist', 'manager');
   const items = (p.items || []).filter(i => i.dish);
   const row = (l, v) => v ? `<tr><td class="mut">${l}</td><td>${v}</td></tr>` : '';
+  let G = null;
+  if (eventAdmin() && b.quote && canPrice() && pl.kind !== 'tray' && items.length) { G = await priceFloor(items, b.quote.pax || ev.pax).catch(() => null); (S.qGuard ||= {})[b.id] = G ? { floor: G.floor, ph: quotePerHead(b.quote), n: G.priced.length } : null; }
   const plan = pl.kind === 'package' ? `${esc(pl.packageName || 'Package')}${canBill() && num(pl.pricePerHead) ? ` · ${peso(pl.pricePerHead)} per head` : ''}` : esc(BK_KIND[pl.kind] || pl.kind || '');
   return `<div class="row"><a href="#/c/inquiries" class="back">‹ Inquiries</a></div>
   <div class="row"><h1>${esc(b.client_name || 'Inquiry')}</h1>${chip(BK_STATUS[b.status], BK_TONE[b.status])}<span class="sp"></span>${eventAdmin() ? `<button class="ghost danger" data-act="delInquiry" data-id="${b.id}" data-name="${esc(b.client_name || '')}">Delete</button>` : ''}</div>
@@ -1966,7 +1970,7 @@ routes['c/inquiry'] = async id => {
   </tbody></table></section>
   ${items.length || pl.chefPick ? `<section class="card"><h2>Menu picked</h2>${pl.chefPick ? '<p>Chef to recommend the menu.</p>' : ''}
    ${items.map(i => `<div class="mline"><span class="mut small" style="min-width:120px">${esc(COURSE_OF[i.cat] || i.cat || '')}</span><span>${esc(i.dish)}</span>${i.tier === 'request' ? chip('special request', 'warn') : ''}<span class="sp"></span>${i.qty ? `<b>${esc(i.qty)}${pl.kind === 'tray' ? ' tray' + (num(i.qty) > 1 ? 's' : '') : ''}</b>` : ''}</div>`).join('')}</section>` : ''}
-  ${eventAdmin() ? quoteCard(b) : ''}
+  ${eventAdmin() ? quoteCard(b, G) : ''}
   ${canAct ? `<section class="card"><div class="row"><h2>Next step</h2></div>
    <div class="row">${b.event_id ? `<a class="btn pri" href="#/c/event/${b.event_id}">Open the event</a> <button class="pdf" data-act="evPdf" data-id="${b.event_id}">Print event sheet (PDF)</button>` : `<button class="pri" data-act="bkEvent" data-id="${b.id}">Create event from this inquiry</button>`}
     <span class="sp"></span><label class="inline">Status <select data-bkstatus="${b.id}">${Object.entries(BK_STATUS).map(([v, l]) => opt(v, l, v === b.status)).join('')}</select></label></div>
@@ -2002,7 +2006,7 @@ async function quoteNew(b, keepNo) {
     pax: num(p.event?.pax || b.pax) || null, lines: quoteLines(b), discount: 0, notes: set?.quote_terms || '', by: S.me.id, updated_at: new Date().toISOString() };
 }
 const quoteTotal = q => { const sub = (q.lines || []).reduce((a, l) => a + lineAmt(l, q.pax), 0); return { sub, total: Math.max(0, Math.round((sub - num(q.discount)) * 100) / 100) }; };
-function quoteCard(b) {
+function quoteCard(b, G) {
   const q = b.quote;
   if (!q) return `<section class="card" id="quote"><div class="row"><h2>Quotation</h2></div>
     <p class="small mut">Makes a quotation from what the client picked: the package or menu, guests and prices from the website estimate (tray prices from the menu). You can change every line before printing.</p>
@@ -2017,7 +2021,7 @@ function quoteCard(b) {
     <div class="grid"><label>Discount ₱<input name="discount" type="number" step="any" min="0" value="${esc(num(q.discount) || '')}"></label><div class="qt-tot"><span class="mut small">Total</span><b data-bltotal>${peso(T.total)}</b></div></div>
     <label>Terms and notes (printed on the quotation)<textarea name="notes" rows="4">${esc(q.notes || '')}</textarea></label>
     <div class="row end"><button type="button" class="ghost" data-act="quoteRemake" data-id="${b.id}" title="Start the lines again from the inquiry (your edits are replaced)">Rebuild from inquiry</button><button class="pri">Save quotation</button></div>
-   </form><p class="small mut">Saving sets the inquiry to Quoted. When you create the event, the billing statement starts from these lines.</p></section>`;
+   </form>${guardHtml(G, q)}<p class="small mut">Saving sets the inquiry to Quoted. When you create the event, the billing statement starts from these lines.</p></section>`;
 }
 ACT.quoteMake = async el => {
   el.disabled = true;
@@ -2041,6 +2045,8 @@ FORMS.saveQuote = async (f, el) => {
 };
 document.addEventListener('input', e => { const f = e.target.closest('form[data-form=saveQuote]'); if (!f) return; if (e.target.matches('[data-qpax]')) f.dataset.pax = e.target.value; billLive(f); });
 ACT.quotePdf = async el => {
+  const g = S.qGuard?.[el.dataset.id];
+  if (g && g.n && g.ph < g.floor && !confirm(`This quotation is ${pesoR(roundUp(g.floor - g.ph, 1))} per head below the floor of ${pesoR(g.floor)} (formula food + rice & drinks + service). Print it anyway?`)) return;
   const w = window.open('', '_blank'); if (!w) return toast('The browser blocked the PDF window. Allow pop-ups for romualdos.ph and try again.', true);
   w.document.write('<!DOCTYPE html><title>Preparing PDF…</title><body style="font:15px Montserrat,Arial,sans-serif;color:#1A2C54;display:grid;place-items:center;height:90vh;margin:0">Preparing the quotation…</body>');
   try {
@@ -4399,6 +4405,44 @@ async function pricing(force) {
   return S.pricing;
 }
 const tierOfDish = (d, P) => d?.price_tier || P.by[d?.id]?.auto || null;
+/* ---- Price guard: the lowest per-head price that still covers the business ----
+   floor = dishes at the house formula (each at its course share) + rice & drinks + service team.
+   Rice & drinks and the waiter rate mirror the website's Custom rates (₱120/head; ₱600 per waiter, 1 per 25 guests). */
+const GUARD = { riceDrinks: 120, waiterFee: 600, guestsPerWaiter: 25 };
+const CAT_SHARE = { soup: 1, appetizer: 0.8, chicken: 0.6, pork: 0.6, beef: 0.6, fish: 0.6, veg: 0.6, pasta: 0.7, dessert: 0.8, rice: 1, drinks: 1.5 };
+function dishByName(n) {
+  const k = normName(n); if (!k) return null;
+  return S.dishes.find(x => normName(x.name) === k) || S.dishById[S.aliasMap[String(n).toLowerCase().trim()]] || null;
+}
+const serviceHead = pax => { const n = Math.max(1, num(pax)); return Math.ceil(n / GUARD.guestsPerWaiter) * GUARD.waiterFee / n; };
+// items: [{ dish, cat }] as the website sends them (cat = soup, chicken, …)
+async function priceFloor(items, pax) {
+  const P = await pricing(), priced = [], unpriced = []; let food = 0, hasRice = false;
+  for (const i of items) {
+    const d = dishByName(i.dish), p = d && P.by[d.id], sh = CAT_SHARE[i.cat] ?? shareOf(d?.course);
+    if ((d?.course || '') === 'Rice' || i.cat === 'rice') hasRice = true;
+    if (p && p.head > 0) { food += p.head * sh; priced.push(i.dish); } else unpriced.push(i.dish);
+  }
+  const rice = hasRice ? 0 : GUARD.riceDrinks, service = serviceHead(pax);
+  return { food, rice, service, floor: roundUp(food + rice + service, 1), priced, unpriced };
+}
+// Per head the quotation charges for food: per-guest lines, less the discount spread over the guests
+const quotePerHead = q => { const pax = num(q.pax); if (!pax) return 0;
+  return (q.lines || []).filter(l => l.unit === 'head' && (l.qty === null || l.qty === '' || l.qty === undefined)).reduce((a, l) => a + num(l.rate), 0) - num(q.discount) / pax; };
+function guardHtml(G, q) {
+  if (!G || !G.priced.length) return G && G.unpriced.length ? `<div class="alert warn small mt">Price guard: none of the dishes has a priced recipe yet, so this quotation can't be checked against the formula.</div>` : '';
+  const ph = quotePerHead(q), gap = ph - G.floor, ok = gap >= 0;
+  return `<div class="card-in pguard mt ${ok ? 'ok' : 'bad'}"><div class="row"><b>Price guard</b><span class="sp"></span>${ok ? chip('Covers the floor', 'ok') : chip('Below the floor', 'bad')}</div>
+    <table class="kv small"><tbody>
+     <tr><td class="mut">Dishes at the house formula</td><td class="n">${pesoR(roundUp(G.food, 1))} per head</td></tr>
+     ${G.rice ? `<tr><td class="mut">Rice &amp; drinks</td><td class="n">${pesoR(G.rice)} per head</td></tr>` : ''}
+     <tr><td class="mut">Service team (1 waiter per ${GUARD.guestsPerWaiter} guests at ₱${GUARD.waiterFee})</td><td class="n">${pesoR(roundUp(G.service, 1))} per head</td></tr>
+     <tr><td><b>Floor</b></td><td class="n"><b>${pesoR(G.floor)}</b> per head</td></tr>
+     <tr><td><b>This quotation</b></td><td class="n"><b class="${ok ? 'ok-t' : 'bad-t'}">${ph ? pesoR(roundUp(ph, 1)) : '—'}</b> per head${ph ? ` · ${ok ? pesoR(roundUp(gap, 1)) + ' above' : pesoR(roundUp(-gap, 1)) + ' below'}` : ''}</td></tr>
+    </tbody></table>
+    ${G.unpriced.length ? `<p class="small warn-t">Not counted, no priced recipe yet: ${G.unpriced.map(esc).join(', ')}. The real floor is higher.</p>` : ''}
+    ${ok ? '' : `<p class="small bad-t">Raise the per-head rate to at least ${pesoR(G.floor)} or get the owner's approval before sending. Printing asks for confirmation.</p>`}</div>`;
+}
 const TIER2 = { regular: 'Regular', premium: 'Premium' };
 const tier2Chip = (t, manual) => t ? `<span class="tier2 t2-${t}">${TIER2[t]}${manual ? '' : ' · auto'}</span>` : '';
 // Per-head price range for one course and tier, at that course's share

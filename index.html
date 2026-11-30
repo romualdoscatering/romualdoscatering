@@ -801,7 +801,15 @@ function waiterFee(){const v=Number(state.rates.waiterFee);return isFinite(v)&&v
 function guestsPerWaiter(){return Math.max(1,Math.floor(Number(state.rates.guestsPerWaiter))||25)}
 function customMinPerHead(){const v=Number(state.rates.customMinPerHead);return isFinite(v)&&v>=0?v:600}
 function paxVal(){return Math.max(minPax(), Math.floor(Number(state.pax)||0))}
-function dishRate(tier,cat,dish){if(tier==="request")return rate("standard",cat);const o=PRICE_OVERRIDE[tier+"|"+cat+"|"+dish];return o!=null?o:rate(tier,cat)}
+/* Price floor from the kitchen's recipe costing: a dish is never estimated below the house formula
+   (full-portion price per head x the guest's share of that course). Filled from the staff app's database. */
+let FORMULA={};const FORMULA_SHARE={soup:1,appetizer:0.8,chicken:0.6,pork:0.6,beef:0.6,fish:0.6,veg:0.6,pasta:0.7,dessert:0.8};
+const fKey=n=>String(n||"").toLowerCase().replace(/[^a-z0-9ñ]+/g,"");
+function formulaRate(cat,dish){const h=FORMULA[fKey(dish)];return h>0?Math.ceil(h*(FORMULA_SHARE[cat]??0.6)/5)*5:0}
+async function loadFormula(){try{const C=window.ROMUALDOS_CONFIG||{};if(!C.SUPABASE_URL||!C.SUPABASE_KEY)return;
+  const r=await fetch(C.SUPABASE_URL+"/rest/v1/rpc/website_dish_prices",{method:"POST",headers:{"Content-Type":"application/json",apikey:C.SUPABASE_KEY,Authorization:"Bearer "+C.SUPABASE_KEY},body:"{}"});
+  if(!r.ok)return;const rows=await r.json();const f={};(rows||[]).forEach(x=>{const k=fKey(x.name),h=Number(x.head);if(k&&h>0)f[k]=Math.max(f[k]||0,h)});FORMULA=f}catch(e){}}
+function dishRate(tier,cat,dish){if(tier==="request")return rate("standard",cat);const o=PRICE_OVERRIDE[tier+"|"+cat+"|"+dish];return Math.max(o!=null?o:rate(tier,cat),formulaRate(cat,dish))}
 const REQ_MAX=5;const reqLabel="special request";
 function rate(tier,cat){const v=Number(state.rates?.[tier]?.[cat]);return isFinite(v)?v:DEFAULT_RATES[tier][cat]}
 function newRef(){const d=new Date();const p=n=>String(n).padStart(2,"0");const a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";let r="";for(let i=0;i<4;i++)r+=a[Math.floor(Math.random()*a.length)];return `RCS-${String(d.getFullYear()).slice(2)}${p(d.getMonth()+1)}${p(d.getDate())}-${r}`}
@@ -1186,7 +1194,7 @@ function viewCustom(){
     const picked=[...state.custom].filter(k=>k.split("|")[1]===cat).length;
     return `<div class="panel">
       <h3>${esc(COURSES[cat])}<span class="count">${picked?picked+" selected · ":""}${peso(rate(t,cat))}/head each</span></h3>
-      <div class="chips">${MENU[t][cat].map(d=>{const k=`${t}|${cat}|${d}`;return `<button class="chip" data-ck="${esc(k)}" aria-pressed="${state.custom.has(k)}">${esc(d)}${PRICE_OVERRIDE[k]!=null?` <span class="p">${peso(PRICE_OVERRIDE[k])}</span>`:""}</button>`}).join("")}
+      <div class="chips">${MENU[t][cat].map(d=>{const k=`${t}|${cat}|${d}`;return `<button class="chip" data-ck="${esc(k)}" aria-pressed="${state.custom.has(k)}">${esc(d)}${dishRate(t,cat,d)!==rate(t,cat)?` <span class="p">${peso(dishRate(t,cat,d))}</span>`:""}</button>`}).join("")}
         ${[...state.custom].filter(k=>k.startsWith("request|"+cat+"|")).map(k=>`<button class="chip req" data-ck="${esc(k)}" aria-pressed="true" title="Remove this request">✎ ${esc(k.split("|").slice(2).join("|"))} <span class="x">✕</span></button>`).join("")}</div>
       <div class="req-add"><label class="sr" for="rq-${cat}">Request a ${esc(COURSES[cat].toLowerCase())} dish not on the list</label><input id="rq-${cat}" data-rq="${cat}" maxlength="80" placeholder="Don't see it? Type a ${esc(COURSES[cat].toLowerCase())} dish you'd like…" autocomplete="off"><button class="btn small ghost" data-rqadd="${cat}">＋ Request</button></div>
     </div>`}).join("");
@@ -1366,7 +1374,7 @@ function viewRates(){
     <td class="num"><input type="number" min="0" data-rate="standard|${c}" value="${esc(r.standard?.[c]??DEFAULT_RATES.standard[c])}"></td>
     <td class="num"><input type="number" min="0" data-rate="premium|${c}" value="${esc(r.premium?.[c]??DEFAULT_RATES.premium[c])}"></td></tr>`).join("");
   return `<h1>Custom menu rates</h1>
-  <p class="hint">These per-head amounts drive the estimates on <b>Build Your Own Menu</b>. Estimated per head = rice & softdrinks + the rate of each dish chosen. Package prices stay fixed at ₱500 / ₱650 / ₱850 / ₱990.</p>
+  <p class="hint">These per-head amounts drive the estimates on <b>Build Your Own Menu</b>. Estimated per head = rice & softdrinks + the rate of each dish chosen. A dish with a priced recipe in the staff app is never estimated below its recipe formula (price per head at its course share), even if the rate here is lower. Package prices stay fixed at ₱500 / ₱650 / ₱850 / ₱990; the staff app's price guard checks each quotation against the floor.</p>
   <div class="panel rates" style="max-width:620px">
     <table><thead><tr><th>Course</th><th class="num">Standard ₱/head</th><th class="num">Premium ₱/head</th></tr></thead><tbody>
       <tr><td><b>Rice & softdrinks</b> (every custom menu)</td><td class="num" colspan="2"><input type="number" min="0" data-rate="base" value="${esc(r.base)}"></td></tr>
@@ -3038,6 +3046,7 @@ async function init(){
   render();route();
   const c=await api("config");
   if(c.ok){if(c.rates)applyRates(c.rates);if(c.menu)applyMenu(c.menu);applyAbout(c.about,c.gallery);if(!["rates","menu","aboutEdit"].includes(state.view))keepScroll(render)}
+  await loadFormula();if(Object.keys(FORMULA).length&&!["rates","menu","aboutEdit"].includes(state.view))keepScroll(render);
 }
 init();
 </script>
