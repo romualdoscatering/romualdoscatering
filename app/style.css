@@ -1624,3 +1624,14 @@ html.night .segb span{background:#1b2540;color:#e9ecf5;border-color:#33415f}html
 .ft-types button.on{background:#1A2C54;border-color:#1A2C54;color:#fff}.ft-types button.on small{color:#E5DEB2}
 .float-ask label{display:block;margin-top:8px}
 .p-kind button{min-width:0}
+/* Reservations: table picker and the day's reminder on the POS floor (not a block) */
+.rs-pick{margin:4px 0 12px}.rs-tbls{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.rs-t{min-width:48px;min-height:44px;border-radius:10px;border:1.5px solid #cfd5e0;background:#fff;color:#1A2C54;font:inherit;font-weight:700;font-size:15px;cursor:pointer;padding:0 10px}
+.rs-t.on{background:#1A2C54;border-color:#1A2C54;color:#fff}
+.ft{position:relative}
+.ft.rsv{outline:2.5px dashed #E89908;outline-offset:2px}.ft.rsv.soon{outline-style:solid;animation:rsvp 1.6s ease-in-out infinite}
+@keyframes rsvp{50%{outline-color:#E5DEB2}}
+.ft-rsv{position:absolute;top:-10px;right:-6px;z-index:3;pointer-events:none;box-shadow:0 2px 6px #0006;font-style:normal;font-size:10px;font-weight:700;background:#E89908;color:#1A2C54;border-radius:999px;padding:1px 6px;line-height:1.4}
+.lg-rsv{background:transparent!important;outline:2px dashed #E89908;outline-offset:-2px}
+.pax-rsv{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 12px;border-radius:12px;background:#fdf6e6;border:1.5px solid #E89908;margin-bottom:8px}
+.pax-rsv div{display:flex;flex-direction:column;gap:2px;font-size:13px}.pax-rsv b{font-size:14px;color:#1A2C54}

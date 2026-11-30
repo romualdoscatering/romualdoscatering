@@ -2670,6 +2670,7 @@ routes['r/pos'] = async arg => {
   else if (arg === 'new' || !POS.order || (POS.order.id && !open.some(o => o.id === POS.order.id))) { POS.order = posBlank(); POS.cash = 0; POS.saved = POS.ver; }
   POS.drawer = false;
   POS.tables = await floorLoad(); POS.layout = await floorActive();
+  POS.res = await db.select('reservations', { eq: { res_date: today() } }).catch(() => []);
   if (POS.tables) { const mine = POS.tables.filter(t => layOf(t) === POS.layout); POS.tables = mine.length ? mine : POS.tables.filter(t => layOf(t) === 'Default'); }
   if (!arg && POS.tables?.some(t => isTbl(t)) && !POS.order.lines.length) POS.view = 'floor'; else if (arg) POS.view = 'menu';
   POS.pick = false; setTimeout(() => readyPoll(true), 0);
@@ -3189,6 +3190,12 @@ function readyWatch() { if (READY.timer || !S.user) return; READY.timer = setInt
 
 /* ================= RESTAURANT · FLOOR PLAN (POS tables view + layout editor) ================= */
 const isTbl = t => (t.kind || 'table') === 'table';
+// Reservation table field "3, 4" / "T3 & T4" / "Table 7" → ['3','4'] (matched to floor-plan labels, case-insensitive)
+const tblKey = x => String(x || '').trim().toLowerCase().replace(/^(table|tbl|t)\s*(?=\d)/, '');
+const resTables = v => String(v || '').split(/\s*(?:,|&|\/|\band\b|\+)\s*/i).map(tblKey).filter(Boolean);
+// Today's reservations on a floor table: a reminder only, the table stays open for other guests
+const RES_LIVE = ['tentative', 'confirmed'];
+const resOnTable = (label, list) => (list || []).filter(r => RES_LIVE.includes(r.status) && resTables(r.table_no).includes(tblKey(label))).sort((a, b) => String(a.time_in || '99').localeCompare(String(b.time_in || '99')));
 const isWall = t => t.kind === 'wall';
 const wallH = t => t.w * 16 >= t.h * 10;   // horizontal when it is wider than tall on the 16:10 floor
 const canFloorEdit = () => isAdmin() || can('restaurant', 'manager');
@@ -3238,7 +3245,9 @@ function posFloorHtml() {
       if (t.kind === 'label') return `<span>${esc(t.label)}</span>`;
       const s = tableState(t.label, POS.open, board); if (s.st !== 'free' && s.os.every(x => posStage(x) === 'billing')) s.st = 'billing';
       const cur = POS.order.kind === 'dine_in' && POS.order.table_no && String(POS.order.table_no).trim().toLowerCase() === t.label.trim().toLowerCase();
-      return `<button type="button" class="ft st-${s.st}${cur ? ' cur' : ''}" data-postable="${esc(t.label)}"><b>${esc(t.label)}</b>
+      const rv = resOnTable(t.label, POS.res)[0], nowHM = new Date(Date.now() + 8 * 3600e3).toISOString().slice(11, 16);
+      const soon = rv?.time_in && (() => { const [h, m] = rv.time_in.split(':').map(Number), [a, b] = nowHM.split(':').map(Number), d = h * 60 + m - (a * 60 + b); return d <= 60 && d >= -45; })();
+      return `${rv ? `<i class="ft-rsv">${rv.time_in ? esc(fmtClock(rv.time_in).replace(':00', '').replace(' ', '')) : 'RSVD'}</i>` : ''}<button type="button" class="ft st-${s.st}${cur ? ' cur' : ''}${rv ? ' rsv' + (soon ? ' soon' : '') : ''}" data-postable="${esc(t.label)}"${rv ? ` title="Reserved: ${esc(rv.guest)}${rv.time_in ? ' at ' + fmtClock(rv.time_in) : ''}${rv.pax ? ', ' + rv.pax + ' guests' : ''} (reminder only)"` : ''}><b>${esc(t.label)}</b>
         <small>${s.st === 'free' ? 'Free' : `${FL_ST[s.st]} · ${s.os.reduce((a, x) => a + (num(x.pax) || 0), 0) || '?'} pax${s.os.length > 1 ? ' · ' + s.os.length + ' bills' : ''}`}</small>
         ${s.st !== 'free' ? `<small class="ft-x">${peso(s.total).replace('.00', '')} · ${s.mins}m</small>` : ''}</button>`; })}`;
 }
@@ -3279,7 +3288,7 @@ ACT.posFloatNew = () => {
 function posFloorBar() {
   const areas = floorAreas(POS.tables || []);
   return `${areas.length > 1 ? `<div class="p-tabs">${areas.map(a => `<button type="button" class="${POS.area === a ? 'on' : ''}" data-posarea="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : `<span class="fl-title">Tables${POS.layout && POS.layout !== 'Default' ? ' · ' + esc(POS.layout) : ''}</span>`}
-    <span class="fl-leg">${['free', 'seated', 'cooking', 'ready', 'eating', 'billing'].map(k => `<i class="lg-${k}"></i>${FL_ST[k]}`).join('')}</span>
+    <span class="fl-leg">${['free', 'seated', 'cooking', 'ready', 'eating', 'billing'].map(k => `<i class="lg-${k}"></i>${FL_ST[k]}`).join('')}${(POS.res || []).some(r => RES_LIVE.includes(r.status) && r.table_no) ? '<i class="lg-rsv"></i>Reserved today' : ''}</span>
     ${canFloorEdit() ? '<a class="fl-edit" href="#/r/floor">Edit floor</a>' : ''}`;
 }
 async function posTableTap(label) {
@@ -3304,6 +3313,8 @@ async function posTableTap(label) {
 function posNewOnTable(label) {
   const box = document.createElement('div'); box.className = 'modal pax-ask';
   box.innerHTML = `<div class="card"><div class="row"><h2>Table ${esc(label)}</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    ${resOnTable(label, POS.res).map(r => `<div class="pax-rsv"><div><b>Reserved today${r.time_in ? ' at ' + esc(fmtClock(r.time_in)) : ''}</b><span>${esc(r.guest)}${r.pax ? ' · ' + r.pax + ' guests' : ''}${r.occasion ? ' · ' + esc(r.occasion) : ''}</span>${r.allergy ? `<span class="bad-t">Allergy: ${esc(r.allergy)}</span>` : ''}</div><button type="button" class="pri" data-seat="${r.id}">Seat them</button></div>`).join('')}
+    ${resOnTable(label, POS.res).length ? '<p class="small mut" style="margin:0 0 8px">A reminder only: you can still seat other guests here.</p>' : ''}
     <p class="mut" style="margin:0 0 10px">How many guests?</p>
     <div class="pax-grid">${Array.from({ length: 12 }, (_, i) => `<button type="button" data-pax="${i + 1}">${i + 1}</button>`).join('')}</div>
     <form class="pax-other"><input type="number" min="1" max="99" inputmode="numeric" placeholder="Other number" name="n"><button class="pri">Start order</button></form></div>`;
@@ -3311,7 +3322,10 @@ function posNewOnTable(label) {
   const start = n => { n = Math.round(num(n)); if (!(n >= 1 && n <= 99)) return toast('Enter the number of guests (1 to 99).', true); box.remove();
     if (POS.order.id || POS.order.lines.length) history.replaceState(null, '', '#/r/pos/new');
     POS.order = { ...posBlank(), table_no: label, pax: n }; POS.cash = 0; POS.saved = POS.ver; POS.view = 'menu'; posPaint(); };
-  box.addEventListener('click', ev => { if (ev.target.closest('[data-close]') || ev.target === box) box.remove(); const b = ev.target.closest('[data-pax]'); if (b) start(b.dataset.pax); });
+  box.addEventListener('click', ev => { if (ev.target.closest('[data-close]') || ev.target === box) box.remove(); const b = ev.target.closest('[data-pax]'); if (b) start(b.dataset.pax);
+    const sb = ev.target.closest('[data-seat]'); if (sb) { const r = (POS.res || []).find(x => x.id === sb.dataset.seat); if (!r) return;
+      start(r.pax || 1); POS.order.customer = r.guest; if (r.allergy || r.preorder) POS.order.note = [r.allergy ? 'Allergy: ' + r.allergy : '', r.preorder ? 'Pre-order: ' + r.preorder : ''].filter(Boolean).join(' · ').slice(0, 300); posPaint();
+      db.rpc('reservation_mark', { p_id: r.id, p_status: 'seated' }).then(() => { r.status = 'seated'; toast(`${r.guest} seated at table ${label}`); }).catch(() => {}); } });
   box.querySelector('form').addEventListener('submit', ev => { ev.preventDefault(); ev.stopPropagation(); start(ev.target.n.value); });
 }
 document.addEventListener('click', e => {
@@ -4593,16 +4607,33 @@ routes.reservations = async arg => {
       ${[['Call time', e.call], ['Staff', e.staff], ['Table setup', e.setup]].filter(([, v]) => v).map(([k, v]) => `<div class="rs-f"><span>${k}</span><p>${esc(v)}</p></div>`).join('')}
       ${member('catering') ? `<div class="rn-act"><a class="lnk" href="#/c/event/${e.id}">Event details</a></div>` : ''}</article>`).join('')).join('') : '<div class="card mut">No catering events.</div>'}`;
 };
+// Other reservations on the same day that already have a table (a hint, not a block)
+async function resBusyHtml(d, id) {
+  if (!d) return '';
+  const l = (await db.select('reservations', { eq: { res_date: d } }).catch(() => [])).filter(x => x.id !== id && x.table_no && RES_LIVE.concat('seated').includes(x.status));
+  return l.length ? 'Same day: ' + l.map(x => `table ${esc(x.table_no)} for ${esc(x.guest)}${x.time_in ? ' at ' + esc(fmtClock(x.time_in)) : ''}`).join(' · ') : '';
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-rtbl]'); if (!b) return; const f = b.closest('form'), i = f.table_no;
+  let l = resTables(i.value).length ? String(i.value).split(/\s*(?:,|&|\/|\band\b|\+)\s*/i).filter(Boolean) : [];
+  const k = tblKey(b.dataset.rtbl), has = l.some(x => tblKey(x) === k);
+  l = has ? l.filter(x => tblKey(x) !== k) : [...l, b.dataset.rtbl]; i.value = l.join(', ').slice(0, 40); b.classList.toggle('on', !has); i.dispatchEvent(new Event('input', { bubbles: true })); });
+document.addEventListener('change', async e => { if (e.target.name === 'res_date' && e.target.closest('form[data-form="res"]')) { const x = e.target.closest('form').querySelector('[data-resbusy]'); if (x) x.innerHTML = await resBusyHtml(e.target.value, e.target.closest('form').dataset.id); } });
+document.addEventListener('input', e => { if (e.target.matches('[data-restbl]')) { const k = resTables(e.target.value); e.target.closest('form').querySelectorAll('[data-rtbl]').forEach(b => b.classList.toggle('on', k.includes(tblKey(b.dataset.rtbl)))); } });
 async function resForm(id) {
   if (!resEditor()) return '<div class="card">Only the cashier, managers and the owner take reservations.</div>';
   const r = id ? (await db.select('reservations', { eq: { id } }))[0] : { res_date: today(), status: 'tentative', area: RES_AREAS[0] };
   if (!r) return '<div class="card">Reservation not found.</div>';
   const v = k => esc(r[k] ?? ''), tm = k => esc((r[k] || '').slice(0, 5));
+  const all = await floorLoad().catch(() => null), lay = await floorActive();
+  const tbls = (all || []).filter(t => isTbl(t) && (t.layout || 'Default') === lay);
+  const mine = resTables(r.table_no), tblPick = tbls.map(t => `<button type="button" class="rs-t${mine.includes(tblKey(t.label)) ? ' on' : ''}" data-rtbl="${esc(t.label)}">${esc(t.label)}</button>`).join('');
+  const busy = await resBusyHtml(r.res_date, id);
   return `<div class="row"><a href="#/reservations/${r.res_date || ''}" class="back">‹ Reservations</a></div><h1>${id ? 'Edit ' + esc(r.ref) : 'New reservation'}</h1>
     <form class="card" data-form="res" data-id="${id || ''}">
       <div class="grid"><label>Guest / company<input name="guest" required maxlength="120" value="${v('guest')}"></label><label>Contact no.<input name="contact" maxlength="60" value="${v('contact')}"></label></div>
       <div class="grid"><label>Date<input name="res_date" type="date" required value="${v('res_date')}"></label><label>Time in<input name="time_in" type="time" value="${tm('time_in')}"></label><label>Time out<input name="time_out" type="time" value="${tm('time_out')}"></label><label>Guests (pax)<input name="pax" type="number" min="1" value="${v('pax')}"></label></div>
-      <div class="grid"><label>Area<select name="area">${[...new Set([...RES_AREAS, r.area].filter(Boolean))].map(a => opt(a, a, a === r.area)).join('')}</select></label><label>Table no.<input name="table_no" maxlength="40" value="${v('table_no')}"></label><label>Occasion<input name="occasion" maxlength="80" value="${v('occasion')}" placeholder="Birthday, meeting…"></label></div>
+      <div class="grid"><label>Area<select name="area">${[...new Set([...RES_AREAS, r.area].filter(Boolean))].map(a => opt(a, a, a === r.area)).join('')}</select></label><label>Table(s)<input name="table_no" maxlength="40" value="${v('table_no')}" placeholder="Tap below, or type" data-restbl></label><label>Occasion<input name="occasion" maxlength="80" value="${v('occasion')}" placeholder="Birthday, meeting…"></label></div>
+      ${tblPick ? `<div class="rs-pick"><span class="small mut">Tap to choose the table(s). It's a reminder for the cashier on the day; the table isn't blocked.</span><div class="rs-tbls">${tblPick}</div><div class="small" data-resbusy>${busy}</div></div>` : ''}
       <div class="grid"><label>Status<select name="status">${Object.entries(RES_STATUS).map(([k, [l]]) => opt(k, l, k === r.status)).join('')}</select></label><label>Hold until (if tentative)<input name="hold_until" type="date" value="${v('hold_until')}"></label><label>Down payment (₱)<input name="downpayment" type="number" min="0" step="0.01" value="${v('downpayment')}"></label></div>
       <label>Food &amp; drinks pre-order<textarea name="preorder" rows="3" maxlength="2000" placeholder="Item and quantity, serve time">${v('preorder')}</textarea></label>
       <div class="grid"><label>Setup &amp; requests<textarea name="setup" rows="2" maxlength="1000" placeholder="Table setup, cake, decor, sound">${v('setup')}</textarea></label><label>Allergies<textarea name="allergy" rows="2" maxlength="300">${v('allergy')}</textarea></label></div>
