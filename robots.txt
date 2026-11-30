@@ -1,6 +1,12 @@
 User-agent: *
 Disallow: /ops/
 Disallow: /hr/
+Disallow: /app/
+Disallow: /staff-reset/
+Disallow: /test/
+Disallow: /tools/
+Disallow: /supabase/
+Disallow: /apps-script/
 Disallow: /assets/corporate/
 Allow: /
 
