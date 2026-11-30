@@ -189,7 +189,7 @@ function afterRender() {
 function renderShell(key) {
   requestAnimationFrame(fitHeader);
   const resPg = key === 'reservations', inRes = key.startsWith('r/') || (resPg && member('restaurant')), inCat = key.startsWith('c/') || (resPg && !inRes && member('catering'));
-  const nav = utilityOnly() ? [[P() + '/clean', 'Cleaning'], [P() + '/equipment', 'Equipment'], [P() + '/supplies', 'Supplies']] : inCat ? (waiterOnly() ? [['reservations', 'Reservations'], ['events', 'Events']] : onCallOnly() ? [['c/after', 'After-event checks'], ['events', 'Events board']] : driverOnly() ? [['c/runs', 'Runs'], ['c/equipment', 'Equipment'], ['c/production', 'Production']] : [['c/events', 'Events'], ...(runTeam() ? [['c/runs', 'Runs']] : []), ['c/production', 'Production'], ['c/inquiries', 'Inquiries'], ['c/requests', 'Purchasing'], ['c/stock', 'Stock'], ['c/equipment', 'Equipment'], ['c/clean', 'Cleaning'], ['c/recipes', 'Recipes'], ...(can('catering', 'manager', 'finance') ? [['c/billing', 'Billing']] : [])])
+  const nav = utilityOnly() ? [[P() + '/clean', 'Cleaning'], [P() + '/equipment', 'Equipment'], [P() + '/supplies', 'Supplies']] : inCat ? (waiterOnly() ? [['reservations', 'Reservations'], ['events', 'Events']] : onCallOnly() ? [['c/after', 'After-event checks'], ['events', 'Events board']] : driverOnly() ? [['c/runs', 'Runs'], ['c/equipment', 'Equipment'], ['c/production', 'Production']] : [['c/events', 'Events'], ...(runTeam() ? [['c/runs', 'Runs']] : []), ['c/production', 'Production'], ['c/inquiries', 'Inquiries'], ['c/requests', 'Purchasing'], ['c/stock', 'Stock'], ['c/equipment', 'Equipment'], ['c/clean', 'Cleaning'], ['c/recipes', 'Recipes'], ...(can('catering', 'manager', 'finance') ? [['c/billing', 'Billing & archive']] : [])])
     : inRes ? (waiterOnly() ? [['reservations', 'Reservations'], ['r/kitchen', '86 & running low']]
       : resFront() ? [...(can('restaurant', 'cashier', 'staff') ? [['r/pos', 'POS']] : []), ...(can('restaurant', 'cashier') ? [['r/sales', 'Sales']] : []), ['reservations', 'Reservations'], ['r/kitchen', '86 & running low'], ['r/clean', 'Cleaning'], ...(can('restaurant', 'cashier', 'staff') ? [['r/requests', 'Requests']] : [])]
       : [['|', 'Service'], ['r/pos', 'POS'], ['r/kds', 'Kitchen screen'], ['r/sales', 'Sales'], ['reservations', 'Reservations'], ['|', 'Kitchen'], ['r/kitchen', 'Kitchen stocks'], ...(canProd() ? [['c/production', 'Production']] : []), ['r/clean', 'Cleaning'], ['|', 'Store'], ['r/requests', 'Purchasing'], ['r/stock', 'Store & par'], ['r/equipment', 'Equipment']]) : [];
@@ -6142,10 +6142,12 @@ async function evAndMenu(id) {
 }
 ACT.billCreate = async el => {
   const [ev, menu] = await evAndMenu(el.dataset.id), [set] = await db.select('bill_settings', {});
-  const due = set?.due_days && ev.event_date ? new Date(new Date(ev.event_date + 'T00:00').getTime() - set.due_days * 864e5 + 8 * 3600e3).toISOString().slice(0, 10) : ev.event_date;
+  let due = set?.due_days && ev.event_date ? new Date(new Date(ev.event_date + 'T00:00').getTime() - set.due_days * 864e5 + 8 * 3600e3).toISOString().slice(0, 10) : ev.event_date;
+  const retro = !due || due < today(); if (retro) due = addDays(today(), 7);   // billed after the event: due a week from today, not already overdue
   const [bk] = await db.select('bookings', { cols: 'quote', eq: { event_id: ev.id } }).catch(() => []), q = bk?.quote;
   await db.insert('event_bills', { event_id: ev.id, due, ...(q && num(q.discount) ? { discount: num(q.discount) } : {}) });
-  await writeLines(ev.id, q?.lines?.length ? q.lines : linesFromEvent(ev, menu)); toast(q ? 'Statement created from the quotation ' + (q.no || '') : 'Statement created — check the rates'); refresh();
+  await writeLines(ev.id, q?.lines?.length ? q.lines : linesFromEvent(ev, menu)); toast((q ? 'Statement created from the quotation ' + (q.no || '') : 'Statement created — check the rates') + (retro ? ` · due ${fmtD(due)}` : ''));
+  if (el.dataset.go) { go('#/c/event/' + ev.id); setTimeout(() => document.getElementById('billing')?.scrollIntoView({ block: 'start' }), 1200); } else refresh();
 };
 ACT.billRefill = async el => {
   if (!confirm('Replace the lines on this statement with lines from the event (menu and contract price)?')) return;
@@ -6252,25 +6254,30 @@ ${SOA_JS}<\/script></body></html>`;
 // Billing overview: who still owes what
 routes['c/billing'] = async arg => {
   if (!canBill()) return '<div class="card">Billing is for finance, catering managers and the owner.</div>';
-  const tab = arg || 'due';
   const evs = await db.select('events', { cols: 'id,ref,title,kind,event_type,event_date,pax,status,client_id,sheet,contract_price', order: [['event_date', false]] });
   const live = evs.filter(e => e.status !== 'cancelled'), M = await moneyOf(live.map(e => e.id)), CP = await contractOf(live.map(e => e.id)); live.forEach(e => e.contract_price = CP[e.id] ?? null);
   const cids = [...new Set(live.map(e => e.client_id).filter(Boolean))], cl = {}; if (cids.length) (await db.select('clients', { cols: 'id,name', in: { id: cids } })).forEach(c => cl[c.id] = c);
   const t = today(), withBill = live.filter(e => M[e.id]?.status !== 'none');
   const due = withBill.filter(e => num(M[e.id].balance) > 0), over = due.filter(e => M[e.id].due && M[e.id].due < t);
   const noBill = live.filter(e => M[e.id]?.status === 'none' && !['inquiry', 'cancelled'].includes(e.status));
+  // To bill: events that already happened (or are marked done) with no statement yet: bill them after the fact
+  const toBill = noBill.filter(e => e.event_date <= t || ['done', 'closed'].includes(e.status)).sort((a, b) => a.event_date.localeCompare(b.event_date));
+  const tab = arg || (toBill.length ? 'tobill' : 'due');
+  const arch = evs.filter(e => ['done', 'closed', 'cancelled'].includes(e.status) || (e.event_date < t && e.status !== 'inquiry'));
   const sumK = (L, k) => L.reduce((a, e) => a + num(M[e.id][k]), 0);
-  const list = tab === 'due' ? due.sort((a, b) => (M[a.id].due || a.event_date).localeCompare(M[b.id].due || b.event_date)) : tab === 'paid' ? withBill.filter(e => num(M[e.id].balance) <= 0) : tab === 'nobill' ? noBill : live;
+  const list = tab === 'due' ? due.sort((a, b) => (M[a.id].due || a.event_date).localeCompare(M[b.id].due || b.event_date)) : tab === 'paid' ? withBill.filter(e => num(M[e.id].balance) <= 0) : tab === 'tobill' ? toBill : tab === 'nobill' ? noBill.filter(e => !toBill.includes(e)) : tab === 'archive' ? arch : live;
+  if (tab === 'archive') arch.forEach(e => { M[e.id] ||= { status: 'none' }; });
   const [set] = isAdmin() ? await db.select('bill_settings', {}) : [null];
-  const tabs = [['due', `Balance due (${due.length})`], ['nobill', `No statement yet (${noBill.length})`], ['paid', 'Paid'], ['all', 'All']];
-  return `<h1>Billing</h1>
+  const tabs = [['tobill', `To bill (${toBill.length})`], ['due', `Balance due (${due.length})`], ['nobill', `Upcoming, no statement (${noBill.length - toBill.length})`], ['paid', 'Paid'], ['archive', 'Archive'], ['all', 'All']];
+  return `<h1>Billing &amp; archive</h1>
    <div class="kpis"><div class="kpi"><span>Billed</span><b>${peso(sumK(withBill, 'total'))}</b></div><div class="kpi"><span>Collected</span><b>${peso(sumK(withBill, 'paid'))}</b></div>
     <div class="kpi"><span>Receivable</span><b class="${sumK(due, 'balance') > 0 ? 'bad-t' : ''}">${peso(sumK(due, 'balance'))}</b></div><div class="kpi"><span>Overdue</span><b class="${over.length ? 'bad-t' : ''}">${over.length ? peso(sumK(over, 'balance')) : '—'}</b></div></div>
    <div class="seg">${tabs.map(([k, l]) => `<a href="#/c/billing/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
+   ${tab === 'tobill' ? `<p class="small mut">Events that already happened (or are marked done) with no statement yet. Bill now creates the statement from the event (or its quotation), due in 7 days, and opens it to check.</p>` : tab === 'archive' ? `<div class="row" style="gap:8px;margin:0 0 8px"><input data-archq placeholder="Search client, event or ref" style="max-width:340px"><span class="small mut">${arch.length} past, done, closed and cancelled events</span></div>` : ''}
    ${list.length ? `<div class="tw card" style="padding:6px 12px"><table><thead><tr><th>Event date</th><th>Client</th><th>Statement</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Balance</th><th>Status</th></tr></thead><tbody>
-   ${list.map(e => { const m = M[e.id], od = m.due && m.due < t && num(m.balance) > 0; return `<tr class="click" data-href="#/c/event/${e.id}"><td class="nowrap">${esc(fmtD(e.event_date))}</td><td><a href="#/c/event/${e.id}"><b>${esc(evClient(e, cl[e.client_id]))}</b></a><div class="small mut">${esc(e.ref)} · ${KIND[e.kind]}${e.pax ? ' · ' + e.pax + ' pax' : ''}</div></td>
+   ${list.map(e => { const m = M[e.id], od = m.due && m.due < t && num(m.balance) > 0; return `<tr class="click" data-href="#/c/event/${e.id}" data-q="${esc([evClient(e, cl[e.client_id]), e.ref, e.title, e.event_type, e.event_date].filter(Boolean).join(' ').toLowerCase())}"><td class="nowrap">${esc(fmtD(e.event_date))}</td><td><a href="#/c/event/${e.id}"><b>${esc(evClient(e, cl[e.client_id]))}</b></a><div class="small mut">${esc(e.ref)} · ${KIND[e.kind]}${e.pax ? ' · ' + e.pax + ' pax' : ''}</div></td>
      <td class="small">${m.soa_no ? esc(m.soa_no) + (m.due ? `<div class="${od ? 'bad-t' : 'mut'}">due ${esc(fmtD(m.due))}</div>` : '') : `<span class="mut">—</span>${e.contract_price ? `<div class="mut">contract ${peso(e.contract_price)}</div>` : ''}`}</td>
-     <td class="n">${m.status === 'none' ? '' : peso(m.total)}</td><td class="n">${num(m.paid) ? peso(m.paid) : ''}</td><td class="n"><b class="${num(m.balance) > 0 ? 'bad-t' : ''}">${m.status === 'none' ? '' : peso(m.balance)}</b></td><td>${payChip(m) || chip('No statement')}${od ? ' ' + chip('Overdue', 'bad') : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">Nothing here.</div>'}
+     <td class="n">${m.status === 'none' ? '' : peso(m.total)}</td><td class="n">${num(m.paid) ? peso(m.paid) : ''}</td><td class="n"><b class="${num(m.balance) > 0 ? 'bad-t' : ''}">${m.status === 'none' ? '' : peso(m.balance)}</b></td><td>${payChip(m) || chip('No statement')}${od ? ' ' + chip('Overdue', 'bad') : ''} ${chip(EVENT_STATUS[e.status] || e.status, statusTone(e.status))}${tab === 'tobill' ? ` <button class="pri sm" data-act="billCreate" data-id="${e.id}" data-go="1">Bill now</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">Nothing here.</div>'}
    ${set ? `<details class="card mt"><summary>Statement and quotation settings <span class="small mut">— printed on every statement and quotation (owner only)</span></summary><form data-form="billSettings" class="mt">
      <label>Business address<input name="bill_address" value="${esc(set.bill_address)}"></label><label>Contact line<input name="bill_contact" value="${esc(set.bill_contact)}"></label>
      <label>Payment details (bank / GCash)<textarea name="pay_info" rows="3" placeholder="e.g. BDO Savings · Romualdo's Catering Services · 0000-0000-0000&#10;GCash 0917 000 0000 · J. Domingo">${esc(set.pay_info)}</textarea></label>
@@ -6278,6 +6285,8 @@ routes['c/billing'] = async arg => {
      <label>Default due date<select name="due_days">${[[0, 'On the event day'], [1, '1 day before the event'], [3, '3 days before'], [7, '7 days before']].map(([v, l]) => opt(v, l, num(set.due_days) === v)).join('')}</select></label>
      <div class="row end"><button class="pri">Save</button></div></form></details>` : ''}`;
 };
+document.addEventListener('input', e => { if (!e.target.matches('[data-archq]')) return; const q = e.target.value.trim().toLowerCase();
+  document.querySelectorAll('tr[data-q]').forEach(tr => tr.hidden = q && !tr.dataset.q.includes(q)); });
 FORMS.billSettings = async f => { await db.update('bill_settings', { bill_address: f.bill_address.trim(), bill_contact: f.bill_contact.trim(), pay_info: (f.pay_info || '').trim(), due_days: num(f.due_days), ...('quote_terms' in f ? { quote_terms: (f.quote_terms || '').trim() } : {}) }, { id: 1 }); toast('Saved'); refresh(); };
 document.addEventListener('click', e => { const tr = e.target.closest('tr.click[data-href]'); if (tr && !e.target.closest('a,button,input,select')) location.hash = tr.dataset.href; });
 
