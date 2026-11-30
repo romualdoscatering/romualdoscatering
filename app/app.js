@@ -25,7 +25,7 @@ const ROLES = [['manager', 'Manager', 'Oversees catering and the restaurant: app
   ['event_specialist', 'Event specialist', 'Bookings, inquiries and events: creates events'], ['coordinator', 'Coordinator', 'Runs events: menu, details, print (cannot create events)'],
   ['purchaser', 'Purchaser', 'Orders and buying'], ['storekeeper', 'Storekeeper', 'Stockist: receiving, stock counts, Kitchen stocks daily count'],
   ['head_chef', 'Head chef', 'Recipes, dish details and costing'], ['rnd_chef', 'R&D chef', 'Writes and costs recipes only'], ['chef', 'Chef', 'Kitchen work: event menus, prep (reads recipes)'],
-  ['driver', 'Driver', 'Delivery runs: loads, leaves, arrives, hands over'], ['utility', 'Utility', 'Cleaning checklists, equipment and breakage, non-food supplies'], ['cashier', 'Cashier', 'POS payments and Z-reading'], ['waiter', 'Waiter', 'View only: events, reservations, 86 list; marks guests arrived'], ['staff', 'Staff', 'POS orders; sees the 86 / running-low list']];
+  ['driver', 'Driver', 'Delivery runs: loads, leaves, arrives, hands over'], ['on_call', 'On-call', 'Reads the events and fills the after-event check'], ['utility', 'Utility', 'Cleaning checklists, equipment and breakage, non-food supplies'], ['cashier', 'Cashier', 'POS payments and Z-reading'], ['waiter', 'Waiter', 'View only: events, reservations, 86 list; marks guests arrived'], ['staff', 'Staff', 'POS orders; sees the 86 / running-low list']];
 const roleName = k => (ROLES.find(r => r[0] === k) || [k, k])[1];
 const chip = (label, tone) => `<span class="chip ${tone || ''}">${esc(label)}</span>`;
 const statusTone = s => ({ draft: 'mut', inquiry: 'mut', for_client_approval: 'warn', submitted: 'warn', confirmed: 'ok', approved: 'ok', in_prep: 'info', ordered: 'info', open: 'info', partly_received: 'warn', done: 'ok', received: 'ok', closed: 'mut', rejected: 'bad', cancelled: 'bad' }[s] || '');
@@ -189,7 +189,7 @@ function afterRender() {
 function renderShell(key) {
   requestAnimationFrame(fitHeader);
   const resPg = key === 'reservations', inRes = key.startsWith('r/') || (resPg && member('restaurant')), inCat = key.startsWith('c/') || (resPg && !inRes && member('catering'));
-  const nav = utilityOnly() ? [[P() + '/clean', 'Cleaning'], [P() + '/equipment', 'Equipment'], [P() + '/supplies', 'Supplies']] : inCat ? (waiterOnly() ? [['reservations', 'Reservations'], ['events', 'Events']] : driverOnly() ? [['c/runs', 'Runs'], ['c/equipment', 'Equipment'], ['c/production', 'Production']] : [['c/events', 'Events'], ...(runTeam() ? [['c/runs', 'Runs']] : []), ['c/production', 'Production'], ['c/inquiries', 'Inquiries'], ['c/requests', 'Purchasing'], ['c/stock', 'Stock'], ['c/equipment', 'Equipment'], ['c/clean', 'Cleaning'], ['c/recipes', 'Recipes'], ...(can('catering', 'manager', 'finance') ? [['c/billing', 'Billing']] : [])])
+  const nav = utilityOnly() ? [[P() + '/clean', 'Cleaning'], [P() + '/equipment', 'Equipment'], [P() + '/supplies', 'Supplies']] : inCat ? (waiterOnly() ? [['reservations', 'Reservations'], ['events', 'Events']] : onCallOnly() ? [['c/after', 'After-event checks'], ['events', 'Events board']] : driverOnly() ? [['c/runs', 'Runs'], ['c/equipment', 'Equipment'], ['c/production', 'Production']] : [['c/events', 'Events'], ...(runTeam() ? [['c/runs', 'Runs']] : []), ['c/production', 'Production'], ['c/inquiries', 'Inquiries'], ['c/requests', 'Purchasing'], ['c/stock', 'Stock'], ['c/equipment', 'Equipment'], ['c/clean', 'Cleaning'], ['c/recipes', 'Recipes'], ...(can('catering', 'manager', 'finance') ? [['c/billing', 'Billing']] : [])])
     : inRes ? (waiterOnly() ? [['reservations', 'Reservations'], ['r/kitchen', '86 & running low']]
       : resFront() ? [...(can('restaurant', 'cashier', 'staff') ? [['r/pos', 'POS']] : []), ...(can('restaurant', 'cashier') ? [['r/sales', 'Sales']] : []), ['reservations', 'Reservations'], ['r/kitchen', '86 & running low'], ['r/clean', 'Cleaning'], ...(can('restaurant', 'cashier', 'staff') ? [['r/requests', 'Requests']] : [])]
       : [['|', 'Service'], ['r/pos', 'POS'], ['r/kds', 'Kitchen screen'], ['r/sales', 'Sales'], ['reservations', 'Reservations'], ['|', 'Kitchen'], ['r/kitchen', 'Kitchen stocks'], ...(canProd() ? [['c/production', 'Production']] : []), ['r/clean', 'Cleaning'], ['|', 'Store'], ['r/requests', 'Purchasing'], ['r/stock', 'Store & par'], ['r/equipment', 'Equipment']]) : [];
@@ -341,6 +341,7 @@ const ICONS = {
   evs: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="M8 14h3v3H8z"/></svg>'
 };
 routes.home = async () => {
+  if (onCallOnly()) { setTimeout(() => location.replace('#/c/after'), 0); return ''; }
   const t = today(), tm = addDays(t, 1), hour = new Date(Date.now() + 8 * 3600e3).getUTCHours();
   const [fil, en] = GREET(hour), first = esc(nick());
   const doy = Math.floor((Date.parse(t) - Date.parse(t.slice(0, 4) + '-01-01')) / 864e5);
@@ -426,6 +427,76 @@ routes.events = async () => {
     <section class="evb-sec later"><h2>Upcoming <span class="evb-n">${later.length}</span><span class="evb-d">next ${BOARD_DAYS - 1} days</span></h2>
     ${later.length ? days.map(d => `<h4 class="evb-day">${esc(fmtLong(d))}</h4>${later.filter(e => e.event_date === d).map(e => boardCard(e, false)).join('')}`).join('') : '<div class="evb-empty">Nothing booked yet.</div>'}</section>`;
 };
+
+/* ================= AFTER-EVENT CHECK (on-call staff, coordinators, chefs, drivers, managers) ================= */
+const canCheck = () => isAdmin() || can('catering', 'on_call', 'coordinator', 'event_specialist', 'manager', 'chef', 'head_chef', 'driver');
+const LEFT_L = { none: 'None', little: 'A little', half: 'About half', most: 'Most of it' };
+const LEFT_TO = { client: 'Given to the client', brought_back: 'Brought back', staff: 'Given to staff', discarded: 'Thrown away' };
+const ISSUES = ['Arrived late', 'Food ran short', 'Client complained', 'Equipment broken or lost', 'Short on staff', 'Venue problem', 'Food quality'];
+const MOOD = { happy: 'Happy', ok: 'Okay', unhappy: 'Not happy' };
+async function evClientNames(evs) {
+  const ids = [...new Set(evs.map(e => e.client_id).filter(Boolean))], m = {};
+  if (ids.length) (await db.select('clients', { cols: 'id,name', in: { id: ids } }).catch(() => [])).forEach(c => m[c.id] = c.name);
+  return e => m[e.client_id] || e.sheet?.client || e.title || 'Event';
+}
+routes['c/after'] = async id => {
+  if (!canCheck()) return '<div class="card">The after-event check is for the on-call staff, coordinators, chefs, drivers and managers.</div>';
+  if (id) return afterForm(id);
+  const t = today();
+  let evs, checks;
+  try { [evs, checks] = await Promise.all([db.select('events', { gte: { event_date: addDays(t, -14) }, lte: { event_date: addDays(t, 1) }, order: [['event_date', false], ['serve_time']] }), db.select('event_checks', { cols: 'event_id,served_pax,filed_at,client_mood,equipment_ok' })]); }
+  catch (e) { return '<div class="card">The after-event check needs the latest database update (SQL 47).</div>'; }
+  evs = evs.filter(e => !['inquiry', 'draft', 'cancelled', 'for_client_approval'].includes(e.status));
+  const done = Object.fromEntries(checks.map(c => [c.event_id, c])), nm = await evClientNames(evs);
+  const card = e => { const c = done[e.id], future = e.event_date > t;
+    return `<a class="ac-row${c ? ' ok' : future ? '' : ' need'}" href="#/c/after/${e.id}"><div class="ac-d"><b>${new Date(e.event_date + 'T00:00:00+08:00').toLocaleDateString('en-PH', { day: 'numeric' })}</b><span>${new Date(e.event_date + 'T00:00:00+08:00').toLocaleDateString('en-PH', { month: 'short' })}</span></div>
+      <div class="ac-m"><b>${esc(nm(e))}</b><span>${[e.serve_time ? fmtHM(atMnl(e.event_date, e.serve_time.slice(0, 5))) : '', e.venue, e.pax ? e.pax + ' guests' : ''].filter(Boolean).map(esc).join(' · ')}</span></div>
+      <span class="ac-s">${c ? `Done${c.served_pax != null ? ' · ' + c.served_pax + ' served' : ''}` : future ? 'Tomorrow' : 'Fill in'}</span></a>`; };
+  const need = evs.filter(e => !done[e.id] && e.event_date <= t), rest = evs.filter(e => done[e.id] || e.event_date > t);
+  return `<div class="ac-wrap"><h1>After-event checks</h1>
+    <p class="mut">After each event, tap it and answer the questions: how many guests were served, the food left over, the equipment, and anything that happened. It takes about two minutes.</p>
+    <h2 class="ac-h">To fill in <span class="chip ${need.length ? 'warn' : 'ok'}">${need.length}</span></h2>
+    ${need.length ? need.map(card).join('') : '<p class="ok-t">All caught up. No events waiting for a check.</p>'}
+    ${rest.length ? `<h2 class="ac-h">Done and coming up</h2>${rest.map(card).join('')}` : ''}</div>`;
+};
+async function afterForm(id) {
+  const [[e], menu, [c]] = await Promise.all([db.select('events', { eq: { id } }), db.select('event_menu', { eq: { event_id: id }, order: [['sort'], ['course']] }), db.select('event_checks', { eq: { event_id: id } })]);
+  if (!e) return '<div class="card">Event not found.</div>';
+  const nm = (await evClientNames([e]))(e), x = c || {}, left = Object.fromEntries((x.food_left || []).map(f => [f.dish, f.level]));
+  const dishes = [...new Set(menu.map(m => m.dish_id ? S.dishById[m.dish_id]?.name : m.pack_id ? (S.packs.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : m.custom_name).filter(Boolean))];
+  const radio = (name, val, label, on) => `<label class="segb"><input type="radio" name="${name}" value="${esc(val)}"${on ? ' checked' : ''}><span>${esc(label)}</span></label>`;
+  return `<div class="ac-wrap"><p><a href="#/c/after">‹ After-event checks</a></p>
+   <form data-form="evCheck" data-id="${id}" data-dishes="${esc(JSON.stringify(dishes))}" class="ac-form">
+    <div class="ac-ev"><b>${esc(nm)}</b><span>${esc(fmtLong(e.event_date))}${e.venue ? ' · ' + esc(e.venue) : ''}</span><span>${e.pax ? 'Booked for ' + e.pax + ' guests' : ''}${e.kind ? ' · ' + esc(KIND[e.kind] || '') : ''}</span>${c ? `<span class="ok-t small">Filled ${esc(fmtT(c.filed_at))}${c.updated_at && c.updated_at !== c.filed_at ? ', updated ' + esc(fmtT(c.updated_at)) : ''}. You can still correct it.</span>` : ''}</div>
+    <section class="ac-q"><h3><i>1</i>How many guests were served?</h3>
+     <div class="row" style="gap:10px;flex-wrap:wrap"><input name="served" type="number" inputmode="numeric" min="0" max="5000" value="${x.served_pax ?? ''}" placeholder="Number" class="ac-num" required>${e.pax ? `<button type="button" class="ghost" data-same="${e.pax}">Same as booked (${e.pax})</button>` : ''}</div></section>
+    <section class="ac-q"><h3><i>2</i>Food left over</h3>
+     ${dishes.length ? dishes.map((d, i) => `<div class="ac-dish"><span>${esc(d)}</span><div class="segs">${Object.entries(LEFT_L).map(([k, l]) => radio('left' + i, k, l, (left[d] || 'none') === k)).join('')}</div></div>`).join('') : '<p class="small mut">No menu on this event. Write the leftovers in the notes below.</p>'}
+     <p class="ac-sub">Where did the leftover food go?</p><div class="segs wrap">${Object.entries(LEFT_TO).map(([k, l]) => radio('left_to', k, l, x.leftover_to === k)).join('')}${radio('left_to', '', 'No leftovers', !x.leftover_to && !!c)}</div></section>
+    <section class="ac-q"><h3><i>3</i>Did all the equipment come back in good condition?</h3>
+     <div class="segs">${radio('eq', 'yes', 'Yes, all complete', x.equipment_ok === true)}${radio('eq', 'no', 'No', x.equipment_ok === false)}</div>
+     <label class="ac-eqn"${x.equipment_ok === false ? '' : ' hidden'}>What is missing or broken?<textarea name="eq_note" rows="2" placeholder="e.g. 1 chafing dish lid missing, 2 glasses broken">${esc(x.equipment_note || '')}</textarea></label></section>
+    <section class="ac-q"><h3><i>4</i>Did anything happen? <small>Tap all that apply</small></h3>
+     <div class="segs wrap">${ISSUES.map(k => `<label class="segb chk"><input type="checkbox" name="issue" value="${esc(k)}"${(x.issues || []).includes(k) ? ' checked' : ''}><span>${esc(k)}</span></label>`).join('')}</div>
+     <textarea name="notes" rows="3" placeholder="Anything the office should know: what happened, what the client said, requests for next time">${esc(x.notes || '')}</textarea></section>
+    <section class="ac-q"><h3><i>5</i>How was the client at the end?</h3>
+     <div class="segs">${Object.entries(MOOD).map(([k, l]) => radio('mood', k, l, x.client_mood === k)).join('')}</div></section>
+    <div class="ac-save"><button class="pri big">${c ? 'Save changes' : 'Submit check'}</button></div>
+   </form></div>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-same]'); if (b) { const i = b.closest('form').served; i.value = b.dataset.same; } });
+document.addEventListener('change', e => { if (e.target.name === 'eq' && e.target.closest('.ac-form')) { const l = e.target.closest('form').querySelector('.ac-eqn'); l.hidden = e.target.value !== 'no'; if (!l.hidden) l.querySelector('textarea').focus(); } });
+
+// On the event page: the check, read-only, for the office
+function afterCard(e, c) {
+  if (!c) return e.event_date <= today() && !['cancelled', 'inquiry', 'draft'].includes(e.status) ? `<section class="card ac-card"><div class="row"><h2>After-event check</h2><span class="sp"></span>${canCheck() ? `<a class="btn pri" href="#/c/after/${e.id}">Fill in</a>` : ''}</div><p class="small mut">Not filled in yet.</p></section>` : '';
+  const left = (c.food_left || []).filter(f => f.level && f.level !== 'none');
+  return `<section class="card ac-card"><div class="row"><h2>After-event check</h2><span class="sp"></span><span class="small mut">${esc(fmtT(c.filed_at))}</span>${canCheck() ? `<a class="btn ghost sm" href="#/c/after/${e.id}">Edit</a>` : ''}</div>
+    <div class="kpis"><div><span>Guests served</span><b>${c.served_pax ?? '—'}</b><small>${e.pax ? 'booked ' + e.pax : ''}</small></div><div><span>Equipment</span><b class="${c.equipment_ok ? 'ok-t' : 'bad-t'}">${c.equipment_ok ? 'Complete' : 'Missing / broken'}</b><small>${esc(c.equipment_note || '')}</small></div>
+      <div><span>Client</span><b class="${c.client_mood === 'unhappy' ? 'bad-t' : c.client_mood === 'happy' ? 'ok-t' : ''}">${MOOD[c.client_mood] || '—'}</b></div></div>
+    <p><b>Food left over:</b> ${left.length ? left.map(f => `${esc(f.dish)} (${LEFT_L[f.level].toLowerCase()})`).join(', ') : 'none'}${c.leftover_to ? ' · ' + esc(LEFT_TO[c.leftover_to] || c.leftover_to).toLowerCase() : ''}</p>
+    ${(c.issues || []).length ? `<p><b>What happened:</b> ${c.issues.map(i => `<span class="chip warn">${esc(i)}</span>`).join(' ')}</p>` : ''}${c.notes ? `<p class="ac-notes">${esc(c.notes)}</p>` : ''}</section>`;
+}
 
 /* ================= EVENTS ================= */
 // The client is the headline; the event name is optional (shown only when it adds something)
@@ -596,6 +667,7 @@ routes['c/event'] = async id => {
     db.select('event_costing', { eq: { event_id: id } }).then(r => r[0]),
     db.select('event_extra_needs', { eq: { event_id: id } }),
   ]);
+  const check = await db.select('event_checks', { eq: { event_id: id } }).then(r => r[0]).catch(() => null);
   ev.contract_price = (await contractOf([ev.id]))[ev.id] ?? null;
   const B = await billBundle(ev, client);
   const names = await namesOf([ev.updated_by, ev.created_by]);
@@ -635,6 +707,7 @@ routes['c/event'] = async id => {
   ${canEdit ? sheetForm(ev, client) : ''}
   ${ev.ops_id ? `<p class="small mut" style="margin:0 0 8px">Moved from /ops${ev.sheet?.ops_ref ? ' (' + esc(ev.sheet.ops_ref) + ')' : ''} on Nov 28. Its billing and payments stay in /ops Billing.</p>` : ''}
   ${ev.booking_id || ev.sheet?.website_ref ? `<div class="alert info"><b>From a website inquiry</b>${ev.sheet?.website_ref ? ' (' + esc(ev.sheet.website_ref) + ')' : ''} · <a href="#/c/inquiry/${ev.booking_id}">see what the client sent</a>${ev.sheet?.date_missing ? '<br><b>The client gave no date</b> — a date two weeks ahead was used; set the real one under Edit details.' : ''}${ev.sheet?.notes ? `<br>Client notes: ${esc(ev.sheet.notes)}` : ''}${num(ev.sheet?.estimate?.total) ? `<br>Estimate shown to the client: ${peso(ev.sheet.estimate.total)}` : ''}</div>` : ''}
+  ${afterCard(ev, check)}
   <section class="card"><div class="row"><h2>Menu</h2><span class="sp"></span><span class="small mut">${menu.length} ${menu.length === 1 ? 'dish' : 'dishes'}${ev.kind === 'buffet' && ev.pax ? ` · buffet for ${ev.pax} guests` : ''}</span></div>
    ${byCourse.length ? `<div class="menu-grid">${byCourse.map(([c, l]) => `<div class="mcourse"><div class="mc-label">${esc(c)}</div><div class="mc-items">${sortMenu(l).map(m => { const d = S.dishById[m.dish_id];
      return `<div class="mline"><span class="mname">${esc(lineName(m))}</span>${c === 'Main' && d ? `<span class="mtag">${esc(d.category)}</span>` : ''} ${lineChip(m)}${m.note ? `<span class="mut small"> · ${esc(m.note)}</span>` : ''}<span class="sp"></span>${m.qty ? `<b>${fq(m.qty)} ${ev.kind === 'packs' ? 'packs' : 'trays'}</b>` : ''}${canMenu ? `<button class="x" title="Remove" data-act="rmMenu" data-id="${m.id}">✕</button>` : ''}</div>`; }).join('')}</div></div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
@@ -2636,13 +2709,15 @@ function posTile(m, o) {
 }
 function posRail(o, T, unsent) {
   const st = posStage(o), dine = o.kind === 'dine_in', settleHot = !dine || st === 'billing', paid = o.lines.length && posCash();
-  const tables = POS.tables?.some(t => isTbl(t));
+  const tables = POS.tables?.some(t => isTbl(t)), held = o.lines.filter(l => l.held && !l.sent_at).reduce((a, l) => a + num(l.qty), 0);
   return `<div class="p-rail">
     <button type="button" class="r-send${unsent ? ' hot' : ''}" data-act="posSend"${unsent ? '' : ' disabled'}><span>Send to kitchen</span>${unsent ? `<em>${fq(unsent)} new</em>` : '<small>All sent</small>'}</button>
-    <button type="button" class="r-btn${dine && st !== 'billing' && o.lines.length && !unsent ? ' next' : ''}" data-act="posPreBill"${o.lines.length ? '' : ' disabled'}>${st === 'ordering' ? 'Print bill' : 'Print bill again'}</button>
+    ${held ? `<button type="button" class="r-fire" data-act="posFire">Fire held <em>${fq(held)}</em></button>` : ''}
+    <button type="button" class="r-btn${dine && st !== 'billing' && o.lines.length && !unsent && !held ? ' next' : ''}" data-act="posPreBill"${o.lines.length ? '' : ' disabled'}>${st === 'ordering' ? 'Print bill' : 'Print bill again'}</button>
     <button type="button" class="r-btn${POS.tab === 'discount' ? ' on' : ''}" data-postab="discount">Guests &amp; Senior/PWD${o.seniors ? ` <em>${o.seniors}</em>` : ''}</button>
     ${dine ? `<button type="button" class="r-btn" ${tables ? 'data-pospick' : 'data-act="posTransfer"'}${o.id || o.lines.length ? '' : ' disabled'}>Transfer table</button>` : ''}
-    <button type="button" class="r-btn" data-act="posBill"${paid ? '' : ' disabled'}>Split / card</button>
+    <button type="button" class="r-btn" data-act="posSplit"${o.lines.reduce((a, l) => a + num(l.qty), 0) > 1 ? '' : ' disabled'}>Split check</button>
+    <button type="button" class="r-btn" data-act="posBill"${paid ? '' : ' disabled'}>Pay several ways</button>
     <button type="button" class="r-btn sm" data-act="kSlip" title="Print a kitchen slip on this tablet each time you tap Send">Kitchen slip: ${kSlipOn() ? 'On' : 'Off'}</button>
     ${o.id && (!o.lines.some(l => l.sent_at) || can('restaurant', 'manager')) ? '<button type="button" class="r-btn sm danger" data-act="posVoid">Void order</button>' : ''}
     <span class="sp"></span>
@@ -2664,7 +2739,7 @@ function posHtml() {
   const secs = [...new Set(priced.map(m => m.section))];
   const q = POS.q.trim().toLowerCase();
   const items = priced.filter(m => (q ? m.name.toLowerCase().includes(q) : POS.sec === 'All' || m.section === POS.sec));
-  const nItems = o.lines.reduce((a, l) => a + num(l.qty), 0), unsent = o.lines.filter(l => !l.sent_at).reduce((a, l) => a + num(l.qty), 0);
+  const nItems = o.lines.reduce((a, l) => a + num(l.qty), 0), unsent = o.lines.filter(l => !l.sent_at && !l.held).reduce((a, l) => a + num(l.qty), 0);
   const nextNo = o.order_no || (POS.open.reduce((a, x) => Math.max(a, x.order_no), 0) + 1);
   // All, no search: the menu's own sections as headings, in menu order (staff find dishes where the printed menu has them)
   const grid = q || POS.sec !== 'All' ? items.map(m => posTile(m, o)).join('')
@@ -2677,7 +2752,7 @@ function posHtml() {
        <label>Senior / PWD<span class="step"><button type="button" data-posstep="seniors|-1">−</button><b>${o.seniors}</b><button type="button" data-posstep="seniors|1">＋</button></span></label>
        <p class="small mut">${fq(POS.settings?.senior_pct ?? 20)}% off each Senior/PWD's share of the bill. Check their ID.</p></div>`,
     print: `<div class="ptab-grid two"><button type="button" class="pbtn" data-act="posPreBill"${o.lines.length ? '' : ' disabled'}>Print bill</button>
-       <button type="button" class="pbtn" data-act="posBill"${o.lines.length && posCash() ? '' : ' disabled'}>Card / split</button>${o.id && (!o.lines.some(l => l.sent_at) || can('restaurant', 'manager')) ? '<button type="button" class="pbtn danger" data-act="posVoid">✕ Void order</button>' : ''}<button type="button" class="pbtn" data-act="kSlip" title="Print a kitchen slip on this tablet each time you tap Send">Kitchen slip: ${kSlipOn() ? 'On' : 'Off'}</button></div>`
+       <button type="button" class="pbtn" data-act="posBill"${o.lines.length && posCash() ? '' : ' disabled'}>Pay several ways</button><button type="button" class="pbtn" data-act="posSplit"${nItems > 1 ? '' : ' disabled'}>Split check</button>${o.lines.some(l => l.held && !l.sent_at) ? '<button type="button" class="pbtn" data-act="posFire">Fire held dishes</button>' : ''}${o.id && (!o.lines.some(l => l.sent_at) || can('restaurant', 'manager')) ? '<button type="button" class="pbtn danger" data-act="posVoid">✕ Void order</button>' : ''}<button type="button" class="pbtn" data-act="kSlip" title="Print a kitchen slip on this tablet each time you tap Send">Kitchen slip: ${kSlipOn() ? 'On' : 'Off'}</button></div>`
   }[POS.tab] || '';
   const stage = posStage(o);
   return `<div class="pos2 pos3 pos4">
@@ -2698,7 +2773,7 @@ function posHtml() {
      <span class="who">${esc(first)}</span>${POS.shift ? '<span class="dr ok">Drawer open</span>' : posCash() ? '<button type="button" class="dr btn" data-act="posShift">Open drawer</button>' : '<span class="dr">Drawer closed</span>'}</div>
     ${POS.open.filter(x => x.id !== o.id).length ? `<div class="p-open">${POS.open.filter(x => x.id !== o.id).map(x => `<a href="#/r/pos/${x.id}" title="Switch to this order"><b>${x.table_no ? 'T' + esc(x.table_no) : '#' + x.order_no}</b>${KIND_I[x.kind]} ${peso(x.total).replace('.00', '')}</a>`).join('')}<a href="#/r/pos/new" class="new" title="New order">＋</a></div>` : ''}
     <div class="p-items"><span>${fq(nItems)} item${nItems === 1 ? '' : 's'}</span>${o.kind === 'dine_in' && o.lines.length ? `<span class="chip stg ${stage}">${stage === 'billing' ? 'Billing · bill printed' : stage === 'changed' ? 'Bill changed · print again' : 'Ordering'}</span>` : ''}${unsent && o.lines.some(l => l.sent_at) ? `<span class="chip warn">${fq(unsent)} not sent yet</span>` : ''}<span class="sp"></span>${o.lines.length && !o.lines.some(l => l.sent_at) ? '<button type="button" class="lnk" data-posclear>Clear order</button>' : ''}</div>
-    <div class="p-lines">${o.lines.length ? o.lines.map((l, i) => `<div class="pl ${l.sent_at ? 'sent' : ''}${POS.flash === l.dish_id && !l.sent_at ? ' flash' : ''}"><div class="pl-n" data-posnote="${i}"><b>${esc(l.name)}</b><small class="u">${peso(l.price).replace('.00', '')} each${l.sent_at ? ' · <span class="k">sent</span>' : ''}</small>${l.note ? `<small class="nt">✎ ${esc(l.note)}</small>` : '<small class="add">+ note</small>'}</div>
+    <div class="p-lines">${o.lines.length ? o.lines.map((l, i) => `<div class="pl ${l.sent_at ? 'sent' : ''}${l.held && !l.sent_at ? ' held' : ''}${POS.flash === l.dish_id && !l.sent_at ? ' flash' : ''}"><div class="pl-n" data-posnote="${i}"><b>${esc(l.name)}</b><small class="u">${peso(l.price).replace('.00', '')} each${l.sent_at ? ' · <span class="k">sent</span>' : ''}${!l.sent_at ? ` · <button type="button" class="hold${l.held ? ' on' : ''}" data-poshold="${i}" title="${l.held ? 'Held: Send skips it. Tap to release.' : 'Keep it from the kitchen until you tap Fire'}">${l.held ? 'Held' : 'Hold'}</button>` : ''}</small>${l.note ? `<small class="nt">✎ ${esc(l.note)}</small>` : '<small class="add">+ note</small>'}</div>
        <span class="step sm"><button type="button" data-posqty="${i}|-1" aria-label="One less">−</button><b>${fq(l.qty)}</b><button type="button" data-posqty="${i}|1" aria-label="One more">＋</button></span><span class="pl-a">${peso(num(l.qty) * num(l.price)).replace('.00', '')}</span></div>`).join('')
       : `<div class="p-tap"><div class="p-circle">${IC.plate(34)}</div><b>Tap a dish to start order #${nextNo}</b><span>${KIND_L[o.kind]}${o.kind === 'dine_in' ? ' · set the table above' : ''}</span></div>`}</div>
     ${posSum(o)}
@@ -2729,7 +2804,7 @@ async function posSave() {
   POS.busy = true; const v = POS.ver;
   try {
     const r = await db.rpc('pos_save', { p: { id: o.id, kind: o.kind, table_no: o.table_no, pax: o.pax, seniors: o.seniors, customer: o.customer, note: o.note,
-      lines: o.lines.map(l => ({ id: l.id || null, dish_id: l.dish_id, qty: num(l.qty), note: l.note || '' })) } });
+      lines: o.lines.map(l => ({ id: l.id || null, dish_id: l.dish_id, qty: num(l.qty), note: l.note || '', held: !!l.held && !l.sent_at })) } });
     const lines = await db.select('pos_lines', { eq: { order_id: r.id }, order: [['created_at']] });
     const wasNew = !o.id; POS.order = { ...r, lines }; POS.saved = Math.max(POS.saved, v);
     if (wasNew) { history.replaceState(null, '', '#/r/pos/' + r.id); POS.open = await db.select('pos_orders', { eq: { status: 'open' }, order: [['opened_at']] }); }
@@ -2751,8 +2826,9 @@ document.addEventListener('click', async e => {
   if (b.dataset.posnoteCash !== undefined) { const v = b.dataset.posnoteCash; POS.cash = v === 'exact' ? posTotals(o).total : v === '0' ? 0 : POS.cash + Number(v); return posPaint(); }
   if (b.dataset.posadd) { const m = POS.menu.find(x => x.dish_id === b.dataset.posadd), left = posLeft(m);
     if (left !== null && left <= 0 && !confirm(`${m.name} shows 0 portions left in the kitchen count. Add it anyway?`)) return;
-    const l = o.lines.find(x => x.dish_id === m.dish_id && !x.sent_at && !x.note);
+    const l = o.lines.find(x => x.dish_id === m.dish_id && !x.sent_at && !x.note && !x.held);
     if (l) l.qty = num(l.qty) + 1; else o.lines.push({ dish_id: m.dish_id, name: m.name, price: m.price, qty: 1 }); POS.flash = m.dish_id; POS.flashNew = true; clearTimeout(POS.ft); POS.ft = setTimeout(() => { POS.flash = null; document.querySelector('.pl.flash')?.classList.remove('flash'); }, 900); posPaint(); return posQueueSave(); }
+  if (b.dataset.poshold !== undefined) { const l = o.lines[b.dataset.poshold]; if (!l || l.sent_at) return; l.held = !l.held; posPaint(); return posQueueSave(); }
   if (b.dataset.posqty) { const [i, d] = b.dataset.posqty.split('|').map(Number), l = o.lines[i]; const nq = num(l.qty) + d;
     if (l.sent_at && d < 0 && !can('restaurant', 'manager')) return toast('This dish is already with the kitchen — ask a manager to reduce it.', true);
     if (nq <= 0) o.lines.splice(i, 1); else l.qty = nq; posPaint(); return posQueueSave(); }
@@ -2868,14 +2944,48 @@ ACT.posPreBill = async () => {
 };
 const kSlipOn = () => { try { return localStorage.getItem('rom-kslip') !== '0'; } catch (e) { return true; } };
 ACT.kSlip = () => { try { localStorage.setItem('rom-kslip', kSlipOn() ? '0' : '1'); } catch (e) {} toast(kSlipOn() ? 'Kitchen slips will print on Send' : 'Kitchen slips off: the kitchen screen gets the orders'); posPaint(); };
+function posTicket(o, lines, tag) {   // one slip per station (hot kitchen first, then drinks & desserts), on one print
+  const stOf = l => POS.menu.find(m => m.dish_id === l.dish_id)?.station || 'kitchen';
+  if (lines.length && kSlipOn()) posPrint(['kitchen', 'bar'].map(stn => lines.filter(l => stOf(l) === stn)).filter(g => g.length).map((g, i) => `${i ? '<div style="page-break-before:always"></div>' : ''}
+    <h2>${tag ? tag + ' · ' : ''}${stOf(g[0]) === 'bar' ? 'DRINKS & DESSERTS' : 'KITCHEN'} · ${o.table_no ? 'Table ' + esc(o.table_no) : KIND_L[o.kind]}</h2><p>Order #${o.order_no} · ${new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })} · ${esc(who())}</p><hr>
+    ${g.map(l => `<div class="tk"><b>${fq(l.qty)} × ${esc(l.name)}</b>${l.note ? `<div>→ ${esc(l.note)}</div>` : ''}</div>`).join('')}`).join(''));
+}
 ACT.posSend = async () => {
   const addon = POS.order.lines.some(l => l.sent_at), o = await posSave(); const lines = await db.rpc('pos_send', { p_order: o.id });
-  const stOf = l => POS.menu.find(m => m.dish_id === l.dish_id)?.station || 'kitchen';
-  // one slip per station (hot kitchen first, then drinks & desserts), on one print
-  if (lines.length && kSlipOn()) posPrint(['kitchen', 'bar'].map(stn => lines.filter(l => stOf(l) === stn)).filter(g => g.length).map((g, i) => `${i ? '<div style="page-break-before:always"></div>' : ''}
-    <h2>${addon ? 'ADD-ON · ' : ''}${stOf(g[0]) === 'bar' ? 'DRINKS & DESSERTS' : 'KITCHEN'} · ${o.table_no ? 'Table ' + esc(o.table_no) : KIND_L[o.kind]}</h2><p>Order #${o.order_no} · ${new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })} · ${esc(who())}</p><hr>
-    ${g.map(l => `<div class="tk"><b>${fq(l.qty)} × ${esc(l.name)}</b>${l.note ? `<div>→ ${esc(l.note)}</div>` : ''}</div>`).join('')}`).join(''));
-  toast(lines.length ? `Sent ${lines.length} item${lines.length === 1 ? '' : 's'} to the kitchen` : 'Nothing new to send'); POS.order.lines.forEach(l => l.sent_at = l.sent_at || new Date().toISOString()); posPaint();
+  posTicket(o, lines, addon ? 'ADD-ON' : '');
+  const held = POS.order.lines.filter(l => l.held && !l.sent_at).length;
+  toast(lines.length ? `Sent ${lines.length} item${lines.length === 1 ? '' : 's'} to the kitchen${held ? ` · ${held} held` : ''}` : 'Nothing new to send'); POS.order.lines.forEach(l => { if (!l.held) l.sent_at = l.sent_at || new Date().toISOString(); }); posPaint();
+};
+ACT.posFire = async () => {
+  const o = await posSave(); const lines = await db.rpc('pos_fire', { p_order: o.id });
+  posTicket(o, lines, 'FIRE');
+  toast(lines.length ? `Fired ${lines.length} held item${lines.length === 1 ? '' : 's'} to the kitchen` : 'Nothing held');
+  POS.order.lines.forEach(l => { if (l.held && !l.sent_at) { l.held = false; l.sent_at = new Date().toISOString(); } }); posPaint();
+};
+// Split check: choose how many of each dish move to a new bill on the same table
+ACT.posSplit = async () => {
+  const o = await posSave(); if (!o?.id) return;
+  const L = POS.order.lines, mv = L.map(() => 0);
+  const box = document.createElement('div'); box.className = 'modal split-m';
+  const draw = () => { const n = mv.reduce((a, q, i) => a + q * num(L[i].price), 0);
+    box.innerHTML = `<div class="card"><div class="row"><h2>Split check · ${o.table_no ? 'Table ' + esc(o.table_no) : '#' + o.order_no}</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+      <p class="small mut">Tap ＋ for each dish the other guest pays for. They move to a new bill on the same table; dishes already sent stay sent.</p>
+      <div class="sp-l">${L.map((l, i) => `<div class="sp-r${mv[i] ? ' on' : ''}"><span><b>${esc(l.name)}</b><small>${fq(l.qty)} on this bill · ${peso(l.price).replace('.00', '')} each</small></span>
+        <span class="step sm"><button type="button" data-mv="${i}|-1">−</button><b>${mv[i]}</b><button type="button" data-mv="${i}|1">＋</button></span></div>`).join('')}</div>
+      <div class="row" style="margin-top:12px;gap:10px;align-items:center"><label class="inline">Guests on the new bill <input type="number" min="1" max="99" value="${box.dataset.pax || 1}" data-spax style="width:70px"></label><span class="sp"></span><b>New bill ${peso(n)}</b></div>
+      <div class="row end mt"><button type="button" class="ghost" data-close>Cancel</button><button type="button" class="pri" data-go${mv.some(q => q) ? '' : ' disabled'}>Move to new bill</button></div></div>`; };
+  draw(); document.body.appendChild(box);
+  box.addEventListener('input', ev => { if (ev.target.matches('[data-spax]')) box.dataset.pax = ev.target.value; });
+  box.addEventListener('click', async ev => {
+    if (ev.target.closest('[data-close]') || ev.target === box) return box.remove();
+    const b = ev.target.closest('[data-mv]'); if (b) { const [i, d] = b.dataset.mv.split('|').map(Number); mv[i] = Math.max(0, Math.min(num(L[i].qty), mv[i] + d)); return draw(); }
+    if (ev.target.closest('[data-go]')) {
+      try { const n = await db.rpc('pos_split', { p_order: o.id, p_moves: L.map((l, i) => ({ id: l.id, qty: mv[i] })).filter(x => x.qty > 0), p_pax: Math.max(1, Math.round(num(box.dataset.pax || 1))) });
+        box.remove(); toast(`New bill #${n.order_no} for ${o.table_no ? 'table ' + o.table_no : 'this order'}: ${peso(n.total)}`);
+        go('#/r/pos/' + o.id); refresh(); }
+      catch (err) { toast(err.message, true); }
+    }
+  });
 };
 ACT.posBill = async () => {
   const o = await posSave(), t = num(o.total);
@@ -3356,7 +3466,9 @@ routes['r/sales'] = async arg => {
   const dayShifts = shifts.filter(s => (s.opened_at || '').slice(0, 10) <= d && (!s.closed_at || s.closed_at.slice(0, 10) >= addDays(d, -1)));
   const openShift = shifts.find(s => !s.closed_at), canVoidPaid = can('restaurant', 'manager');
   const diff = (a, b) => { const x = num(a) - num(b); return Math.abs(x) < 0.5 ? '<span class="ok-t">matches</span>' : `<span class="bad-t">${x > 0 ? '+' : ''}${peso(x)}</span>`; };
-  return `<div class="row wrap"><h1>Sales</h1><span class="sp"></span><label class="inline">Date <input type="date" value="${d}" max="${today()}" onchange="location.hash='#/r/sales/'+this.value"></label><button class="ghost" onclick="window.print()">Print</button></div>
+  const kitchen = await db.rpc('kitchen_sheet', { p_date: d }).catch(() => []);
+  SALES = { d, z, orders, paid, voids, open, top, dayShifts, reg, people, kitchen };
+  return `<div class="row wrap"><h1>Sales</h1><span class="sp"></span><label class="inline">Date <input type="date" value="${d}" max="${today()}" onchange="location.hash='#/r/sales/'+this.value"></label><button class="pri" data-act="closingReport">Closing report</button><button class="ghost" onclick="window.print()">Print this page</button></div>
    ${open.length ? `<div class="alert warn"><b>${open.length} order${open.length > 1 ? 's are' : ' is'} still open:</b> ${open.map(o => `<a href="#/r/pos/${o.id}">#${o.order_no}${o.table_no ? ' (T' + esc(o.table_no) + ')' : ''}</a>`).join(', ')}</div>` : ''}
    <div class="kpis"><div class="kpi"><span>Net sales</span><b>${peso(z.net)}</b></div><div class="kpi"><span>Service charge (staff)</span><b>${peso(z.service_charge)}</b></div><div class="kpi"><span>Orders · guests</span><b>${z.orders} · ${z.guests}</b></div><div class="kpi"><span>Average per guest</span><b>${z.guests ? peso(num(z.net) / z.guests) : '—'}</b></div></div>
    <div class="two"><section class="card"><h2>Summary</h2><table class="kv"><tbody>
@@ -3375,6 +3487,29 @@ routes['r/sales'] = async arg => {
      <div class="row end"><button class="pri">Save Z-reading</button></div></form>` : ''}
    ${orders.length ? `<details class="card"${canVoidPaid && paid.length ? ' open' : ''}><summary>All orders (${orders.length})</summary>${canVoidPaid && paid.length ? '<p class="small mut">To undo a paid sale (wrong item, customer cancelled), tap <b>Void</b> on its row.</p>' : ''}<div class="tw"><table><thead><tr><th>#</th><th>Type</th><th>Time</th><th class="n">Total</th><th>Paid by</th><th>Status</th>${canVoidPaid ? '<th></th>' : ''}</tr></thead><tbody>
      ${orders.map(o => `<tr><td>${o.order_no}</td><td>${KIND_L[o.kind]}${o.table_no ? ' · T' + esc(o.table_no) : ''}</td><td>${o.paid_at ? esc(new Date(o.paid_at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })) : ''}</td><td class="n">${peso(o.total)}</td><td>${['cash', 'gcash', 'card', 'charge'].filter(k => num(o['paid_' + k])).join(' + ')}${o.invoice_no ? `<div class="small mut">inv ${esc(o.invoice_no)}</div>` : ''}</td><td>${chip(o.status, o.status === 'paid' ? 'ok' : o.status === 'void' ? 'bad' : 'warn')}</td>${canVoidPaid ? `<td>${o.status === 'paid' ? `<button type="button" class="ghost sm danger" data-act="salesVoid" data-id="${o.id}" data-no="${o.order_no}" data-total="${num(o.total)}" data-cash="${num(o.paid_cash)}" data-open="${o.shift_id && o.shift_id === openShift?.id ? 1 : ''}">Void</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div></details>` : ''}`;
+};
+// One-page end-of-day report: sales by payment, drawer, voids, discounts, kitchen leftovers, signatures
+let SALES = null;
+ACT.closingReport = () => {
+  const X = SALES; if (!X) return; const z = X.z, d = X.d;
+  const t = s => s ? new Date(s).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '';
+  const disc = X.paid.filter(o => num(o.discount) > 0), card = X.paid.filter(o => num(o.paid_card) || num(o.paid_gcash) || num(o.paid_charge));
+  const kit = (X.kitchen || []).filter(k => num(k.beginning) || num(k.produced) || num(k.sold) || num(k.ending));
+  const row = (k, v, b) => `<tr><td>${b ? '<b>' + k + '</b>' : k}</td><td class="n">${b ? '<b>' + v + '</b>' : v}</td></tr>`;
+  const zr = X.reg ? [['Gross', 'gross'], ['Cash', 'cash'], ['GCash', 'gcash'], ['Card', 'card'], ['Charge', 'charge']].map(([l, k]) => X.reg[k] == null ? '' : `<tr><td>${l}</td><td class="n">${peso(X.reg[k])}</td><td class="n">${peso(z[k])}</td><td class="n">${Math.abs(num(X.reg[k]) - num(z[k])) < 0.5 ? 'matches' : '<b>' + peso(num(X.reg[k]) - num(z[k])) + '</b>'}</td></tr>`).join('') : '';
+  hrPrintDoc('Closing report ' + d, `<style>.cr2{display:grid;grid-template-columns:1fr 1fr;gap:8mm}h3{font-family:'Libre Baskerville',Georgia,serif;font-size:11.5pt;color:#1A2C54;margin:10px 0 4px;border-bottom:1px solid #c9cfdb;padding-bottom:2px}
+    td,th{padding:3px 4px;border-bottom:1px solid #e2e7f0;text-align:left;font-size:9.5pt}th{font-size:8.5pt;text-transform:uppercase;letter-spacing:.04em}.n{text-align:right}.sig div{flex:1;border-top:1px solid #1A2C54;padding-top:3px;font-size:9pt;margin-top:24px}h3,table{break-inside:avoid}</style><div class="hd"><div><b>Romualdo's</b><small>13 Juna Avenue, Juna Subdivision, Davao City</small></div><div style="text-align:right"><b>DAILY CLOSING REPORT</b><small>${fmtD(d)} · printed ${new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })}</small></div></div>
+    ${X.open.length ? `<p style="color:#b42318;font-weight:700">${X.open.length} order${X.open.length > 1 ? 's are' : ' is'} still open: ${X.open.map(o => '#' + o.order_no + (o.table_no ? ' (T' + esc(o.table_no) + ')' : '') + ' ' + peso(o.total)).join(', ')}. Settle or void before closing.</p>` : ''}
+    <div class="cr2"><div><h3>Sales</h3><table>${row('Orders · guests', z.orders + ' · ' + z.guests)}${row('Gross sales (before service charge)', peso(z.gross))}${row('Service charge (staff)', peso(z.service_charge))}${row('Senior / PWD discounts', '−' + peso(z.discounts))}${row('Net sales', peso(z.net), 1)}${row('Average per guest', z.guests ? peso(num(z.net) / z.guests) : '—')}</table>
+      <h3>Paid by</h3><table>${row('Cash', peso(z.cash))}${row('GCash', peso(z.gcash))}${row('Card', peso(z.card))}${row('Charge (to collect)', peso(z.charge))}${row('Total', peso(num(z.cash) + num(z.gcash) + num(z.card) + num(z.charge)), 1)}</table></div>
+     <div><h3>Cash drawer</h3>${X.dayShifts.length ? X.dayShifts.map(s => `<table>${row('Opened', t(s.opened_at) + ' · ' + esc(X.people[s.opened_by] || ''))}${row('Opening cash', peso(s.opening_cash))}${s.closed_at ? row('Expected cash', peso(s.expected_cash)) + row('Counted cash', peso(s.counted_cash)) + row(num(s.over_short) < 0 ? 'SHORT' : num(s.over_short) > 0 ? 'OVER' : 'Over / short', num(s.over_short) ? peso(Math.abs(num(s.over_short))) : 'exact', 1) + row('Closed', t(s.closed_at) + ' · ' + esc(X.people[s.closed_by] || '')) : row('Status', '<b style="color:#b42318">still open: count and close the drawer</b>')}</table>`).join('') : '<p class="small">No drawer opened.</p>'}
+      ${zr ? `<h3>Registered POS Z-reading</h3><table><thead><tr><th></th><th class="n">Z-reading</th><th class="n">App</th><th class="n">Difference</th></tr></thead><tbody>${zr}</tbody></table>${X.reg.or_from ? `<p class="small">Invoices ${esc(X.reg.or_from)} to ${esc(X.reg.or_to || '')}</p>` : ''}` : '<p class="small">Z-reading not entered in the app.</p>'}</div></div>
+    <h3>Voids (${X.voids.length})</h3>${X.voids.length ? `<table><thead><tr><th>#</th><th>Table / type</th><th class="n">Amount</th><th>Reason</th><th>By</th></tr></thead><tbody>${X.voids.map(o => `<tr><td>${o.order_no}</td><td>${o.table_no ? 'T' + esc(o.table_no) : KIND_L[o.kind]}</td><td class="n">${peso(o.total)}${o.paid_at ? ' (was paid)' : ''}</td><td>${esc(o.void_reason || '')}</td><td>${esc(X.people[o.voided_by] || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="small">None.</p>'}
+    <h3>Senior / PWD discounts (${disc.length})</h3>${disc.length ? `<table><thead><tr><th>#</th><th>Table / type</th><th class="n">Senior/PWD of guests</th><th class="n">Discount</th></tr></thead><tbody>${disc.map(o => `<tr><td>${o.order_no}</td><td>${o.table_no ? 'T' + esc(o.table_no) : KIND_L[o.kind]}</td><td class="n">${o.seniors} of ${o.pax}</td><td class="n">${peso(o.discount)}</td></tr>`).join('')}</tbody></table>` : '<p class="small">None.</p>'}
+    ${card.length ? `<h3>GCash, card and charge payments</h3><table><thead><tr><th>#</th><th class="n">GCash</th><th class="n">Card</th><th class="n">Charge</th><th>Reference</th></tr></thead><tbody>${card.map(o => `<tr><td>${o.order_no}</td><td class="n">${num(o.paid_gcash) ? peso(o.paid_gcash) : ''}</td><td class="n">${num(o.paid_card) ? peso(o.paid_card) : ''}</td><td class="n">${num(o.paid_charge) ? peso(o.paid_charge) : ''}</td><td>${esc(o.pay_ref || '')}</td></tr>`).join('')}</tbody></table>` : ''}
+    <h3>Kitchen count: dishes left</h3>${kit.length ? `<table><thead><tr><th>Dish</th><th class="n">Beginning</th><th class="n">Cooked</th><th class="n">Sold</th><th class="n">Pulled out</th><th class="n">Left</th></tr></thead><tbody>${kit.map(k => `<tr><td>${esc(k.name)}</td><td class="n">${fq(k.beginning)}</td><td class="n">${fq(k.produced)}</td><td class="n">${fq(k.sold)}</td><td class="n">${fq(k.pulled_out)}</td><td class="n"><b>${fq(k.ending)}</b></td></tr>`).join('')}</tbody></table>${kit.some(k => !k.saved) ? '<p class="small">Some dishes were not counted today; their numbers carry over from the last count.</p>' : ''}` : '<p class="small">No kitchen count for this day.</p>'}
+    ${X.top.length ? `<h3>Top sellers</h3><table><tbody>${X.top.slice(0, 10).map(x => `<tr><td>${esc(x.name)}</td><td class="n">${fq(x.qty)}</td><td class="n">${peso(x.amt)}</td></tr>`).join('')}</tbody></table>` : ''}
+    <div class="sig"><div>Prepared by (cashier)</div><div>Checked by (manager)</div><div>Received by</div></div>`);
 };
 FORMS.saveZ = async (f, el) => {
   const n = k => f[k] === '' ? null : num(f[k]);
@@ -3401,7 +3536,7 @@ ACT.posCloseShift = async () => {
 
 /* ================= PEOPLE (owner) ================= */
 // People & roles: new sign-ins first with a one-tap role, search and filters, select several to add or remove a role, one person per page
-const ROLE_GROUPS = [['Leads', ['manager', 'finance']], ['Events and delivery', ['event_specialist', 'coordinator', 'driver']], ['Kitchen', ['head_chef', 'rnd_chef', 'chef', 'utility']],
+const ROLE_GROUPS = [['Leads', ['manager', 'finance']], ['Events and delivery', ['event_specialist', 'coordinator', 'driver', 'on_call']], ['Kitchen', ['head_chef', 'rnd_chef', 'chef', 'utility']],
   ['Store', ['purchaser', 'storekeeper']], ['Front of house', ['cashier', 'waiter', 'staff']]];
 const WSL = { catering: 'Catering', restaurant: 'Restaurant' };
 const PP = { f: 'all', sel: new Set() };
@@ -4566,6 +4701,7 @@ async function autoSaveSheet(form) {
 const NONFOOD_CATS = ['Cleaning', 'Disposables & packaging', 'Paper & tissue', 'LPG & fuel', 'Kitchen supplies', 'Office & others'];
 const onlyRole = role => !isAdmin() && (S.me?.roles || []).length > 0 && (S.me.roles || []).every(r => r.role === role);
 const utilityOnly = () => onlyRole('utility');
+const onCallOnly = () => onlyRole('on_call');
 const equipTeamWs = ws => isAdmin() || (ws === 'catering' ? can('catering', 'manager', 'event_specialist', 'coordinator', 'storekeeper', 'head_chef', 'chef', 'driver', 'utility') : can('restaurant', 'manager', 'storekeeper', 'head_chef', 'chef', 'utility'));
 const equipBoss = ws => isAdmin() || can(ws, 'manager', 'head_chef', 'storekeeper');
 const supplyStaff = ws => isAdmin() || can(ws, 'utility', 'storekeeper', 'manager');
@@ -6103,3 +6239,17 @@ setInterval(checkVersion, 3 * 60 * 1000);
 document.addEventListener('visibilitychange', checkVersion);
 setTimeout(checkVersion, 15000);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && current === 'r/floor' && FL.draw) { FL.draw = null; flPaint(); } });
+
+// After-event check save (defined here, after FORMS exists)
+FORMS.evCheck = async (fd, form) => {
+  const id = form.dataset.id, dishes = JSON.parse(form.dataset.dishes || '[]'), v = n => form.querySelector(`[name="${n}"]:checked`)?.value;
+  const served = form.served.value;
+  if (served === '') throw new Error('Question 1: type how many guests were served.');
+  if (!v('eq')) throw new Error('Question 3: tap Yes or No for the equipment.');
+  if (v('eq') === 'no' && !form.eq_note.value.trim()) throw new Error('Question 3: write what is missing or broken.');
+  if (!v('mood')) throw new Error('Question 5: tap how the client was.');
+  const food = dishes.map((d, i) => ({ dish: d, level: v('left' + i) || 'none' }));
+  await db.upsert('event_checks', { event_id: id, served_pax: Math.round(num(served)), food_left: food, leftover_to: v('left_to') || null, equipment_ok: v('eq') === 'yes',
+    equipment_note: form.eq_note.value.trim() || null, issues: [...form.querySelectorAll('[name=issue]:checked')].map(i => i.value), client_mood: v('mood'), notes: form.notes.value.trim() || null }, 'event_id');
+  toast('After-event check saved. Salamat!'); go('#/c/after');
+};
