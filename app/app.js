@@ -4711,7 +4711,7 @@ FORMS.hrHol = async fd => { await db.upsert('hr_holidays', { day: fd['day'], nam
 ACT.hrHolDel = async el => { if (!confirm('Remove this holiday?')) return; await db.remove('hr_holidays', { day: el.dataset.d }); HR.data = null; refresh(); };
 
 // Printouts: payroll register (landscape), payslips (two per A4 page), signing sheet
-const HR_CSS = `*{box-sizing:border-box}body{font-family:Montserrat,Arial,sans-serif;color:#14213f;margin:0;font-size:10.5pt}
+const HR_CSS = `*{box-sizing:border-box}body{-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:Montserrat,Arial,sans-serif;color:#14213f;margin:0;font-size:10.5pt}
 .hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #1A2C54;padding-bottom:6px;margin-bottom:8px}.hd b{font-size:12.5pt}.hd small{display:block;color:#4a5568;font-size:9pt}
 table{width:100%;border-collapse:collapse}th,td{border:1px solid #b8c2d6;padding:4px 5px;text-align:left;vertical-align:top}th{background:#1A2C54;color:#fff;font-weight:600;font-size:9pt}
 td.n,th.n{text-align:right;white-space:nowrap}tfoot td{font-weight:700;background:#eef1f6}.sig{display:flex;gap:30px;margin-top:26px}.sig div{flex:1;border-top:1px solid #14213f;padding-top:4px;font-size:9.5pt}
@@ -4788,7 +4788,7 @@ routes.schedule = async arg => {
         <div class="row end" style="grid-column:1/-1"><button class="pri">Send request</button></div></form>
         <p class="small mut">Your colleague gets a poke and accepts or declines. Once they accept, both schedules change. No one else needs to approve.</p></details></section>` : ''}
     <section class="card"><div class="row sch-nav"><a class="btn ghost sm" href="#/schedule/${addDays(r.from, -step).slice(0, SCH.view === 'month' ? 8 : 10)}${SCH.view === 'month' ? '01' : ''}">‹</a><b>${title}</b><a class="btn ghost sm" href="#/schedule/${addDays(SCH.view === 'month' ? r.to : r.from, SCH.view === 'month' ? 1 : 7)}">›</a>
-      <span class="sp"></span>${edit && SCH.view === 'week' ? '<button type="button" class="ghost sm" data-act="schCopyWeek">Copy last week</button>' : ''}</div>
+      <span class="sp"></span>${edit && SCH.view === 'week' ? '<button type="button" class="ghost sm" data-act="schCopyWeek" data-weeks="1">Copy last week</button><button type="button" class="ghost sm" data-act="schCopyWeek" data-weeks="2" title="Copies the last two weeks onto this week and next week, for an A/B rotation">Copy last 2 weeks</button>' : ''}<button type="button" class="ghost sm" data-act="schPrint">Print</button></div>
       ${edit ? '<p class="small mut">Tap a box to set work hours or a day off. Grey boxes follow the person\'s usual pattern (Payroll → Staff pay).</p>' : ''}
       <div class="tw"><table class="sch-t ${SCH.view}"><thead><tr><th>Name</th>${days.map(d => `<th class="${dow(d) === 0 ? 'sun' : ''}${d === today() ? ' today' : ''}">${SCH.view === 'month' ? `${DAYN[dow(d)][0]}<br>${+d.slice(8)}` : `${DAYN[dow(d)]}<br>${+d.slice(8)}`}</th>`).join('')}</tr></thead><tbody>
       ${depts.map(dp => `<tr class="sch-dep"><td colspan="${days.length + 1}">${esc(dp)}</td></tr>${staff.filter(s => (s.dept || 'Others') === dp).map(s => `<tr class="${s.id === me ? 'me' : ''}"><td><b>${esc(s.name)}</b><div class="small mut">${esc(s.position || '')}</div></td>
@@ -4824,13 +4824,29 @@ FORMS.schSwap = async fd => {
   const id = await db.rpc('sched_swap_request', { p_to_emp: fd.to_emp, p_from_day: fd.from_day, p_to_day: fd.to_day || fd.from_day, p_note: fd.note || null });
   toast('Request sent. They will get a poke.'); refresh(); return id;
 };
-ACT.schCopyWeek = async () => {
-  const r = SCH.range, prevFrom = addDays(r.from, -7);
-  if (!confirm('Copy last week\'s schedule onto this week? Boxes you already set this week are replaced.')) return;
-  const prev = await db.select('sched', { gte: { day: prevFrom }, lte: { day: addDays(prevFrom, 6) } });
-  if (!prev.length) return toast('Nothing was set last week to copy.', true);
-  await db.upsert('sched', prev.map(p => ({ employee_id: p.employee_id, day: addDays(p.day, 7), kind: p.kind, start_at: p.start_at, end_at: p.end_at, note: null })), 'employee_id,day');
+ACT.schCopyWeek = async el => {
+  const n = +(el?.dataset.weeks || 1), r = SCH.range, prevFrom = addDays(r.from, -7 * n);
+  const what = n === 2 ? 'the last 2 weeks onto this week and next week' : "last week's schedule onto this week";
+  if (!confirm(`Copy ${what}? Boxes already set in ${n === 2 ? 'those two weeks' : 'this week'} are replaced.`)) return;
+  const prev = await db.select('sched', { gte: { day: prevFrom }, lte: { day: addDays(r.from, -1) } });
+  if (!prev.length) return toast(`Nothing was set in the last ${n === 2 ? '2 weeks' : 'week'} to copy.`, true);
+  await db.upsert('sched', prev.map(p => ({ employee_id: p.employee_id, day: addDays(p.day, 7 * n), kind: p.kind, start_at: p.start_at, end_at: p.end_at, note: null })), 'employee_id,day');
   HR.data = null; toast(`Copied ${prev.length} entries`); refresh();
+};
+// Print the week or month on one landscape page, to post in the kitchen
+ACT.schPrint = () => {
+  const D = SCH.data, r = SCH.range; if (!D) return;
+  const days = []; for (let d = r.from; d <= r.to; d = addDays(d, 1)) days.push(d);
+  const staff = D.staff || [], depts = [...new Set(staff.map(s => s.dept || 'Others'))], month = SCH.view === 'month';
+  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for romualdos.ph to print.', true);
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Schedule ${r.from} to ${r.to}</title><style>@page{size:A4 landscape;margin:8mm}body{font-family:Montserrat,Arial,sans-serif;color:#14213f;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    h1{font-size:15pt;margin:0 0 2px}p{margin:0 0 6px;font-size:9pt;color:#4a5568}table{width:100%;border-collapse:collapse;font-size:${month ? 7.5 : 10}pt}
+    th,td{border:1px solid #9aa6c2;padding:${month ? '2px 1px' : '5px 4px'};text-align:center}th{background:#1A2C54;color:#fff}td.n{text-align:left;white-space:nowrap;padding-left:5px}
+    td.off{background:#e6e8ee;color:#6b7280}tr.dep td{background:#f4f6fb;font-weight:700;text-align:left;font-size:8pt;letter-spacing:.05em}th.sun,td.sun{border-left:2px solid #1A2C54}</style></head><body>
+    <h1>ROMUALDO'S · Staff schedule</h1><p>${fmtD(r.from)} to ${fmtD(r.to)} · Printed ${fmtD(today())}. Swaps agreed in the app after printing are not shown; check the app for the latest.</p>
+    <table><thead><tr><th style="text-align:left">Name</th>${days.map(d => `<th class="${dow(d) === 1 ? 'sun' : ''}">${DAYN[dow(d)].slice(0, month ? 1 : 3)}<br>${+d.slice(8)}</th>`).join('')}</tr></thead><tbody>
+    ${depts.map(dp => `<tr class="dep"><td colspan="${days.length + 1}">${esc(dp).toUpperCase()}</td></tr>${staff.filter(s => (s.dept || 'Others') === dp).map(s => `<tr><td class="n">${esc(s.name)}</td>${days.map(d => { const c = schCell(s.id, d); return `<td class="${c?.kind === 'off' ? 'off' : ''}${dow(d) === 1 ? ' sun' : ''}">${c?.kind === 'off' ? 'OFF' : c?.start ? schT(c.start) + (c.end && !month ? '–' + schT(c.end) : '') : (month ? '' : 'Work')}</td>`; }).join('')}</tr>`).join('')}`).join('')}
+    </tbody></table><script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close();
 };
 // Home: this week at a glance, and swap requests waiting for you
 async function homeSched() {
