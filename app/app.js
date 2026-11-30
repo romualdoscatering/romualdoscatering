@@ -2639,8 +2639,8 @@ FORMS.addKDish = async f => {
 // Prices, service charge and Senior/PWD discounts are worked out by the database; paying adds the dishes to the kitchen's Sold.
 // The BIR invoice still comes from the registered POS — the slip printed here says so.
 const POS = { order: null, menu: [], sec: 'All', q: '', t: null, busy: false, settings: null, shift: null, tab: undefined, cash: 0, left: {}, drawer: false, search: false, ver: 0, saved: 0 };   // ver/saved: edits made vs. edits stored
-const KIND_L = { dine_in: 'Dine-in', take_out: 'Take-out', delivery: 'Delivery' };
-const KIND_I = { dine_in: IC.plate(16), take_out: IC.bag(16), delivery: IC.bike(16) };
+const KIND_L = { dine_in: 'Dine-in', take_out: 'Take-out', pick_up: 'Pick-up', delivery: 'Delivery' };
+const KIND_I = { dine_in: IC.plate(16), take_out: IC.bag(16), pick_up: IC.clock(16), delivery: IC.bike(16) };
 const PROT_C = { Chicken: '#e8a33d', Pork: '#d9577a', Beef: '#c2412d', 'Fish & Seafood': '#3b8fd9', 'Veggies and Produce': '#46a35a', 'Noodles & Pasta': '#9b6ad8', Rice: '#b8ab8a', Others: '#7d8597' };
 const posCan = () => can('restaurant', 'cashier', 'manager', 'staff');
 const posCash = () => can('restaurant', 'cashier', 'manager');
@@ -2769,7 +2769,7 @@ function posHtml() {
     <div id="posReady">${readyStrip()}</div>
     <div class="p-head"><div class="p-ono"><small>${o.id ? 'Order' : 'New order'}</small><b>#${nextNo}</b></div>
      <div class="p-kind">${Object.entries(KIND_L).map(([k, l]) => `<button type="button" class="${o.kind === k ? 'on' : ''}" data-poskind="${k}"><span>${KIND_I[k]}</span>${l}</button>`).join('')}</div></div>
-    <div class="p-meta">${o.kind === 'dine_in' ? `<label>Table<input data-posf="table_no" value="${esc(o.table_no || '')}" inputmode="numeric" placeholder="—"></label>${POS.tables?.some(t => isTbl(t)) ? '<button type="button" class="p-pick" data-pospick>Pick</button>' : ''}` : `<label class="wide">Name<input data-posf="customer" value="${esc(o.customer || '')}" placeholder="Customer"></label>`}
+    <div class="p-meta">${o.kind === 'dine_in' ? `<label>Table<input data-posf="table_no" value="${esc(o.table_no || '')}" inputmode="numeric" placeholder="—"></label>${POS.tables?.some(t => isTbl(t)) ? '<button type="button" class="p-pick" data-pospick>Pick</button>' : ''}` : `<label class="wide">Name<input data-posf="customer" value="${esc(o.customer || '')}" placeholder="Customer"></label>${o.kind !== 'take_out' ? `<label class="wide">${o.kind === 'delivery' ? 'Address' : 'Time'}<input data-posf="note" value="${esc(o.note || '')}" placeholder="${o.kind === 'delivery' ? 'Address / landmark, time' : 'Pick-up time, phone'}"></label>` : ''}`}
      <span class="who">${esc(first)}</span>${POS.shift ? '<span class="dr ok">Drawer open</span>' : posCash() ? '<button type="button" class="dr btn" data-act="posShift">Open drawer</button>' : '<span class="dr">Drawer closed</span>'}</div>
     ${POS.open.filter(x => x.id !== o.id).length ? `<div class="p-open">${POS.open.filter(x => x.id !== o.id).map(x => `<a href="#/r/pos/${x.id}" title="Switch to this order"><b>${x.table_no ? 'T' + esc(x.table_no) : '#' + x.order_no}</b>${KIND_I[x.kind]} ${peso(x.total).replace('.00', '')}</a>`).join('')}<a href="#/r/pos/new" class="new" title="New order">＋</a></div>` : ''}
     <div class="p-items"><span>${fq(nItems)} item${nItems === 1 ? '' : 's'}</span>${o.kind === 'dine_in' && o.lines.length ? `<span class="chip stg ${stage}">${stage === 'billing' ? 'Billing · bill printed' : stage === 'changed' ? 'Bill changed · print again' : 'Ordering'}</span>` : ''}${unsent && o.lines.some(l => l.sent_at) ? `<span class="chip warn">${fq(unsent)} not sent yet</span>` : ''}<span class="sp"></span>${o.lines.length && !o.lines.some(l => l.sent_at) ? '<button type="button" class="lnk" data-posclear>Clear order</button>' : ''}</div>
@@ -3232,6 +3232,7 @@ function posFloorHtml() {
   if (!areas.includes(POS.area)) POS.area = areas[0];
   const board = READY.board, pick = POS.pick;
   return `${pick ? `<div class="fl-pick">Tap the table for order #${POS.order.order_no || 'new'}<button type="button" data-posview="menu">Cancel</button></div>` : ''}
+    ${pick ? '' : posFloatHtml(items, board)}
     ${floorCanvas(items, POS.area, t => {
       if (isWall(t)) return '';
       if (t.kind === 'label') return `<span>${esc(t.label)}</span>`;
@@ -3241,6 +3242,40 @@ function posFloorHtml() {
         <small>${s.st === 'free' ? 'Free' : `${FL_ST[s.st]} · ${s.os.reduce((a, x) => a + (num(x.pax) || 0), 0) || '?'} pax${s.os.length > 1 ? ' · ' + s.os.length + ' bills' : ''}`}</small>
         ${s.st !== 'free' ? `<small class="ft-x">${peso(s.total).replace('.00', '')} · ${s.mins}m</small>` : ''}</button>`; })}`;
 }
+// Floating tables: open orders that aren't on a table of the floor plan (a custom spot, take-out, pick-up, delivery)
+function posFloats(items) {
+  const fixed = new Set(items.filter(t => isTbl(t)).map(t => t.label.trim().toLowerCase()));
+  return (POS.open || []).filter(o => o.kind !== 'dine_in' || !o.table_no || !fixed.has(String(o.table_no).trim().toLowerCase()));
+}
+function posFloatHtml(items, board) {
+  const fl = posFloats(items);
+  return `<div class="fl-float"><span class="ff-t">Floating</span>
+    ${fl.map(o => { const ts = (board?.tickets || []).filter(t => t.order_id === o.id);
+      let st = ts.some(t => t.ready_at && !t.served_at) ? 'ready' : ts.some(t => !t.ready_at) ? 'cooking' : ts.length ? 'eating' : 'seated';
+      if (posStage(o) === 'billing') st = 'billing';
+      const name = o.kind === 'dine_in' ? (o.table_no || 'No table') : (o.customer || KIND_L[o.kind]);
+      const mins = Math.max(0, Math.floor((Date.now() - new Date(o.opened_at).getTime()) / 60000));
+      return `<a class="ff st-${st}" href="#/r/pos/${o.id}" title="${esc(KIND_L[o.kind])} · order #${o.order_no}"><span class="ff-k">${KIND_I[o.kind]}</span><span class="ff-n"><b>${esc(name)}</b><small>#${o.order_no} · ${num(o.total) ? peso(o.total).replace('.00', '') : 'empty'} · ${mins}m</small></span></a>`; }).join('')}
+    <button type="button" class="ff-add" data-act="posFloatNew">＋ Floating table</button></div>`;
+}
+ACT.posFloatNew = () => {
+  const box = document.createElement('div'); box.className = 'modal pax-ask float-ask';
+  const types = [['spot', 'Custom spot', 'Dine-in somewhere not on the floor plan'], ['take_out', 'Take-out', 'Waiting at the counter'], ['pick_up', 'Pick-up', 'Ordered ahead, collects later'], ['delivery', 'Delivery', 'We bring it to them']];
+  let ty = 'spot';
+  const draw = () => { box.innerHTML = `<form class="card"><div class="row"><h2>Floating table</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <div class="ft-types">${types.map(([k, l, d]) => `<button type="button" class="${ty === k ? 'on' : ''}" data-ty="${k}"><b>${l}</b><small>${d}</small></button>`).join('')}</div>
+    <label>${ty === 'spot' ? 'Where are they seated?' : 'Customer name'}<input name="nm" required maxlength="40" autocomplete="off" placeholder="${ty === 'spot' ? 'e.g. Garden, Function room, Lobby 2' : 'e.g. Ms. Santos'}"></label>
+    ${ty === 'spot' ? '<label>How many guests?<input name="pax" type="number" min="1" max="99" inputmode="numeric" required></label>' : `<label>${ty === 'delivery' ? 'Address / landmark and time' : ty === 'pick_up' ? 'Pick-up time and phone (optional)' : 'Note (optional)'}<input name="note" maxlength="120" autocomplete="off"></label>`}
+    <div class="row end mt"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Start order</button></div></form>`;
+    box.querySelector('[name=nm]').focus(); };
+  document.body.appendChild(box); draw();
+  box.addEventListener('click', ev => { if (ev.target.closest('[data-close]') || ev.target === box) return box.remove(); const b = ev.target.closest('[data-ty]'); if (b) { ty = b.dataset.ty; draw(); } });
+  box.addEventListener('submit', ev => { ev.preventDefault(); const f = ev.target, nm = f.nm.value.trim(); if (!nm) return;
+    if (ty === 'spot' && !(num(f.pax.value) >= 1)) return toast('Enter the number of guests.', true);
+    box.remove(); if (POS.order.id || POS.order.lines.length) history.replaceState(null, '', '#/r/pos/new');
+    POS.order = ty === 'spot' ? { ...posBlank(), table_no: nm, pax: Math.round(num(f.pax.value)) } : { ...posBlank(), kind: ty, customer: nm, note: f.note?.value.trim() || '' };
+    POS.cash = 0; POS.saved = POS.ver; POS.view = 'menu'; posPaint(); toast(ty === 'spot' ? `${nm}: tap the dishes` : `${KIND_L[ty]} for ${nm}: tap the dishes`); });
+};
 function posFloorBar() {
   const areas = floorAreas(POS.tables || []);
   return `${areas.length > 1 ? `<div class="p-tabs">${areas.map(a => `<button type="button" class="${POS.area === a ? 'on' : ''}" data-posarea="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : `<span class="fl-title">Tables${POS.layout && POS.layout !== 'Default' ? ' · ' + esc(POS.layout) : ''}</span>`}
