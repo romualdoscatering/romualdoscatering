@@ -384,7 +384,8 @@ function boardSendOff(e) {
 }
 // Mark an event done (served / handed over / picked up): event specialist, coordinator, manager, cashier, owner. Tap again to undo.
 const canDone = () => isAdmin() || can('catering', 'event_specialist', 'coordinator', 'manager') || canAny('manager', 'cashier');
-const doneBtn = (e, sz = '') => !canDone() || ['closed', 'cancelled'].includes(e.status) || (e.status !== 'done' && NOT_APPROVED.includes(e.status)) ? ''
+// Mark done appears from the day of the event (not for upcoming events); Undo done stays available
+const doneBtn = (e, sz = '') => !canDone() || ['closed', 'cancelled'].includes(e.status) || (e.status !== 'done' && (NOT_APPROVED.includes(e.status) || (e.event_date && e.event_date > today()))) ? ''
   : e.status === 'done' ? `<button type="button" class="ghost ${sz} ev-undone" data-act="evDone" data-id="${e.id}" data-done="0" title="Undo: put the event back to its earlier status">Undo done</button>`
   : `<button type="button" class="ok ${sz} ev-done" data-act="evDone" data-id="${e.id}" data-done="1" title="The event is finished: served, delivered or picked up">Mark done</button>`;
 function boardCard(e, open) {
