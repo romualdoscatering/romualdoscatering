@@ -1776,8 +1776,12 @@ const pnum=x=>Number(String(x||"").replace(/[^\d.]/g,""))||0;
 /* A dish line is "Name | price", or with sizes "Name | Whole cake: 2,200; Box of 6: 450; Box of 12: 850".
    opts = every size listed (sizes without a price are kept for the editor but hidden from customers). */
 // House signature dishes: shown with our name and a small Signature tag (display only; the dish keeps its menu name)
-const SIGNATURE=[[/^(romualdo'?s\s+)?tuna bicol express\b/i,"Romualdo's Tuna Bicol Express"]];
-function dn(n){const t=String(n||"");for(const [re,full] of SIGNATURE)if(re.test(t))return `${esc(t.replace(re,full))}<span class="sig-b" title="One of Romualdo's signature dishes">Signature</span>`;return esc(t)}
+const SIGNATURE=[
+  [/^(romualdo'?s\s+)?tuna bicol express\b/i, "Romualdo's Tuna Bicol Express"],
+  [/^oxtail kare[- ]?kare\b/i, null], [/^pork pata kare[- ]?kare\b/i, null], [/^(3|three)[- ]cheese caldereta\b/i, null],
+  [/^chicken teriyaki\b/i, null], [/^chicken inasal\b/i, null], [/^(signature\s+)?baked lasagna\b/i, 'Baked Lasagna'],
+  [/^baked (creamy )?spaghetti\b/i, null], [/^lumpia ubod\b/i, null]];
+function dn(n){const t=String(n||"");for(const [re,full] of SIGNATURE)if(re.test(t))return `${esc(full?t.replace(re,full):t)}<span class="sig-b" title="One of Romualdo's signature dishes">Signature</span>`;return esc(t)}
 function trayItems(k,all){return String(state.about["tray_"+k]||"").split("\n").map(l=>{const m=l.split("|");const name=(m[0]||"").trim();if(!name)return null;const rest=(m[1]||"").trim();
   if(rest.includes(":")){const opts=rest.split(";").map(o=>{const i=o.lastIndexOf(":");return {label:o.slice(0,i).trim(),price:pnum(o.slice(i+1))}}).filter(o=>o.label&&(all||o.price>0));if(!opts.length&&!all)return null;return {name,price:(opts.find(o=>o.price>0)||opts[0]||{price:0}).price,opts}}
   return {name,price:pnum(rest),opts:[]}}).filter(Boolean)}

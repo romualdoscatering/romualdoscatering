@@ -2295,8 +2295,12 @@ document.addEventListener('change', async e => {
 /* ================= QUOTATIONS (from an inquiry, editable, printable) ================= */
 // The quote lives on the inquiry (bookings.quote). Same lines as a statement: rate × qty, qty blank = per guest.
 // House signature dishes: guest-facing name on bills, receipts, quotations and statements; a Signature tag on the POS tile
-const SIGNATURE = [[/^(romualdo'?s\s+)?tuna bicol express\b/i, "Romualdo's Tuna Bicol Express"]];
-const gname = n => { const t = String(n || ''); for (const [re, full] of SIGNATURE) if (re.test(t)) return t.replace(re, full); return t; };
+const SIGNATURE = [
+  [/^(romualdo'?s\s+)?tuna bicol express\b/i, "Romualdo's Tuna Bicol Express"],
+  [/^oxtail kare[- ]?kare\b/i, null], [/^pork pata kare[- ]?kare\b/i, null], [/^(3|three)[- ]cheese caldereta\b/i, null],
+  [/^chicken teriyaki\b/i, null], [/^chicken inasal\b/i, null], [/^(signature\s+)?baked lasagna\b/i, 'Baked Lasagna'],
+  [/^baked (creamy )?spaghetti\b/i, null], [/^lumpia ubod\b/i, null]];
+const gname = n => { const t = String(n || ''); for (const [re, full] of SIGNATURE) if (re.test(t)) return full ? t.replace(re, full) : t; return t; };
 const isSig = n => SIGNATURE.some(([re]) => re.test(String(n || '')));
 function quoteLines(b) {
   const p = b.payload || {}, pl = p.plan || {}, es = p.estimate || {}, ev = p.event || {}, pax = num(ev.pax || b.pax);
