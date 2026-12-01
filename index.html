@@ -719,6 +719,7 @@ footer{background:var(--wine);color:#F3E7D3;border-top:4px solid var(--gold)}foo
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .summary .line small{display:block;font-size:11.5px;opacity:.75;font-weight:400}.summary .line.svc span:last-child{text-align:right}
 .svc-note{font-size:12.5px;margin:8px 0 0;opacity:.85}
+.sig-b{display:inline-block;margin-left:7px;padding:1px 7px 0;border-radius:999px;background:#E89908;color:#1A2C54;font:700 9.5px/1.6 Montserrat,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;vertical-align:2px;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -1232,7 +1233,7 @@ function viewPackages(){
 function slotOptions(p,slot){
   const chosen=state.pkgSel[slot.id]||[];
   return slot.cats.map(cat=>`${slot.cats.length>1?`<div class="sub">${esc(COURSES[cat])}</div>`:""}
-    <div class="chips">${MENU[p.list][cat].map(d=>{const k=cat+"|"+d;return `<button class="chip" data-slot="${slot.id}" data-k="${esc(k)}" aria-pressed="${chosen.includes(k)}">${esc(d)}</button>`}).join("")}</div>`).join("");
+    <div class="chips">${MENU[p.list][cat].map(d=>{const k=cat+"|"+d;return `<button class="chip" data-slot="${slot.id}" data-k="${esc(k)}" aria-pressed="${chosen.includes(k)}">${dn(d)}</button>`}).join("")}</div>`).join("");
 }
 function pkgSelCount(p){return p.slots.reduce((a,s)=>a+Math.min(s.n,(state.pkgSel[s.id]||[]).length),0)}
 function pkgTotalDishes(p){return p.slots.reduce((a,s)=>a+s.n,0)}
@@ -1265,7 +1266,7 @@ function viewChoose(){
 function pkgSummary(p){
   const e=pkgEstimate(p);
   const list=state.chefPick?`<p style="font-size:13px;margin:8px 0 0">Chef will recommend your menu.</p>`:
-    `<ol>${p.slots.flatMap(s=>(state.pkgSel[s.id]||[]).map(k=>{const [c,d]=k.split("|");return `<li>${esc(d)} <small>· ${esc(COURSES[c])}</small></li>`})).join("")||"<li style='list-style:none;margin-left:-18px;opacity:.7'>No dishes chosen yet</li>"}</ol>`;
+    `<ol>${p.slots.flatMap(s=>(state.pkgSel[s.id]||[]).map(k=>{const [c,d]=k.split("|");return `<li>${dn(d)} <small>· ${esc(COURSES[c])}</small></li>`})).join("")||"<li style='list-style:none;margin-left:-18px;opacity:.7'>No dishes chosen yet</li>"}</ol>`;
   return `<div class="box">
     <h3>Your estimate</h3>
     <div class="line"><span>Package</span><span>${p.name}</span></div>
@@ -1292,7 +1293,7 @@ function viewCustom(){
     const picked=[...state.custom].filter(k=>k.split("|")[1]===cat).length;
     return `<div class="panel">
       <h3>${esc(COURSES[cat])}<span class="count">${picked?picked+" selected · ":""}${courseFrom(t,cat)}</span></h3>
-      <div class="chips">${MENU[t][cat].map(d=>{const k=`${t}|${cat}|${d}`;return `<button class="chip" data-ck="${esc(k)}" aria-pressed="${state.custom.has(k)}">${esc(d)}${dishRate(t,cat,d)!==rate(t,cat)?` <span class="p">${peso(dishRate(t,cat,d))}</span>`:""}</button>`}).join("")}
+      <div class="chips">${MENU[t][cat].map(d=>{const k=`${t}|${cat}|${d}`;return `<button class="chip" data-ck="${esc(k)}" aria-pressed="${state.custom.has(k)}">${dn(d)}${dishRate(t,cat,d)!==rate(t,cat)?` <span class="p">${peso(dishRate(t,cat,d))}</span>`:""}</button>`}).join("")}
         ${[...state.custom].filter(k=>k.startsWith("request|"+cat+"|")).map(k=>`<button class="chip req" data-ck="${esc(k)}" aria-pressed="true" title="Remove this request">✎ ${esc(k.split("|").slice(2).join("|"))} <span class="x">✕</span></button>`).join("")}</div>
       <div class="req-add"><label class="sr" for="rq-${cat}">Request ${/^[aeiou]/i.test(COURSES[cat])?"an":"a"} ${esc(COURSES[cat].toLowerCase())} dish not on the list</label><input id="rq-${cat}" data-rq="${cat}" maxlength="80" placeholder="Don't see it? Type a ${esc(COURSES[cat].toLowerCase())} dish you'd like…" autocomplete="off"><button class="btn small ghost" data-rqadd="${cat}">＋ Request</button></div>
     </div>`}).join("");
@@ -1774,6 +1775,9 @@ function viewHome(){
 const pnum=x=>Number(String(x||"").replace(/[^\d.]/g,""))||0;
 /* A dish line is "Name | price", or with sizes "Name | Whole cake: 2,200; Box of 6: 450; Box of 12: 850".
    opts = every size listed (sizes without a price are kept for the editor but hidden from customers). */
+// House signature dishes: shown with our name and a small Signature tag (display only; the dish keeps its menu name)
+const SIGNATURE=[[/^(romualdo'?s\s+)?tuna bicol express\b/i,"Romualdo's Tuna Bicol Express"]];
+function dn(n){const t=String(n||"");for(const [re,full] of SIGNATURE)if(re.test(t))return `${esc(t.replace(re,full))}<span class="sig-b" title="One of Romualdo's signature dishes">Signature</span>`;return esc(t)}
 function trayItems(k,all){return String(state.about["tray_"+k]||"").split("\n").map(l=>{const m=l.split("|");const name=(m[0]||"").trim();if(!name)return null;const rest=(m[1]||"").trim();
   if(rest.includes(":")){const opts=rest.split(";").map(o=>{const i=o.lastIndexOf(":");return {label:o.slice(0,i).trim(),price:pnum(o.slice(i+1))}}).filter(o=>o.label&&(all||o.price>0));if(!opts.length&&!all)return null;return {name,price:(opts.find(o=>o.price>0)||opts[0]||{price:0}).price,opts}}
   return {name,price:pnum(rest),opts:[]}}).filter(Boolean)}
@@ -1801,11 +1805,11 @@ function viewTrays(){
       <ul>${list.map(i=>{const base=c.k+"|"+i.name;
         if(i.opts.length){const sz=state.traySize[base]&&i.opts.find(o=>o.label===state.traySize[base])?state.traySize[base]:i.opts[0].label,o=i.opts.find(x=>x.label===sz),key=base+"|"+sz,q=state.trayCart[key]||0;
           const inCart=i.opts.map(x=>[x,state.trayCart[base+"|"+x.label]||0]).filter(x=>x[1]);
-          return `<li class="${inCart.length?"in":""} has-sz"><span>${esc(i.name)}</span><i></i><b>₱${o.price.toLocaleString("en-PH")}</b>
+          return `<li class="${inCart.length?"in":""} has-sz"><span>${dn(i.name)}</span><i></i><b>₱${o.price.toLocaleString("en-PH")}</b>
           ${q?`<span class="stp"><button data-tq="${esc(key)}" data-d="-1" aria-label="Remove one">−</button><em>${q}</em><button data-tq="${esc(key)}" data-d="1" aria-label="Add one more">＋</button></span>`:`<button class="add" data-tq="${esc(key)}" data-d="1" aria-label="Add ${esc(i.name)}, ${esc(sz)}">＋</button>`}
           <select class="sz" data-tsz="${esc(base)}" aria-label="Size for ${esc(i.name)}">${i.opts.map(x=>`<option value="${esc(x.label)}" ${x.label===sz?"selected":""}>${esc(x.label)} · ₱${x.price.toLocaleString("en-PH")}</option>`).join("")}</select>
           ${inCart.length?`<small class="sz-in">In your order: ${inCart.map(([x,n])=>`${n} × ${esc(x.label)}`).join(", ")}</small>`:""}</li>`}
-        const key=base,q=state.trayCart[key]||0;return `<li class="${q?"in":""}"><span>${esc(i.name)}</span><i></i><b>${i.price?"₱"+i.price.toLocaleString("en-PH"):""}</b>
+        const key=base,q=state.trayCart[key]||0;return `<li class="${q?"in":""}"><span>${dn(i.name)}</span><i></i><b>${i.price?"₱"+i.price.toLocaleString("en-PH"):""}</b>
         ${q?`<span class="stp"><button data-tq="${esc(key)}" data-d="-1" aria-label="Remove one ${esc(i.name)}">−</button><em>${q}</em><button data-tq="${esc(key)}" data-d="1" aria-label="Add one more ${esc(i.name)}">＋</button></span>`:`<button class="add" data-tq="${esc(key)}" data-d="1" aria-label="Add ${esc(i.name)}">＋</button>`}</li>`}).join("")}</ul>
       ${c.items.length>SHOW&&state.trayCat==="all"?`<button class="more" data-tmore="${c.k}">${open?"Show less ▴":`See all ${c.items.length} ▾`}</button>`:""}</div></section>`}).join("")}</div>
   ${trayOrderHtml()}
@@ -1889,7 +1893,7 @@ function trayOrderHtml(){
     ${d.saved?"":`<p class="formmsg">We couldn't reach our server just now, so please send us this reference by Messenger or call ${esc(ph)}.</p>`}
     <div class="tray-order-b" style="margin-top:10px">${fb?`<a class="soc fb" href="${esc(fb)}" target="_blank" rel="noopener">${ICON_FB}<span>Message us</span></a>`:""}<button class="btn ghost" id="trayNew">Start a new order</button></div></div></section>`}
   const minD=phDate(TRAY_LEAD_DAYS);
-  const lines=L.length?`<table class="tray-sum"><tbody>${L.map(l=>`<tr><td>${esc(l.name)}<div class="hint">${esc(l.label)} · ${peso(l.price)} each</div></td><td class="q"><span class="stp"><button data-tq="${esc(l.key)}" data-d="-1">−</button><em>${l.qty}</em><button data-tq="${esc(l.key)}" data-d="1">＋</button></span></td><td class="n">${peso(l.price*l.qty)}</td></tr>`).join("")}</tbody>
+  const lines=L.length?`<table class="tray-sum"><tbody>${L.map(l=>`<tr><td>${dn(l.name)}<div class="hint">${esc(l.label)} · ${peso(l.price)} each</div></td><td class="q"><span class="stp"><button data-tq="${esc(l.key)}" data-d="-1">−</button><em>${l.qty}</em><button data-tq="${esc(l.key)}" data-d="1">＋</button></span></td><td class="n">${peso(l.price*l.qty)}</td></tr>`).join("")}</tbody>
     <tfoot><tr><td colspan="2">Total for ${L.reduce((a,l)=>a+l.qty,0)} large tray${L.reduce((a,l)=>a+l.qty,0)>1?"s":""}</td><td class="n">${peso(trayTotal(L))}</td></tr></tfoot></table>`
     :`<p class="hint" style="margin:0 0 6px">Tap <b>＋</b> beside any dish above to add it to your order.</p>`;
   return `<section class="tray-order form" id="trayOrder">

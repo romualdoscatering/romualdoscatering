@@ -2294,12 +2294,16 @@ document.addEventListener('change', async e => {
 
 /* ================= QUOTATIONS (from an inquiry, editable, printable) ================= */
 // The quote lives on the inquiry (bookings.quote). Same lines as a statement: rate × qty, qty blank = per guest.
+// House signature dishes: guest-facing name on bills, receipts, quotations and statements; a Signature tag on the POS tile
+const SIGNATURE = [[/^(romualdo'?s\s+)?tuna bicol express\b/i, "Romualdo's Tuna Bicol Express"]];
+const gname = n => { const t = String(n || ''); for (const [re, full] of SIGNATURE) if (re.test(t)) return t.replace(re, full); return t; };
+const isSig = n => SIGNATURE.some(([re]) => re.test(String(n || '')));
 function quoteLines(b) {
   const p = b.payload || {}, pl = p.plan || {}, es = p.estimate || {}, ev = p.event || {}, pax = num(ev.pax || b.pax);
-  const items = (p.items || []).filter(i => i.dish), menuTxt = items.map(i => i.dish).join('\n'), r2 = x => Math.round(x * 100) / 100;
+  const items = (p.items || []).filter(i => i.dish), menuTxt = items.map(i => gname(i.dish)).join('\n'), r2 = x => Math.round(x * 100) / 100;
   const perHead = num(pl.pricePerHead) || num(es.perHead) || (pax && num(es.total) ? r2(num(es.total) / pax) : 0);
   const L = [];
-  if (pl.kind === 'tray') items.forEach(i => { const d = S.dishes.find(x => normName(x.name) === normName(i.dish)); L.push({ label: i.dish, items: i.tier === 'request' ? 'Special request' : '', rate: num(d?.tray_price), qty: num(i.qty) || 1, unit: 'tray' }); });
+  if (pl.kind === 'tray') items.forEach(i => { const d = S.dishes.find(x => normName(x.name) === normName(i.dish)); L.push({ label: gname(i.dish), items: i.tier === 'request' ? 'Special request' : '', rate: num(d?.tray_price), qty: num(i.qty) || 1, unit: 'tray' }); });
   else L.push({ label: pl.kind === 'package' ? (pl.packageName || 'Catering') + ' package' : pl.kind === 'custom' ? 'Custom buffet menu' : 'Catering', items: menuTxt || (pl.chefPick ? 'Menu: chef to recommend' : ''),
     rate: pax ? perHead : num(es.total), qty: pax ? null : 1, unit: pax ? 'head' : '' });
   if (/deliver/i.test(pl.fulfil || '')) L.push({ label: 'Delivery', items: ev.venue || '', rate: 0, qty: 1, unit: '' });
@@ -2709,7 +2713,7 @@ function posTile(m, o) {
   const out = left !== null && left <= 0, low = left !== null && left > 0 && left <= POS_LOW;
   const stock = left === null ? '' : out ? '<span class="st out">Sold out</span>' : `<span class="st ${low ? 'low' : ''}">${fq(left)} left</span>`;
   return `<button type="button" class="p-tile${out ? ' out' : ''}${inO ? ' in' : ''}" style="--c:${PROT_C[m.protein] || PROT_C.Others}" data-posadd="${m.dish_id}" title="${esc(m.name)}">
-    ${inO ? `<i class="q">${fq(inO)}</i>` : ''}<b class="nm">${esc(m.name)}</b><span class="ft"><span class="pr">${peso(m.price).replace('.00', '')}</span>${stock}</span></button>`;
+    ${inO ? `<i class="q">${fq(inO)}</i>` : ''}<b class="nm">${esc(m.name)}</b><span class="ft"><span class="pr">${peso(m.price).replace('.00', '')}${isSig(m.name) ? '<i class="sig-t" title="Romualdo\'s signature dish: recommend it">Signature</i>' : ''}</span>${stock}</span></button>`;
 }
 function posRail(o, T, unsent) {
   const st = posStage(o), dine = o.kind === 'dine_in', settleHot = !dine || st === 'billing', paid = o.lines.length && posCash();
@@ -2942,7 +2946,7 @@ ACT.posPreBill = async () => {
     posPaint();
   }
   posPrint(`<h2>Romualdo's</h2><p>BILL · Order #${o.order_no}${o.table_no ? ' · Table ' + esc(o.table_no) : ''}</p><hr>
-   ${POS.order.lines.map(l => `<div class="tl"><span>${fq(l.qty)} × ${esc(l.name)}</span><span>${peso(num(l.qty) * num(l.price))}</span></div>`).join('')}<hr>
+   ${POS.order.lines.map(l => `<div class="tl"><span>${fq(l.qty)} × ${esc(gname(l.name))}</span><span>${peso(num(l.qty) * num(l.price))}</span></div>`).join('')}<hr>
    <div class="tl"><span>Subtotal</span><span>${peso(o.subtotal)}</span></div>${num(o.sc_amount) ? `<div class="tl"><span>Service charge</span><span>${peso(o.sc_amount)}</span></div>` : ''}${num(o.discount) ? `<div class="tl"><span>Senior/PWD discount</span><span>−${peso(o.discount)}</span></div>` : ''}
    <div class="tl big"><span>TOTAL</span><span>${peso(o.total)}</span></div><hr><p class="foot">${esc(POS.settings?.slip_footer || '')}</p>`);
 };
@@ -3021,7 +3025,7 @@ ACT.posShift = async () => {
 };
 function posSlip(o, lines) {
   posPrint(`<h2>Romualdo's</h2><p>Order #${o.order_no} · ${o.table_no ? 'Table ' + esc(o.table_no) + ' · ' : ''}${KIND_L[o.kind]} · ${new Date(o.paid_at || Date.now()).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })}</p><hr>
-   ${lines.map(l => `<div class="tl"><span>${fq(l.qty)} × ${esc(l.name)}</span><span>${peso(num(l.qty) * num(l.price))}</span></div>`).join('')}<hr>
+   ${lines.map(l => `<div class="tl"><span>${fq(l.qty)} × ${esc(gname(l.name))}</span><span>${peso(num(l.qty) * num(l.price))}</span></div>`).join('')}<hr>
    <div class="tl"><span>Subtotal</span><span>${peso(o.subtotal)}</span></div>${num(o.sc_amount) ? `<div class="tl"><span>Service charge</span><span>${peso(o.sc_amount)}</span></div>` : ''}${num(o.discount) ? `<div class="tl"><span>Senior/PWD discount</span><span>−${peso(o.discount)}</span></div>` : ''}
    <div class="tl big"><span>TOTAL</span><span>${peso(o.total)}</span></div>${num(o.change_due) ? `<div class="tl"><span>Change</span><span>${peso(o.change_due)}</span></div>` : ''}<hr><p class="foot">${esc(POS.settings?.slip_footer || '')}</p>`);
 }
@@ -6080,7 +6084,7 @@ function billCalc(bill, lines, pays, pax) {
 }
 // Starting lines from the event: buffet = one package line (contract ÷ guests per head); trays/packs = one line per menu item
 function linesFromEvent(ev, menu) {
-  const nm = m => m.dish_id ? S.dishById[m.dish_id]?.name : m.pack_id ? (S.packs.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : m.custom_name;
+  const nm = m => m.dish_id ? gname(S.dishById[m.dish_id]?.name) : m.pack_id ? (S.packs.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : m.custom_name;
   if (ev.kind === 'buffet') {
     const pax = num(ev.pax), c = num(ev.contract_price), items = COURSES.flatMap(c => sortMenu(menu.filter(m => m.course === c))).concat(menu.filter(m => !COURSES.includes(m.course))).map(nm).filter(Boolean).join('\n');
     return [{ label: ev.sheet?.pkg ? ev.sheet.pkg + ' package' : 'Catering package', items, rate: c && pax ? Math.round(c / pax * 100) / 100 : c, qty: c && !pax ? 1 : null, unit: c && !pax ? '' : 'head' }];

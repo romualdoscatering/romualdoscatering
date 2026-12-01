@@ -1636,3 +1636,4 @@ html.night .segb span{background:#1b2540;color:#e9ecf5;border-color:#33415f}html
 .pax-rsv{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 12px;border-radius:12px;background:#fdf6e6;border:1.5px solid #E89908;margin-bottom:8px}
 .pax-rsv div{display:flex;flex-direction:column;gap:2px;font-size:13px}.pax-rsv b{font-size:14px;color:#1A2C54}
 .end-acts{justify-content:flex-end;gap:12px;align-items:center;margin:22px 0 8px;padding-top:14px;border-top:1px dashed var(--line,#d8d2bf)}
+.p-tile .sig-t{position:static!important;width:auto!important;margin:0 0 0 6px;vertical-align:2px;font-style:normal;font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;background:#E89908;color:#1A2C54;border-radius:999px;padding:1px 7px;line-height:1.6}
