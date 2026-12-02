@@ -20,6 +20,9 @@ const PR_STATUS = { draft: 'Draft', submitted: 'To approve', approved: 'Approved
 const PO_STATUS = { open: 'Open', partly_received: 'Partly received', received: 'Received', closed: 'Closed', cancelled: 'Cancelled' };
 const KIND = { buffet: 'Buffet', trays: 'Food trays', packs: 'Packed meals' };
 const COURSES = ['Soup', 'Salad / appetizer', 'Main', 'Pasta / noodles', 'Vegetables', 'Rice', 'Dessert', 'Drinks', 'Station'];
+// Serving order for any menu list: soup, salad/appetizer, mains (then pasta, vegetables), rice, dessert, drinks
+const courseRank = c => { const i = COURSES.findIndex(x => x.toLowerCase() === String(c || '').trim().toLowerCase()); return i < 0 ? 98 : i; };
+const byServing = ([a], [b]) => courseRank(a) - courseRank(b);
 const EV_TYPES = ['Anniversary', 'Birthday', 'Christening / Baptism', 'Christmas Party', 'Corporate Event', 'Debut', 'Funeral / Wake', 'Graduation', 'Retirement Party', 'Reunion', 'Seminar', 'Training', 'Wedding', 'Other'];
 const ROLES = [['manager', 'Manager', 'Oversees catering and the restaurant: approvals, events, purchasing, schedules, activity log (not payroll)'], ['finance', 'Finance', 'Billing, payments, contract prices, costing'],
   ['event_specialist', 'Event specialist', 'Bookings, inquiries and events: creates events'], ['coordinator', 'Coordinator', 'Runs events: menu, details, print (cannot create events)'],
@@ -397,7 +400,7 @@ function boardCard(e, open) {
   const unit = e.kind === 'trays' ? ' tray' : e.kind === 'packs' ? ' pack' : '';
   const qty = m => num(m.qty) ? ` <span class="evb-q">× ${fq(m.qty)}${unit}${num(m.qty) > 1 && unit ? 's' : ''}</span>` : '';
   const byCourse = {}; (e.menu || []).forEach(m => (byCourse[cat ? (m.course || 'Menu') : 'Menu'] ||= []).push(m));
-  const menu = (e.menu || []).length ? Object.entries(byCourse).map(([c, ms]) => `${cat && Object.keys(byCourse).length > 1 ? `<div class="evb-course">${esc(c)}</div>` : ''}<ul class="evb-menu">${ms.map(m => `<li>${esc(m.name || '—')}${qty(m)}${m.note ? ` <span class="mut small">(${esc(m.note)})</span>` : ''}</li>`).join('')}</ul>`).join('')
+  const menu = (e.menu || []).length ? Object.entries(byCourse).sort(byServing).map(([c, ms]) => `${cat && Object.keys(byCourse).length > 1 ? `<div class="evb-course">${esc(c)}</div>` : ''}<ul class="evb-menu">${ms.map(m => `<li>${esc(m.name || '—')}${qty(m)}${m.note ? ` <span class="mut small">(${esc(m.note)})</span>` : ''}</li>`).join('')}</ul>`).join('')
     : '<p class="small mut">Menu not set yet.</p>';
   return `<article class="evb${NOT_APPROVED.includes(e.status) ? ' tent' : ''}">
     <div class="evb-time">${t ? `<b>${t[0]}</b><span>${t[1]}</span>` : '<span>Time<br>TBC</span>'}</div>
@@ -4642,7 +4645,7 @@ routes['c/duplicates'] = async () => {
   const preview = (e, g) => {
     const others = g.events.filter(x => x.id !== e.id), mine = M[e.id] || [], otherKeys = new Set(others.flatMap(o => (M[o.id] || []).map(lineKey)));
     const of = others.map(facts), rows = facts(e).filter(([k, v]) => v || of.some(o => (o.find(x => x[0] === k) || [])[1]));
-    const courses = [...new Set(mine.map(m => m.course || 'Other'))];
+    const courses = [...new Set(mine.map(m => m.course || 'Other'))].sort((a, b) => courseRank(a) - courseRank(b));
     const myKeys = new Set(mine.map(lineKey)), lost = o => (M[o.id] || []).filter(m => !myKeys.has(lineKey(m))).map(nm);
     const keepLines = others.map(o => { const lk = linkTxt(o.links), om = (M[o.id] || []).length; const moved = lk.filter(t => !/menu line/.test(t));
       return `${esc(o.ref)} is removed.${moved.length ? ' Its ' + esc(moved.join(', ')) + ' move here.' : ''}${om ? (mine.length ? ` Its ${om} menu line${om > 1 ? 's are' : ' is'} dropped: this copy keeps its own menu.${lost(o).length ? ` <span class="bad-t">Not on this copy and would be lost: ${esc(lost(o).join(', '))}.</span>` : ''}` : ` Its ${om} menu line${om > 1 ? 's move' : ' moves'} here.`) : ''}`; }).join(' ');
