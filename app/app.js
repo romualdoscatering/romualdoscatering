@@ -685,7 +685,7 @@ routes['c/event'] = async id => {
   const margin = cost && ev.contract_price ? num(ev.contract_price) - num(cost.total_cost) : null;
   return `${evBar(ev, client)}<div class="row"><a href="#/c/events" class="back">‹ Events</a></div>
   <div id="evlive"></div>
-  <div class="row" id="evhead"><h1>${esc(evClient(ev, client))}</h1>${chip(EVENT_STATUS[ev.status], statusTone(ev.status))}<span class="sp"></span>${doneBtn(ev, 'lg')}<button class="pdf lg" data-act="evPdf" data-id="${ev.id}" title="Print the one-page event sheet: works at any status, for the team's hard copy">Print event sheet (PDF)</button></div>
+  <div class="row" id="evhead"><h1>${esc(evClient(ev, client))}</h1>${canEdit && ev.status !== 'closed' ? `<label class="st-pick tone-${statusTone(ev.status) || 'plain'}" title="Change the status"><span class="sr">Status</span><select data-evstatus="${ev.id}">${Object.entries(EVENT_STATUS).filter(([k]) => k !== 'closed').map(([k, l]) => opt(k, l, ev.status === k)).join('')}</select></label>` : chip(EVENT_STATUS[ev.status], statusTone(ev.status))}<span class="sp"></span>${doneBtn(ev, 'lg')}<button class="pdf lg" data-act="evPdf" data-id="${ev.id}" title="Print the one-page event sheet: works at any status, for the team's hard copy">Print event sheet (PDF)</button></div>
   ${evHero(ev, client)}
   ${await evAssist(ev, client, { menu, prs, run: runTeam() && goesOut(ev) ? (await db.rpc('runs_for', { p_date: ev.event_date }).catch(() => [])).find(r => r.id === ev.id) : null })}
   ${changedLine(ev, names)}
@@ -759,6 +759,13 @@ routes['c/event'] = async id => {
   ${(() => { const d = delEvBtn({ ...ev, _name: evClient(ev, client) }, 'Delete this event', 'ghost danger'), f = eventAdmin() ? '<a class="lnk small" href="#/c/duplicates">Find duplicate events</a>' : '';
     return d || f ? `<div class="row end-acts">${f}<span class="sp"></span>${d ? `<span class="small mut">Made by mistake or a duplicate?</span>${d}` : ''}</div>` : ''; })()}`;
 };
+// Quick status change from the event header
+document.addEventListener('change', async e => { const sel = e.target.closest('[data-evstatus]'); if (!sel) return;
+  const v = sel.value, was = [...sel.options].find(o => o.defaultSelected)?.value;
+  if (v === 'cancelled' && !confirm('Mark this event as Cancelled?')) { sel.value = was; return; }
+  try { if (v === 'done' || was === 'done') await db.rpc('event_set_done', { p_event: sel.dataset.evstatus, p_done: v === 'done' }); if (v !== 'done') await db.update('events', { status: v }, { id: sel.dataset.evstatus });
+    toast('Status: ' + EVENT_STATUS[v]); refresh(); }
+  catch (err) { sel.value = was; toast(err.message, true); } });
 FORMS.editEvent = async (f, el) => {
   const [ev] = await db.select('events', { eq: { id: el.dataset.id } });
   if (await overwriteCheck(el, ev, 'details')) return;

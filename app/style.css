@@ -1662,3 +1662,11 @@ html.night .segb span{background:#1b2540;color:#e9ecf5;border-color:#33415f}html
 .pin-sug button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;text-align:left;padding:10px 14px;border:0;border-bottom:1px solid #eef0f4;background:#fff;font:inherit;color:#1A2C54;cursor:pointer;min-height:52px}
 .pin-sug button:last-child{border-bottom:0}.pin-sug button:hover,.pin-sug button:focus{background:#fdf6e6}
 .pin-sug b{font-size:15px}.pin-sug small{font-size:12.5px;color:#7a8090}
+/* Event header: status you can change in one tap */
+.st-pick{position:relative;display:inline-flex;align-items:center}
+.st-pick .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.st-pick select{width:auto!important;appearance:none;-webkit-appearance:none;border:1.5px solid #cfd5e0;border-radius:999px;padding:6px 30px 6px 14px;font:700 13.5px/1.2 Montserrat,system-ui,sans-serif;color:#1A2C54;background:#eef0f4 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%231A2C54' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 11px center;cursor:pointer;min-height:36px}
+.st-pick.tone-ok select{background-color:#e3f3e7;border-color:#9fd2ad;color:#1d6b35}
+.st-pick.tone-warn select{background-color:#fdf1d6;border-color:#f0cf86;color:#7a4a00}
+.st-pick.tone-bad select{background-color:#fde2e1;border-color:#f2a9a4;color:#9b1c1c}
+.st-pick.tone-info select{background-color:#e6edfb;border-color:#aec0ea;color:#2f4a8a}
