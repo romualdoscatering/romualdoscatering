@@ -669,6 +669,7 @@ routes['c/event'] = async id => {
     db.select('event_extra_needs', { eq: { event_id: id } }),
   ]);
   const check = await db.select('event_checks', { eq: { event_id: id } }).then(r => r[0]).catch(() => null);
+  const xfers = await db.select('kitchen_moves', { eq: { event_id: id }, order: [['count_date']] }).catch(() => []);
   ev.contract_price = (await contractOf([ev.id]))[ev.id] ?? null;
   const B = await billBundle(ev, client);
   const names = await namesOf([ev.updated_by, ev.created_by]);
@@ -709,6 +710,8 @@ routes['c/event'] = async id => {
   ${ev.ops_id ? `<p class="small mut" style="margin:0 0 8px">Moved from /ops${ev.sheet?.ops_ref ? ' (' + esc(ev.sheet.ops_ref) + ')' : ''} on Nov 28. Its billing and payments stay in /ops Billing.</p>` : ''}
   ${ev.booking_id || ev.sheet?.website_ref ? `<div class="alert info"><b>From a website inquiry</b>${ev.sheet?.website_ref ? ' (' + esc(ev.sheet.website_ref) + ')' : ''} · <a href="#/c/inquiry/${ev.booking_id}">see what the client sent</a>${ev.sheet?.date_missing ? '<br><b>The client gave no date</b> — a date two weeks ahead was used; set the real one under Edit details.' : ''}${ev.sheet?.notes ? `<br>Client notes: ${esc(ev.sheet.notes)}` : ''}${num(ev.sheet?.estimate?.total) ? `<br>Estimate shown to the client: ${peso(ev.sheet.estimate.total)}` : ''}</div>` : ''}
   ${afterCard(ev, check)}
+  ${xfers.length ? `<section class="card"><div class="row"><h2>Food from the restaurant kitchen</h2><span class="sp"></span>${canSeeCost() ? `<b>${peso(xfers.reduce((a, m) => a + (m.kind === 'from_catering' ? -1 : 1) * kmVal(m), 0))}</b>` : ''}</div>
+    ${xfers.map(m => `<div class="mline"><span>${m.kind === 'from_catering' ? 'Back to the restaurant' : 'Sent to the event'} · ${fq(m.qty)} ${esc(S.dishById[m.dish_id]?.name || 'dish')}</span><span class="sp"></span><span class="small mut">${esc(fmtD(m.count_date))}${canSeeCost() && m.unit_cost ? ' · ' + peso(kmVal(m)) : ''}</span></div>`).join('')}</section>` : ''}
   <section class="card"><div class="row"><h2>Menu</h2><span class="sp"></span><span class="small mut">${menu.length} ${menu.length === 1 ? 'dish' : 'dishes'}${ev.kind === 'buffet' && ev.pax ? ` · buffet for ${ev.pax} guests` : ''}</span></div>
    ${byCourse.length ? `<div class="menu-grid">${byCourse.map(([c, l]) => `<div class="mcourse"><div class="mc-label">${esc(c)}</div><div class="mc-items">${sortMenu(l).map(m => { const d = S.dishById[m.dish_id];
      return `<div class="mline"><span class="mname">${esc(lineName(m))}</span>${c === 'Main' && d ? `<span class="mtag">${esc(d.category)}</span>` : ''} ${lineChip(m)}${m.note ? `<span class="mut small"> · ${esc(m.note)}</span>` : ''}<span class="sp"></span>${m.qty ? `<b>${fq(m.qty)} ${ev.kind === 'packs' ? 'packs' : 'trays'}</b>` : ''}${canMenu ? `<button class="x" title="Remove" data-act="rmMenu" data-id="${m.id}">✕</button>` : ''}</div>`; }).join('')}</div></div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
@@ -2473,7 +2476,9 @@ function k86Html(rows, last, who, d) {
 }
 async function kDay(d) {
   d = d || S.kDate || today(); S.kDate = d;
-  const [rows, [day], posDay] = await Promise.all([db.rpc('kitchen_sheet', { p_date: d }), db.select('kitchen_days', { eq: { count_date: d } }), db.select('pos_daily', { eq: { biz_date: d } }).catch(() => [])]);
+  const [rows, [day], posDay, moves] = await Promise.all([db.rpc('kitchen_sheet', { p_date: d }), db.select('kitchen_days', { eq: { count_date: d } }), db.select('pos_daily', { eq: { biz_date: d } }).catch(() => []),
+    db.select('kitchen_moves', { eq: { count_date: d }, order: [['logged_at']] }).catch(() => null)]);
+  S.kMoves = moves; const mv = kMoveTotals(moves || []);
   const fromPos = num(posDay[0]?.orders) > 0 && !can('restaurant', 'manager');
   S.kRows = Object.fromEntries(rows.map(r => [r.dish_id, r]));
   const by = S.kGroup || 'section', mayEdit = kCounts();
@@ -2483,6 +2488,9 @@ async function kDay(d) {
      <label class="inline">Group by <select data-kgroup>${opt('section', 'Menu section', by === 'section')}${opt('protein', 'Main ingredient', by === 'protein')}</select></label><span class="sp"></span>
      ${day ? `<button class="pdf" data-act="kDayPdf" data-d="${d}" title="One A4 page: counts by menu section, totals and the dishes to cook">Daily report (PDF)</button>` : ''}
      <span class="small mut">${day ? `Started ${saver ? 'by ' + esc(saver) : ''} ${day.note ? '· ' + esc(day.note) : ''}` : 'Not started yet — beginning stock is yesterday\'s ending.'}</span></div></div>
+   ${moves && (mv.waste || mv.staff_meal || mv.comp || mv.to_catering || mv.from_catering) ? `<div class="alert ${mv.waste > WASTE_CHECK && mv.unchecked ? 'bad' : 'info'} kmv-sum"><b>Pull-outs today:</b>
+      ${[['waste', 'Wastage'], ['staff_meal', 'Staff meals'], ['comp', 'Complimentary'], ['to_catering', 'To catering'], ['from_catering', 'From catering']].filter(([k]) => mv[k]).map(([k, l]) => `<span>${l} <b>${peso(mv[k]).replace('.00', '')}</b></span>`).join(' · ')}
+      ${mv.waste > WASTE_CHECK ? (mv.unchecked ? ` · <b>Wastage is over ${peso(WASTE_CHECK).replace('.00', '')}: a manager should check it.</b>${can('restaurant', 'manager') ? ` <button class="pri sm" data-act="kWasteCheck" data-d="${d}">Checked</button>` : ''}` : ' · <span class="ok-t">wastage checked by a manager</span>') : ''}</div>` : ''}
    ${low.length ? `<div class="alert warn"><b>${low.length} dish${low.length > 1 ? 'es are' : ' is'} low</b> (ending below the low level). <a href="#/r/kitchen/restock/${d}">Open the restock list →</a></div>` : ''}
    <input class="search" placeholder="Find a dish…" data-filter=".krow">
    ${kGroups(rows, by).map(([g, list]) => `<section class="card kcard" data-group><h3>${esc(g)}</h3>
@@ -2490,9 +2498,10 @@ async function kDay(d) {
      ${list.map(r => { const e = kEnd(r), lowR = e < num(r.min_level);
        return `<div class="krow li" data-kid="${r.dish_id}"><span class="kname">${esc(r.name)}${r.note ? `<small class="mut"> · ${esc(r.note)}</small>` : ''}</span>
          <span class="kbeg">${fq(r.beginning)}</span>
-         ${KFIELDS.map(([k]) => `<input type="number" inputmode="numeric" min="0" step="any" class="qty" data-kf="${k}" value="${num(r[k]) || ''}" placeholder="0"${mayEdit && !(k === 'sold' && fromPos) ? '' : ' disabled'}>`).join('')}
+         ${KFIELDS.map(([k]) => k === 'pulled_out' && moves ? `<button type="button" class="qty kpo${(moves || []).some(m => m.dish_id === r.dish_id && m.kind === 'waste') ? ' w' : ''}" data-kpo="${r.dish_id}" title="Pull-outs with reasons: tap to add or see them"${kLogs() ? '' : ' disabled'}>${num(r.pulled_out) ? fq(r.pulled_out) : '<span class="mut">+</span>'}</button>`
+           : `<input type="number" inputmode="numeric" min="0" step="any" class="qty" data-kf="${k}" value="${num(r[k]) || ''}" placeholder="0"${mayEdit && !(k === 'sold' && fromPos) ? '' : ' disabled'}>`).join('')}
          <b class="kend ${e < 0 ? 'bad-t' : lowR ? 'warn-t' : ''}" data-kend>${fq(e)}</b></div>`; }).join('')}</section>`).join('')}
-   <p class="small mut">${fromPos ? '<b>Sold comes from the POS today</b> — every paid order adds its dishes here. ' : ''}Each box saves by itself. Beginning comes from the last saved day. Write pull-outs (spoiled, staff meal, tasting) with a note — tap the dish name to add one.</p>`;
+   <p class="small mut">${fromPos ? '<b>Sold comes from the POS today</b> — every paid order adds its dishes here. ' : ''}Each box saves by itself. Beginning comes from the last saved day. ${moves ? 'Tap a <b>Pull-out</b> box to log what left the kitchen and why: wastage, staff meal, complimentary, or food sent to (or back from) a catering event.' : 'Write pull-outs (spoiled, staff meal, tasting) with a note — tap the dish name to add one.'}</p>`;
 }
 document.addEventListener('input', e => {
   const k = e.target.dataset?.kf; if (!k) return; const row = e.target.closest('[data-kid]'), r = S.kRows?.[row.dataset.kid]; if (!r) return;
@@ -2506,6 +2515,55 @@ document.addEventListener('change', async e => {
   const id = e.target.closest('[data-kid]').dataset.kid, r = S.kRows[id];
   try { await kSave(r, k); toast('Saved'); } catch (err) { toast(err.message, true); }
 });
+// ---- Pull-outs with reasons (kitchen_moves): wastage, staff meal, complimentary, to / from catering
+const WASTE_CHECK = 500;   // a day's wastage above this (₱) asks for a manager's check
+const KM_KIND = { waste: 'Wastage', staff_meal: 'Staff meal', comp: 'Complimentary', to_catering: 'To catering', from_catering: 'From catering', other: 'Other' };
+const KM_WHY = { spoiled: 'Spoiled / expired', burnt: 'Burnt / failed batch', returned: 'Returned by a guest', dropped: 'Dropped / spilled', other: 'Other' };
+const kLogs = () => isAdmin() || member('restaurant') || can('catering', 'manager', 'event_specialist', 'coordinator', 'head_chef', 'chef');
+const kmVal = m => num(m.qty) * num(m.unit_cost);
+function kMoveTotals(moves) { const t = { unchecked: false }; moves.forEach(m => { t[m.kind] = (t[m.kind] || 0) + kmVal(m); if (m.kind === 'waste' && !m.checked_by) t.unchecked = true; }); return t; }
+ACT.kWasteCheck = async el => { try { const n = await db.rpc('kitchen_waste_check', { p_date: el.dataset.d }); toast(`Wastage checked (${n})`); refresh(); } catch (err) { toast(err.message, true); } };
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-kpo]'); if (!b || b.disabled) return;
+  const r = S.kRows?.[b.dataset.kpo]; if (!r) return;
+  const d = S.kDate || today(), evs = (await db.select('events', { gte: { event_date: addDays(d, -3) }, lte: { event_date: addDays(d, 3) }, order: [['event_date'], ['serve_time']] }).catch(() => []))
+    .filter(x => !['inquiry', 'cancelled'].includes(x.status));
+  const cl = await evClientNames(evs);
+  let kind = 'waste', why = 'spoiled', qty = 1;
+  const box = document.createElement('div'); box.className = 'modal km-m';
+  const list = () => (S.kMoves || []).filter(m => m.dish_id === r.dish_id);
+  const draw = () => { const L = list(), ev = kind === 'to_catering' || kind === 'from_catering';
+    box.innerHTML = `<div class="card"><div class="row"><h2>${esc(r.name)}</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+      <p class="small mut">${esc(fmtD(d))} · pull-out today: <b>${fq(r.pulled_out)}</b></p>
+      ${L.length ? `<div class="km-l">${L.map(m => `<div class="km-r"><b>${m.kind === 'from_catering' ? '+' : '−'}${fq(m.qty)}</b><span>${KM_KIND[m.kind]}${m.reason ? ' · ' + esc(KM_WHY[m.reason] || m.reason) : ''}${m.event_id ? ' · ' + esc(cl(evs.find(x => x.id === m.event_id) || {}) || 'event') : ''}${m.note ? `<small>${esc(m.note)}</small>` : ''}</span>
+        <span class="small mut">${m.unit_cost ? peso(kmVal(m)).replace('.00', '') + (m.cost_est ? ' est.' : '') : ''}<br>${esc(fmtT(m.logged_at))}</span><button type="button" class="lnk bad-t" data-kmdel="${m.id}" title="Remove this entry">✕</button></div>`).join('')}</div>` : ''}
+      <h3 class="km-h">Add</h3>
+      <div class="km-q"><button type="button" data-kq="-1">−</button><input type="number" min="0.5" step="0.5" inputmode="decimal" value="${qty}" data-kqv><button type="button" data-kq="1">＋</button><span class="small mut">portions</span></div>
+      <div class="segs wrap km-k">${Object.entries(KM_KIND).filter(([k]) => k !== 'other').map(([k, l]) => `<button type="button" class="${kind === k ? 'on' : ''}" data-kk="${k}">${l}</button>`).join('')}</div>
+      ${kind === 'waste' ? `<p class="km-sub">Why?</p><div class="segs wrap km-k">${Object.entries(KM_WHY).map(([k, l]) => `<button type="button" class="${why === k ? 'on' : ''}" data-kw="${k}">${l}</button>`).join('')}</div>` : ''}
+      ${ev ? `<label class="km-ev">Which event?<select data-kev><option value="">Choose…</option>${evs.map(x => `<option value="${x.id}">${esc(fmtD(x.event_date).split(',').slice(0, 2).join(','))} · ${esc(cl(x))}${x.pax ? ' · ' + x.pax + ' pax' : ''}</option>`).join('')}</select></label>` : ''}
+      <input data-knote maxlength="120" placeholder="Note (optional)${kind === 'comp' ? ': who, why' : kind === 'staff_meal' ? ': who' : ''}">
+      <div class="row end mt"><button type="button" class="ghost" data-close>Close</button><button type="button" class="pri" data-ksave>Save</button></div></div>`; };
+  draw(); document.body.appendChild(box);
+  box.addEventListener('input', ev => { if (ev.target.matches('[data-kqv]')) qty = num(ev.target.value); });
+  box.addEventListener('click', async ev => {
+    if (ev.target.closest('[data-close]') || ev.target === box) { box.remove(); return refresh(); }
+    const q = ev.target.closest('[data-kq]'); if (q) { qty = Math.max(0.5, num(qty) + num(q.dataset.kq)); box.querySelector('[data-kqv]').value = qty; return; }
+    const k = ev.target.closest('[data-kk]'); if (k) { kind = k.dataset.kk; return draw(); }
+    const w = ev.target.closest('[data-kw]'); if (w) { why = w.dataset.kw; return draw(); }
+    const del = ev.target.closest('[data-kmdel]'); if (del) { if (!confirm('Remove this entry?')) return;
+      try { await db.remove('kitchen_moves', { id: del.dataset.kmdel }); S.kMoves = S.kMoves.filter(m => String(m.id) !== del.dataset.kmdel); await kRowReload(r); draw(); } catch (err) { toast(err.message, true); } return; }
+    if (ev.target.closest('[data-ksave]')) {
+      const evId = box.querySelector('[data-kev]')?.value || null;
+      if (!(num(qty) > 0)) return toast('How many portions?', true);
+      if ((kind === 'to_catering' || kind === 'from_catering') && !evId) return toast('Choose the event.', true);
+      try { const [m] = await db.insert('kitchen_moves', { count_date: d, dish_id: r.dish_id, qty: num(qty), kind, reason: kind === 'waste' ? why : null, event_id: evId, note: box.querySelector('[data-knote]').value.trim() || null });
+        (S.kMoves ||= []).push(m); qty = 1; await kRowReload(r); toast('Saved'); draw(); }
+      catch (err) { toast(err.message, true); }
+    }
+  });
+});
+async function kRowReload(r) { const x = (await db.rpc('kitchen_sheet', { p_date: S.kDate || today() })).find(y => y.dish_id === r.dish_id); if (x) Object.assign(r, x); }
 // Save only the box that changed, so a sale rung on the POS meanwhile is never overwritten by an older screen
 async function kSave(r, field) {
   if (!S.kDayMade?.[S.kDate]) { await db.insert('kitchen_days', { count_date: S.kDate, saved_by: S.user.id }).catch(() => {}); (S.kDayMade ||= {})[S.kDate] = 1; }
@@ -2534,9 +2592,26 @@ async function kRestock(d) {
 // date-only arithmetic in UTC so the phone's time zone can't shift the day
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const weekStart = d => addDays(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7));   // Monday
+// Weekly wastage: pesos and share of what was cooked, worst dishes, by reason; staff meals, complimentary, catering transfers
+function kWeekWaste(km, list) {
+  const T = kMoveTotals(km), w = km.filter(m => m.kind === 'waste'), byDish = {}, byWhy = {};
+  w.forEach(m => { const x = byDish[m.dish_id] ||= { q: 0, v: 0 }; x.q += num(m.qty); x.v += kmVal(m); byWhy[m.reason || 'other'] = (byWhy[m.reason || 'other'] || 0) + kmVal(m); });
+  const cookedV = list.reduce((a, x) => a + x.in * num((km.find(m => m.dish_id === x.id) || {}).unit_cost || 0), 0);
+  const wq = w.reduce((a, m) => a + num(m.qty), 0), cq = list.reduce((a, x) => a + x.in, 0);
+  const worst = Object.entries(byDish).sort((a, b) => b[1].v - a[1].v).slice(0, 5);
+  return `<div class="card"><h3>Wastage and pull-outs</h3>
+    <div class="mline"><span><b>Wastage</b>${cq ? ` · ${(wq / cq * 100).toFixed(1)}% of portions cooked` : ''}</span><span class="sp"></span><b class="${T.waste ? 'bad-t' : ''}">${peso(T.waste || 0).replace('.00', '')}</b></div>
+    ${Object.entries(byWhy).map(([k, v]) => `<div class="mline small"><span>&nbsp;&nbsp;${esc(KM_WHY[k] || k)}</span><span class="sp"></span><span>${peso(v).replace('.00', '')}</span></div>`).join('')}
+    ${worst.length ? `<p class="small mut" style="margin:6px 0 2px">Most wasted</p>${worst.map(([id, x]) => `<div class="mline small"><span>${esc(S.dishById[id]?.name || '?')}</span><span class="sp"></span><span>${fq(x.q)} · ${peso(x.v).replace('.00', '')}</span></div>`).join('')}` : ''}
+    <div class="mline" style="margin-top:6px"><span>Staff meals</span><span class="sp"></span><b>${peso(T.staff_meal || 0).replace('.00', '')}</b></div>
+    <div class="mline"><span>Complimentary</span><span class="sp"></span><b>${peso(T.comp || 0).replace('.00', '')}</b></div>
+    <div class="mline"><span>Sent to catering · back</span><span class="sp"></span><b>${peso(T.to_catering || 0).replace('.00', '')} · ${peso(T.from_catering || 0).replace('.00', '')}</b></div>
+    ${km.some(m => m.cost_est) ? '<p class="small mut">Some values are estimates (a third of the menu price) until those recipes are costed.</p>' : ''}</div>`;
+}
 async function kWeek(w) {
   const from = weekStart(w || today()), to = addDays(from, 6);
   const rows = await db.select('dish_day_counts', { gte: { count_date: from }, lte: { count_date: to }, order: [['count_date']] });
+  const km = await db.select('kitchen_moves', { gte: { count_date: from }, lte: { count_date: to } }).catch(() => null);
   const menu = Object.fromEntries((await db.select('restaurant_menu', { cols: 'dish_id,section,protein' })).map(m => [m.dish_id, m]));
   const by = {}; rows.forEach(r => { const x = by[r.dish_id] ||= { id: r.dish_id, start: num(r.beginning), in: 0, out: 0, sold: 0, end: 0, notes: [] };
     x.in += num(r.produced); x.out += num(r.pulled_out); x.sold += num(r.sold); x.end = num(r.ending); if (r.note) x.notes.push(fmtD(r.count_date).split(',')[0] + ': ' + r.note); });
@@ -2546,7 +2621,7 @@ async function kWeek(w) {
   return `<div class="card"><div class="row wrap"><a class="btn ghost" href="#/r/kitchen/week/${addDays(from, -7)}">‹ Previous</a><b>${esc(fmtD(from))} – ${esc(fmtD(to))}</b>${from < weekStart(today()) ? `<a class="btn ghost" href="#/r/kitchen/week/${addDays(from, 7)}">Next ›</a>` : ''}<span class="sp"></span><span class="small mut">${days} of 7 days counted</span>${days ? `<button class="pdf" data-act="kWeekPdf" data-w="${from}">Weekly report (PDF)</button>` : ''}</div></div>
    ${list.length ? `<div class="kpis"><div class="kpi"><span>Portions sold</span><b>${fq(T('sold'))}</b></div><div class="kpi"><span>Cooked</span><b>${fq(T('in'))}</b></div><div class="kpi ${T('out') ? 'bad' : ''}"><span>Pulled out</span><b>${fq(T('out'))}</b></div></div>
    <div class="two"><div class="card"><h3>Best sellers</h3>${top.map((x, i) => `<div class="mline"><span>${i + 1}. ${esc(x.name)}</span><span class="sp"></span><b>${fq(x.sold)}</b></div>`).join('') || '<span class="mut small">No sales recorded.</span>'}</div>
-     <div class="card"><h3>Pulled out — check waste</h3>${pulled.map(x => `<div class="mline"><span>${esc(x.name)}</span><span class="sp"></span><b class="warn-t">${fq(x.out)}</b></div>`).join('') || '<span class="mut small">None.</span>'}</div></div>
+     ${km ? kWeekWaste(km, list) : `<div class="card"><h3>Pulled out — check waste</h3>${pulled.map(x => `<div class="mline"><span>${esc(x.name)}</span><span class="sp"></span><b class="warn-t">${fq(x.out)}</b></div>`).join('') || '<span class="mut small">None.</span>'}</div>`}</div>
    ${idle.length ? `<p class="small mut">In stock but not sold this week: ${idle.map(x => esc(x.name)).join(', ')}</p>` : ''}
    <div class="card tw"><table><thead><tr><th>Dish</th><th class="n">Beg</th><th class="n">Cooked</th><th class="n">Pull-out</th><th class="n">Sold</th><th class="n">End</th></tr></thead><tbody>
    ${list.map(x => `<tr><td>${esc(x.name)}<div class="small mut">${esc(x.section)}${x.notes.length ? ' · ' + esc(x.notes.join(' · ')) : ''}</div></td><td class="n">${fq(x.start)}</td><td class="n">${x.in ? fq(x.in) : ''}</td><td class="n ${x.out ? 'warn-t' : ''}">${x.out ? fq(x.out) : ''}</td><td class="n"><b>${fq(x.sold)}</b></td><td class="n">${fq(x.end)}</td></tr>`).join('')}
@@ -3533,8 +3608,8 @@ routes['r/sales'] = async arg => {
   const dayShifts = shifts.filter(s => (s.opened_at || '').slice(0, 10) <= d && (!s.closed_at || s.closed_at.slice(0, 10) >= addDays(d, -1)));
   const openShift = shifts.find(s => !s.closed_at), canVoidPaid = can('restaurant', 'manager');
   const diff = (a, b) => { const x = num(a) - num(b); return Math.abs(x) < 0.5 ? '<span class="ok-t">matches</span>' : `<span class="bad-t">${x > 0 ? '+' : ''}${peso(x)}</span>`; };
-  const kitchen = await db.rpc('kitchen_sheet', { p_date: d }).catch(() => []);
-  SALES = { d, z, orders, paid, voids, open, top, dayShifts, reg, people, kitchen };
+  const kitchen = await db.rpc('kitchen_sheet', { p_date: d }).catch(() => []), kmoves = await db.select('kitchen_moves', { eq: { count_date: d } }).catch(() => []);
+  SALES = { d, z, orders, paid, voids, open, top, dayShifts, reg, people, kitchen, kmoves };
   return `<div class="row wrap"><h1>Sales</h1><span class="sp"></span><label class="inline">Date <input type="date" value="${d}" max="${today()}" onchange="location.hash='#/r/sales/'+this.value"></label><button class="pri" data-act="closingReport">Closing report</button><button class="ghost" onclick="window.print()">Print this page</button></div>
    ${open.length ? `<div class="alert warn"><b>${open.length} order${open.length > 1 ? 's are' : ' is'} still open:</b> ${open.map(o => `<a href="#/r/pos/${o.id}">#${o.order_no}${o.table_no ? ' (T' + esc(o.table_no) + ')' : ''}</a>`).join(', ')}</div>` : ''}
    <div class="kpis"><div class="kpi"><span>Net sales</span><b>${peso(z.net)}</b></div><div class="kpi"><span>Service charge (staff)</span><b>${peso(z.service_charge)}</b></div><div class="kpi"><span>Orders · guests</span><b>${z.orders} · ${z.guests}</b></div><div class="kpi"><span>Average per guest</span><b>${z.guests ? peso(num(z.net) / z.guests) : '—'}</b></div></div>
@@ -3574,6 +3649,9 @@ ACT.closingReport = () => {
     <h3>Voids (${X.voids.length})</h3>${X.voids.length ? `<table><thead><tr><th>#</th><th>Table / type</th><th class="n">Amount</th><th>Reason</th><th>By</th></tr></thead><tbody>${X.voids.map(o => `<tr><td>${o.order_no}</td><td>${o.table_no ? 'T' + esc(o.table_no) : KIND_L[o.kind]}</td><td class="n">${peso(o.total)}${o.paid_at ? ' (was paid)' : ''}</td><td>${esc(o.void_reason || '')}</td><td>${esc(X.people[o.voided_by] || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="small">None.</p>'}
     <h3>Senior / PWD discounts (${disc.length})</h3>${disc.length ? `<table><thead><tr><th>#</th><th>Table / type</th><th class="n">Senior/PWD of guests</th><th class="n">Discount</th></tr></thead><tbody>${disc.map(o => `<tr><td>${o.order_no}</td><td>${o.table_no ? 'T' + esc(o.table_no) : KIND_L[o.kind]}</td><td class="n">${o.seniors} of ${o.pax}</td><td class="n">${peso(o.discount)}</td></tr>`).join('')}</tbody></table>` : '<p class="small">None.</p>'}
     ${card.length ? `<h3>GCash, card and charge payments</h3><table><thead><tr><th>#</th><th class="n">GCash</th><th class="n">Card</th><th class="n">Charge</th><th>Reference</th></tr></thead><tbody>${card.map(o => `<tr><td>${o.order_no}</td><td class="n">${num(o.paid_gcash) ? peso(o.paid_gcash) : ''}</td><td class="n">${num(o.paid_card) ? peso(o.paid_card) : ''}</td><td class="n">${num(o.paid_charge) ? peso(o.paid_charge) : ''}</td><td>${esc(o.pay_ref || '')}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${(X.kmoves || []).length ? (() => { const T = kMoveTotals(X.kmoves), nm = id => S.dishById[id]?.name || 'Dish', w = X.kmoves.filter(m => m.kind === 'waste');
+      return `<h3>Pull-outs and wastage</h3><table>${[['waste', 'Wastage'], ['staff_meal', 'Staff meals'], ['comp', 'Complimentary'], ['to_catering', 'Sent to catering'], ['from_catering', 'Back from catering']].filter(([k]) => T[k]).map(([k, l]) => row(l, peso(T[k]), k === 'waste')).join('')}</table>
+      ${w.length ? `<p class="small">Wastage: ${w.map(m => `${fq(m.qty)} ${esc(nm(m.dish_id))} (${esc((KM_WHY[m.reason] || 'other').toLowerCase())})`).join(', ')}${T.waste > WASTE_CHECK ? (T.unchecked ? ` · <b>over ${peso(WASTE_CHECK)}, not yet checked by a manager</b>` : ' · checked by a manager') : ''}</p>` : ''}`; })() : ''}
     <h3>Kitchen count: dishes left</h3>${kit.length ? `<table><thead><tr><th>Dish</th><th class="n">Beginning</th><th class="n">Cooked</th><th class="n">Sold</th><th class="n">Pulled out</th><th class="n">Left</th></tr></thead><tbody>${kit.map(k => `<tr><td>${esc(k.name)}</td><td class="n">${fq(k.beginning)}</td><td class="n">${fq(k.produced)}</td><td class="n">${fq(k.sold)}</td><td class="n">${fq(k.pulled_out)}</td><td class="n"><b>${fq(k.ending)}</b></td></tr>`).join('')}</tbody></table>${kit.some(k => !k.saved) ? '<p class="small">Some dishes were not counted today; their numbers carry over from the last count.</p>' : ''}` : '<p class="small">No kitchen count for this day.</p>'}
     ${X.top.length ? `<h3>Top sellers</h3><table><tbody>${X.top.slice(0, 10).map(x => `<tr><td>${esc(x.name)}</td><td class="n">${fq(x.qty)}</td><td class="n">${peso(x.amt)}</td></tr>`).join('')}</tbody></table>` : ''}
     <div class="sig"><div>Prepared by (cashier)</div><div>Checked by (manager)</div><div>Received by</div></div>`);
