@@ -20,7 +20,7 @@ const CONFIG = {
   MAX_LOGIN_FAILS: 5,                                  // wrong passwords before a lock
   LOCK_SECONDS: 15 * 60,                               // lock length
   MAX_SUBMITS_PER_HOUR: 60,                            // spam guard for the public form
-  ALERT_EMAILS: ['romualdoscatering@gmail.com'],       // who gets an email for every new website inquiry
+  ALERT_EMAILS: ['events@romualdos.ph', 'romualdoscatering@gmail.com'],   // who gets an email for every new website inquiry (Titan first: Gmail hides mail the account sends to itself)
   SITE_URL: 'https://romualdos.ph',
   // Staff app (Supabase). The publishable key is public on purpose: the database only lets it hand in an inquiry.
   APP_URL: 'https://skqmlqujmjkzmiykkand.supabase.co',

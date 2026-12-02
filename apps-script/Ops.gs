@@ -472,7 +472,7 @@ function sheetSync(me, req) {
   if (!/^[A-Za-z0-9_-]{4,40}$/.test(id)) return { ok: false, error: 'Invalid event.' };
   const ev = readEventDoc(id);
   const res = { ok: true, calendar: 'skip', emailed: false };
-  try { res.calendar = syncCalendar(id, ev, false); } catch (e) { res.calendar = 'error'; res.calError = String(e.message || e).slice(0, 120); }
+  if (!EVENTS_IN_APP) try { res.calendar = syncCalendar(id, ev, false); } catch (e) { res.calendar = 'error'; res.calError = String(e.message || e).slice(0, 120); }
   if (req.notify && ev && ev.status !== 'void' && ev.sheet && ev.sheet.client && ev.sheet.date) {
     try { res.emailed = emailBooking(id, ev, me); } catch (e) { res.mailError = String(e.message || e).slice(0, 120); }
   }
@@ -557,6 +557,7 @@ function bookPdf(sh, ref) {
 
 /* ---------- daily job (about 12:00 noon Manila) ---------- */
 function syncAllBookings(force) {
+  if (EVENTS_IN_APP) return 0;                                   // the staff app fills the calendar now (appCalendarSync)
   const rows = readAll(opsSheet()).filter(function (r) { return r.coll === 'events'; });
   let n = 0;
   rows.forEach(function (r) {
@@ -570,6 +571,7 @@ function dailyBookingJob() {
   try { appSyncAll(); } catch (e) { Logger.log('app sync: ' + e); }      // /ops Event sheets → staff app (catches anything missed)
   try { appFlush(0, true); } catch (e) { Logger.log('app copy: ' + e); }      // website inquiries the staff app is missing
   try { syncAllBookings(false); } catch (e) { Logger.log(e); }
+  if (EVENTS_IN_APP) return;                                     // reminders now come from the calendar entries the app makes (2 days and 1 day before)
   const target = Utilities.formatDate(new Date(Date.now() + BOOK.DAYS_BEFORE * 864e5), BOOK.TZ, 'yyyy-MM-dd');
   const P = bookProps(), dkey = 'alert_' + target;
   if (P.getProperty(dkey)) return;
@@ -1010,4 +1012,108 @@ function appSyncAll() {
     try { if (appSyncOne_(String(r.path).slice(7), d)) sent++; } catch (e) { failed++; console.error('app sync ' + r.path + ': ' + e); }
   });
   return { sent: sent, failed: failed };
+}
+
+
+/* ===================== Staff app events → Google Calendar ("Catering and Events") =====================
+   Every 15 minutes every event in the staff app is copied to the calendar: created, updated, cancelled or removed.
+   Each entry has a pop-up and an email reminder 2 days and 1 day before. Entries that /ops made for the same
+   event are taken over, so nothing is doubled. Needs SQL 53 (calendar_feed) in Supabase.
+   Run setupAppCalendar() once from the editor (and approve access). */
+const APP_CAL = { EVERY_MIN: 15, REMIND_DAYS: [2, 1], ALLDAY_HOUR: 9, LINK: 'https://romualdos.ph/app/#/c/event/' };
+const APP_STATUS = { draft: 'Draft', for_client_approval: 'For client approval', confirmed: 'Confirmed', in_prep: 'In preparation', done: 'Done', closed: 'Closed', cancelled: 'Cancelled' };
+
+function setupAppCalendar() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'appCalendarSync') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('appCalendarSync').timeBased().everyMinutes(APP_CAL.EVERY_MIN).create();
+  Logger.log(JSON.stringify(appCalendarSync(true)));
+}
+
+function appCalTitle_(e) {
+  const k = e.kind, who = e.client || e.title || 'Client';
+  const pre = e.status === 'cancelled' ? 'CANCELLED – ' : (e.status === 'draft' || e.status === 'for_client_approval') ? '(Tentative) ' : '';
+  if (k === 'trays' || k === 'packs') return pre + (k === 'trays' ? 'Food trays' : 'Food packs') + (e.fulfil ? ' (' + e.fulfil + ')' : '') + ': ' + who;
+  return pre + 'Catering: ' + who + (e.event_type ? ' – ' + e.event_type : '') + (e.pax ? ' (' + e.pax + ' pax)' : '');
+}
+function appCalText_(e) {
+  const L = [], add = function (l, v) { if (v !== null && v !== undefined && v !== '') L.push(l + ': ' + v); };
+  const cat = e.kind === 'buffet';
+  add('Ref', e.ref); add('Status', APP_STATUS[e.status] || e.status); add('Client', e.client); add('Contact person', e.contact); add('Mobile', e.mobile);
+  add('Date', niceDate(e.date));
+  if (cat) { add('Event type', e.event_type); add('Guests', e.pax ? e.pax + ' pax' : ''); add('Call time', clock12(e.call)); add('Serving time', clock12(e.serve)); add('Pull-out', clock12(e.pull)); add('Venue', e.venue); add('Package', e.pkg); }
+  else { add('Pick-up / delivery', e.fulfil); add(e.fulfil === 'Delivery' ? 'Delivery time' : 'Ready by', clock12(e.serve)); add(e.fulfil === 'Delivery' ? 'Deliver to' : 'Pick-up at', e.venue); }
+  add('Coordinator', e.coordinator);
+  const menu = e.menu || [];
+  if (menu.length) {
+    L.push(''); L.push(cat ? 'MENU' : 'ORDER'); let last = null;
+    menu.forEach(function (m) {
+      if (cat && m.course !== last) { L.push((last === null ? '' : '\n') + String(m.course || 'Other').toUpperCase()); last = m.course; }
+      L.push('• ' + (!cat && m.qty ? Number(m.qty) + ' × ' : '') + (m.name || '—') + (m.note ? ' (' + m.note + ')' : ''));
+    });
+  }
+  if (e.setup || e.motif || e.equip) { L.push(''); add('Table setup', e.setup); add('Motif / theme', e.motif); add('Equipment', e.equip); }
+  if (e.allergy || e.special) { L.push(''); add('Allergies / dietary', e.allergy); add('Special requests', e.special); }
+  L.push(''); L.push('Open in the staff app: ' + APP_CAL.LINK + e.id);
+  return L.join('\n');
+}
+function appCalTimes_(e) {
+  const at = function (t) { return new Date(e.date + 'T' + String(t).slice(0, 5) + ':00+08:00'); };
+  const ok = function (t) { return /^\d{1,2}:\d{2}/.test(t || ''); };
+  if (e.kind === 'buffet') {
+    const s = ok(e.call) ? e.call : ok(e.serve) ? e.serve : null; if (!s) return null;
+    const start = at(s.length === 4 ? '0' + s : s); let end = ok(e.pull) ? at(e.pull.length === 4 ? '0' + e.pull : e.pull) : new Date(start.getTime() + 5 * 36e5);
+    if (end <= start) end = new Date(end.getTime() + 864e5);
+    return { start: start, end: end };
+  }
+  if (!ok(e.serve)) return null;
+  const st = at(e.serve); return { start: new Date(st.getTime() - 30 * 6e4), end: st };
+}
+
+/** Copies the app's events to the calendar. force = rewrite every entry. */
+function appCalendarSync(force) {
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return { busy: true };
+  try {
+    const P = bookProps(), cal = bookCal(), list = appRpc_('calendar_feed', { p_key: appKey_() }) || [];
+    const res = { events: list.length, created: 0, updated: 0, same: 0, removed: 0, errors: 0 }, seen = {};
+    list.forEach(function (e) {
+      seen[e.id] = 1;
+      try {
+        const key = 'acal_' + e.id, hkey = 'acalh_' + e.id, h = bookHash(e);
+        let ce = null, cid = P.getProperty(key);
+        if (cid) { try { ce = cal.getEventById(cid); } catch (x) { ce = null; } }
+        if (ce && !force && P.getProperty(hkey) === h) { res.same++; return; }
+        if (!ce && e.ops_id) {                                   // the entry /ops made for this event: take it over
+          const oid = P.getProperty('cal_' + e.ops_id);
+          if (oid) { try { ce = cal.getEventById(oid); } catch (x) { ce = null; } }
+          P.deleteProperty('cal_' + e.ops_id); P.deleteProperty('calh_' + e.ops_id);
+        }
+        const t = appCalTimes_(e), day = new Date(e.date + 'T00:00:00+08:00'), title = appCalTitle_(e), desc = appCalText_(e), was = !!ce;
+        if (ce) {
+          if (t) ce.setTime(t.start, t.end); else ce.setAllDayDate(day);
+          ce.setTitle(title); ce.setDescription(desc); ce.setLocation(e.venue || '');
+        } else {
+          ce = t ? cal.createEvent(title, t.start, t.end, { description: desc, location: e.venue || '' })
+                 : cal.createAllDayEvent(title, day, { description: desc, location: e.venue || '' });
+        }
+        ce.setTag('app_id', e.id);
+        ce.removeAllReminders();
+        if (e.status !== 'cancelled' && e.status !== 'done' && e.status !== 'closed') {
+          APP_CAL.REMIND_DAYS.forEach(function (d) {
+            const m = t ? d * 1440 : d * 1440 - APP_CAL.ALLDAY_HOUR * 60;  // all-day entries: 9:00 AM that day
+            ce.addPopupReminder(m); ce.addEmailReminder(m);
+          });
+        }
+        P.setProperty(key, ce.getId()); P.setProperty(hkey, h);
+        if (was) res.updated++; else res.created++;
+      } catch (x) { res.errors++; Logger.log('calendar ' + e.ref + ': ' + x); }
+    });
+    // events deleted in the app (or moved more than a year out): remove their upcoming entries
+    const today = Utilities.formatDate(new Date(), BOOK.TZ, 'yyyy-MM-dd');
+    Object.keys(P.getProperties()).forEach(function (k) {
+      if (k.indexOf('acal_') !== 0) return; const id = k.slice(5); if (seen[id]) return;
+      try { const ce = cal.getEventById(P.getProperty(k)); if (ce && Utilities.formatDate(ce.getStartTime(), BOOK.TZ, 'yyyy-MM-dd') >= today) { ce.deleteEvent(); res.removed++; } } catch (x) {}
+      P.deleteProperty(k); P.deleteProperty('acalh_' + id);
+    });
+    return res;
+  } finally { lock.releaseLock(); }
 }
