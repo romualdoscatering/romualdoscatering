@@ -203,6 +203,7 @@ html.motion [data-px]{transform:scale(1.12);will-change:transform}
 .sig-band h2{color:var(--custard);margin:0 0 4px}
 .sig-band .sig-sub{color:#D9DDEA;margin:0 18px 18px;font-size:14.5px}
 .sig-track{overflow:hidden;white-space:nowrap;-webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent)}
+.sig-track.swipe{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;cursor:grab;-webkit-overflow-scrolling:touch}.sig-track.swipe::-webkit-scrollbar{display:none}.sig-track.swipe.drag{cursor:grabbing;user-select:none}
 .sig-row{list-style:none;margin:0;padding:0;display:inline-flex;align-items:center;will-change:transform}
 .sig-row li{display:inline-flex;align-items:center;font:italic 400 27px/1.5 "Libre Baskerville",Georgia,serif;color:#fff;padding:0 18px}
 .sig-row li::after{content:"\2726";font-style:normal;font-size:15px;color:var(--gold);margin-left:36px}
@@ -1780,7 +1781,7 @@ function viewSigBand(){
   return `<section class="sig-band" aria-labelledby="sigTitle">
     <div class="kicker">From our kitchen</div><h2 id="sigTitle">Our signature dishes</h2>
     <p class="sig-sub">Cooked the Romualdo's way. Ask for them in your menu.</p>
-    <div class="sig-track"><ul class="sig-row" data-sig="1">${li(false)}${li(true)}${li(true)}</ul></div>
+    <div class="sig-track swipe"><ul class="sig-row" data-sig="1">${li(false)}${li(true)}${li(true)}</ul></div>
     <div class="sig-track" aria-hidden="true"><ul class="sig-row thin" data-sig="-1">${Array(14).fill("<li>Romualdo's signature</li>").join("")}</ul></div>
     <button class="btn gold sig-go" data-go="custom">Build a menu with them →</button>
   </section>`;
@@ -1822,9 +1823,19 @@ function bindMotion(v){
       const off=Math.max(-1,Math.min(1,(box.top+box.height/2-H/2)/H));img.style.transform=`translate3d(0,${(-off*box.height*.055).toFixed(1)}px,0) scale(1.12)`}
     if(band){const r=band.getBoundingClientRect();if(r.bottom>-50&&r.top<H+50){const p=Math.max(0,Math.min(1,(H-r.top)/(H+r.height)));
       rows.forEach(row=>{const w=row.scrollWidth/(row.classList.contains("thin")?2:3),dir=Number(row.dataset.sig);
-        const x=dir>0?-(w*(.15+p*.6)):-(w*(.75-p*.6));row.style.transform=`translate3d(${x.toFixed(1)}px,0,0)`})}}
+        const x=dir>0?(w*(.4+p*.6)):(w*(.75-p*.6));
+        if(dir>0){const t=row.parentElement;if(!t.dataset.user)t.scrollLeft=x}else row.style.transform=`translate3d(${(-x).toFixed(1)}px,0,0)`})}}
   };
   const onScroll=()=>{if(!raf)raf=requestAnimationFrame(frame)};
+  // Visitors can swipe (or drag with a mouse) the signature names; the strip loops, and page scrolling stops moving it once they do
+  const sw=v.querySelector(".sig-track.swipe");
+  if(sw){const row=sw.firstElementChild,mine=()=>{sw.dataset.user="1"};
+    sw.addEventListener("touchstart",mine,{passive:true});sw.addEventListener("wheel",e=>{if(Math.abs(e.deltaX)>Math.abs(e.deltaY))mine()},{passive:true});
+    sw.addEventListener("scroll",()=>{if(!sw.dataset.user)return;const w=row.scrollWidth/3;if(sw.scrollLeft<w*.25)sw.scrollLeft+=w;else if(sw.scrollLeft>w*1.75)sw.scrollLeft-=w},{passive:true});
+    let dx=null,sl=0;
+    sw.addEventListener("pointerdown",e=>{if(e.pointerType!=="mouse")return;mine();dx=e.clientX;sl=sw.scrollLeft;sw.classList.add("drag")});
+    addEventListener("pointermove",e=>{if(dx!==null)sw.scrollLeft=sl-(e.clientX-dx)});
+    addEventListener("pointerup",()=>{dx=null;sw.classList.remove("drag")});}
   addEventListener("scroll",onScroll,{passive:true});addEventListener("resize",onScroll);frame();
   MO.cleanup=()=>{removeEventListener("scroll",onScroll);removeEventListener("resize",onScroll);io.disconnect();if(raf)cancelAnimationFrame(raf)};
 }
