@@ -1637,3 +1637,22 @@ html.night .segb span{background:#1b2540;color:#e9ecf5;border-color:#33415f}html
 .pax-rsv div{display:flex;flex-direction:column;gap:2px;font-size:13px}.pax-rsv b{font-size:14px;color:#1A2C54}
 .end-acts{justify-content:flex-end;gap:12px;align-items:center;margin:22px 0 8px;padding-top:14px;border-top:1px dashed var(--line,#d8d2bf)}
 .p-tile .sig-t{position:static!important;width:auto!important;margin:0 0 0 6px;vertical-align:2px;font-style:normal;font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;background:#E89908;color:#1A2C54;border-radius:999px;padding:1px 7px;line-height:1.6}
+/* Events board: tighter cards, client name and date stand out */
+.evb{gap:12px;padding:10px 14px;margin-bottom:8px;border-radius:12px}
+.evb-time{flex-basis:64px;padding-right:10px}.evb-time b{font-size:23px}.evb-time span{font-size:12px}
+.evb-head{gap:6px 10px}
+.evb-head h3{font-family:'Libre Baskerville','Playfair Display',Georgia,serif;font-size:19px;font-weight:700;line-height:1.3;letter-spacing:0;text-transform:none;color:var(--navy,#1A2C54);margin:0;
+  background:linear-gradient(transparent 58%,#f6d48a 58%,#f6d48a 92%,transparent 92%);padding:0 3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.evb.tent .evb-head h3{background:linear-gradient(transparent 58%,#ece3c4 58%,#ece3c4 92%,transparent 92%)}
+.evb-sub{font-size:14px;margin-top:1px}
+.evb-facts{font-size:14px;margin-top:3px}
+.evb-where{font-size:14px;margin-top:2px}
+.evb-warn,.evb-note{margin-top:5px;padding:5px 9px;font-size:13.5px}
+.evb-det{margin-top:4px}.evb-det summary{min-height:28px;font-size:14px;padding:2px 0}
+.evb-foot{margin-top:2px}
+.evb-sec{margin:14px 0 20px}
+.evb-day{margin:14px 0 6px;font-size:16px;font-weight:800;color:var(--navy,#1A2C54);padding:4px 10px;border-left:4px solid #E89908;background:#E5DEB24d;border-radius:0 8px 8px 0}
+@media (max-width:640px){
+ .evb{padding:9px 11px;gap:10px}.evb-time{flex-basis:52px;padding-right:8px}.evb-time b{font-size:20px}
+ .evb-head h3{font-size:17.5px}
+}
