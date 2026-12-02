@@ -4148,7 +4148,7 @@ let GM_LOAD = null;
 function loadGmaps(key) {
   if (window.google?.maps) return Promise.resolve();
   return GM_LOAD ||= new Promise((ok, bad) => { window.__gmOk = ok; const sc = document.createElement('script');
-    sc.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&callback=__gmOk&region=PH&language=en`;
+    sc.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&libraries=places&callback=__gmOk&region=PH&language=en`;
     sc.async = true; sc.onerror = () => { GM_LOAD = null; bad(new Error('Google Maps did not load')); }; document.head.appendChild(sc); });
 }
 function parseLatLng(t) {
@@ -4162,7 +4162,7 @@ async function openPin({ title, lat, lng, query, onSave }) {
   let cur = lat != null ? { lat, lng } : null, place = '';
   const box = document.createElement('div'); box.className = 'modal';
   box.innerHTML = `<div class="card pin-card"><div class="row"><h2>${esc(title)}</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
-    ${cfg.gmaps ? `<div class="pin-search"><input placeholder="Search a place or address" value="${esc(query || '')}"><button type="button" class="pri" data-pin-find>Find</button></div>
+    ${cfg.gmaps ? `<div class="pin-search"><input placeholder="Search a place, building or barangay" value="${esc(query || '')}" autocomplete="off"><button type="button" class="pri" data-pin-find>Find</button><div class="pin-sug" hidden></div></div>
       <div class="pin-map"></div><p class="small mut">Tap the map or drag the pin to the exact gate or entrance.</p>`
       : `<p class="small">Google Maps isn't connected yet, so pin it this way:</p>`}
     <label class="small">${cfg.gmaps ? 'Or paste' : 'Paste'} a Google Maps link or coordinates<input data-pin-paste placeholder="e.g. 7.0731, 125.6128"></label>
@@ -4182,12 +4182,31 @@ async function openPin({ title, lat, lng, query, onSave }) {
       marker = new google.maps.Marker({ map, position: cur || cfg.kitchens?.[0] || DAVAO, draggable: true, visible: !!cur }); geo = new google.maps.Geocoder();
       map.addListener('click', e => { marker.setVisible(true); setPin({ lat: e.latLng.lat(), lng: e.latLng.lng() }); });
       marker.addListener('dragend', e => setPin({ lat: e.latLng.lat(), lng: e.latLng.lng() }));
-      const find = () => { const q = box.querySelector('.pin-search input').value.trim(); if (!q) return;
-        geo.geocode({ address: q, region: 'ph', bounds: new google.maps.LatLngBounds({ lat: 6.9, lng: 125.3 }, { lat: 7.4, lng: 125.8 }) }, (r, st) => {
-          if (st !== 'OK' || !r[0]) return toast('Not found. Try a nearby landmark, or tap the map.', true);
+      // Address search: Philippines only, Davao first. Suggestions as you type (Google Places), else a plain search
+      const inp = box.querySelector('.pin-search input'), sugBox = box.querySelector('.pin-sug'), center = cfg.kitchens?.[0]?.lat != null ? { lat: +cfg.kitchens[0].lat, lng: +cfg.kitchens[0].lng } : DAVAO;
+      let PL = null, token = null, sugs = [], tmr = null, seq = 0;
+      try { PL = await google.maps.importLibrary('places'); token = new PL.AutocompleteSessionToken(); } catch (e) { PL = null; }
+      const hideSug = () => { sugBox.hidden = true; sugBox.innerHTML = ''; sugs = []; };
+      const pickSug = async i => { const s = sugs[i]; if (!s) return; hideSug();
+        try { const pl = s.placePrediction.toPlace(); await pl.fetchFields({ fields: ['location', 'formattedAddress', 'displayName'] });
+          token = new PL.AutocompleteSessionToken(); inp.value = pl.displayName || inp.value; marker.setVisible(true);
+          place = [pl.displayName, pl.formattedAddress].filter(Boolean).join(', '); setPin({ lat: pl.location.lat(), lng: pl.location.lng() }, true, false); }
+        catch (err) { toast('Could not open that place. Tap the map instead.', true); } };
+      const suggest = () => { const q = inp.value.trim(); if (!PL || q.length < 3) return hideSug(); const my = ++seq;
+        PL.AutocompleteSuggestion.fetchAutocompleteSuggestions({ input: q, sessionToken: token, includedRegionCodes: ['ph'], locationBias: { center, radius: 30000 }, origin: center })
+          .then(({ suggestions }) => { if (my !== seq) return; sugs = (suggestions || []).filter(x => x.placePrediction).slice(0, 6);
+            if (!sugs.length) return hideSug();
+            sugBox.innerHTML = sugs.map((x, i) => { const pp = x.placePrediction, km = pp.distanceMeters ? ` · ${(pp.distanceMeters / 1000).toFixed(pp.distanceMeters < 10000 ? 1 : 0)} km` : '';
+              return `<button type="button" data-sug="${i}"><b>${esc(pp.mainText?.text || pp.text?.text || '')}</b><small>${esc(pp.secondaryText?.text || '')}${km}</small></button>`; }).join(''); sugBox.hidden = false; })
+          .catch(() => { PL = null; hideSug(); }); };
+      const find = () => { if (sugs.length) return pickSug(0); const q = inp.value.trim(); if (!q) return;
+        geo.geocode({ address: q, componentRestrictions: { country: 'PH' }, bounds: new google.maps.LatLngBounds({ lat: 6.9, lng: 125.3 }, { lat: 7.4, lng: 125.8 }) }, (r, st) => {
+          if (st !== 'OK' || !r[0]) return toast('Not found in the Philippines. Try a nearby landmark, add "Davao", or tap the map.', true);
           marker.setVisible(true); place = r[0].formatted_address; setPin({ lat: r[0].geometry.location.lat(), lng: r[0].geometry.location.lng() }, true, false); }); };
       box.querySelector('[data-pin-find]').onclick = find;
-      box.querySelector('.pin-search input').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); find(); } });
+      inp.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(suggest, 250); });
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); find(); } if (e.key === 'Escape') hideSug(); });
+      sugBox.addEventListener('click', e => { const b = e.target.closest('[data-sug]'); if (b) pickSug(+b.dataset.sug); });
     } catch (err) { box.querySelector('.pin-map').innerHTML = `<p class="small bad-t" style="padding:12px">${esc(err.message)}. Check the Google Maps key on the People page.</p>`; }
   }
   box.querySelector('[data-pin-paste]').addEventListener('input', e => { const p = parseLatLng(e.target.value); if (p) { marker?.setVisible(true); setPin(p, true); } });
@@ -4214,8 +4233,8 @@ function deliveryCfgHtml(cfg) {
       <div class="row end"><button class="pri">Save</button></div></form>
     <details class="small mt"><summary><b>How to connect Google Maps</b></summary><ol>
       <li>Go to <b>console.cloud.google.com</b>, make a project (e.g. "Romualdos app") and add a billing account.</li>
-      <li>APIs &amp; Services → Library: enable <b>Maps JavaScript API</b>, <b>Geocoding API</b> and <b>Routes API</b>.</li>
-      <li>Credentials → Create API key → <b>Browser key</b>: restrict it to websites <code>https://romualdos.ph/*</code> and to the Maps JavaScript and Geocoding APIs. Paste it above.</li>
+      <li>APIs &amp; Services → Library: enable <b>Maps JavaScript API</b>, <b>Geocoding API</b>, <b>Places API (New)</b> (for address suggestions) and <b>Routes API</b>.</li>
+      <li>Credentials → Create API key → <b>Browser key</b>: restrict it to websites <code>https://romualdos.ph/*</code> and to the Maps JavaScript, Geocoding and Places (New) APIs. Paste it above.</li>
       <li>Create a second key → <b>Server key</b>: restrict it to the Routes API only. In Supabase → Edge Functions → Secrets, add it as <code>GOOGLE_MAPS_KEY</code>.</li>
       <li>Paste the latest <b>poke-push</b> code from GitHub into the Edge Function and deploy it.</li></ol>
       <p>Without Google Maps the assistant still works with rough estimates from the pinned locations.</p></details></section>`;
