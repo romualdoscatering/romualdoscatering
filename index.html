@@ -201,7 +201,7 @@ html.motion [data-px]{transform:scale(1.12);will-change:transform}
 .sig-band{background:var(--navy);border-radius:18px;margin:0 0 30px;padding:26px 0 22px;overflow:hidden;text-align:center;position:relative}
 .sig-band .kicker{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);font-weight:700;margin-bottom:6px}
 .sig-band h2{color:var(--custard);margin:0 0 4px}
-.sig-band .sig-sub{color:#D9DDEA;margin:0 18px 18px;font-size:14.5px}
+.sig-band .sig-sub{color:#D9DDEA;margin:0 18px 18px;font-size:14.5px}.sig-band .sig-sub span{display:block;white-space:nowrap}
 .sig-track{overflow:hidden;white-space:nowrap;-webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent)}
 .sig-track.swipe{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;cursor:grab;-webkit-overflow-scrolling:touch}.sig-track.swipe::-webkit-scrollbar{display:none}.sig-track.swipe.drag{cursor:grabbing;user-select:none}
 .sig-row{list-style:none;margin:0;padding:0;display:inline-flex;align-items:center;will-change:transform}
@@ -1780,7 +1780,7 @@ function viewSigBand(){
   const li=(dup)=>SIG_HOME.map(n=>`<li${dup?' class="dup" aria-hidden="true"':""}>${esc(n)}</li>`).join("");
   return `<section class="sig-band" aria-labelledby="sigTitle">
     <div class="kicker">From our kitchen</div><h2 id="sigTitle">Our signature dishes</h2>
-    <p class="sig-sub">Cooked the Romualdo's way. Ask for them in your menu.</p>
+    <p class="sig-sub"><span>Cooked the Romualdo's way.</span> <span>Ask for them in your menu.</span></p>
     <div class="sig-track swipe"><ul class="sig-row" data-sig="1">${li(false)}${li(true)}${li(true)}</ul></div>
     <div class="sig-track" aria-hidden="true"><ul class="sig-row thin" data-sig="-1">${Array(14).fill("<li>Romualdo's signature</li>").join("")}</ul></div>
     <button class="btn gold sig-go" data-go="custom">Build a menu with them →</button>
