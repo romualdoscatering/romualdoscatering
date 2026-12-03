@@ -36,9 +36,22 @@ Deno.serve(async (req) => {
     if (!pushReady) return noPush();
     const { data: okKey } = await db.rpc("cron_key_ok", { k: req.headers.get("x-cron-key") ?? "" });
     if (okKey !== true) return json({ error: "Not allowed" }, 403);
+    // Pokes the database made by itself (e.g. "Confirmed booking" to the whole team): send them to phones now
+    let teamSent = 0;
+    const { data: pend } = await db.rpc("take_pending_pokes");
+    for (const k of (pend ?? []) as any[]) {
+      const to = (k.to ?? []) as string[]; if (!to.length) continue;
+      const { data: ps } = await db.from("push_subs").select("endpoint, p256dh, auth").in("user_id", to);
+      const payload = JSON.stringify({ title: (k.from ? k.from + " · " : "") + (String(k.body).startsWith("Confirmed") ? "Booking confirmed" : "New poke"),
+        body: String(k.body).slice(0, 220), tag: "poke-" + k.id, url: "./#/pokes" });
+      await Promise.all((ps ?? []).map(async (s: any) => {
+        try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 60 * 60 * 12, urgency: "high" }); teamSent++; }
+        catch (e: any) { if (e?.statusCode === 404 || e?.statusCode === 410) await db.from("push_subs").delete().eq("endpoint", s.endpoint); }
+      }));
+    }
     const { data: due, error: dErr } = await db.rpc("tasks_due_reminders");
     if (dErr) return json({ error: dErr.message }, 500);
-    if (!due?.length) return json({ ok: true, sent: 0 });
+    if (!due?.length) return json({ ok: true, sent: 0, team: teamSent });
     const { data: subs } = await db.from("push_subs").select("endpoint, user_id, p256dh, auth").in("user_id", [...new Set(due.map((t: any) => t.user_id))]);
     let sent = 0;
     await Promise.all(due.flatMap((t: any) => (subs ?? []).filter((s: any) => s.user_id === t.user_id).map(async (s: any) => {
@@ -47,7 +60,7 @@ Deno.serve(async (req) => {
       try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 60 * 60, urgency: "high" }); sent++; }
       catch (e: any) { if (e?.statusCode === 404 || e?.statusCode === 410) await db.from("push_subs").delete().eq("endpoint", s.endpoint); }
     })));
-    return json({ ok: true, reminders: due.length, sent });
+    return json({ ok: true, reminders: due.length, sent, team: teamSent });
   }
 
   // Event assistant: drive time from the kitchen to the event, with Google's traffic for that time of day.
