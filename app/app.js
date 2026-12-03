@@ -5808,7 +5808,7 @@ ACT.hrPrint = el => {
 const SCH = { view: 'week', at: null, data: null };
 const schCanEdit = () => isAdmin() || canAny('finance', 'manager', 'head_chef');
 const schT = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${(h % 12) || 12}${m ? ':' + String(m).padStart(2, '0') : ''}${h < 12 ? 'am' : 'pm'}`; };
-const schCellTxt = c => !c ? '' : c.kind === 'off' ? 'Off' : c.start ? schT(c.start) + (c.end ? '–' + schT(c.end) : '') : 'Work';
+const schCellTxt = c => !c ? '' : c.kind === 'off' ? 'Off' : c.start ? schT(c.start.slice(0, 5)) + '–' + schT(schEnd(c)) : 'Work';
 function schRange() {
   const a = SCH.at || today();
   if (SCH.view === 'month') { const s = a.slice(0, 8) + '01', e = addDays(addDays(s.slice(0, 8) + '28', 4).slice(0, 8) + '01', -1); return { from: s, to: e }; }
@@ -6000,41 +6000,69 @@ routes.team = async arg => {
     ${manage.length ? `<h2 class="tm-h">Manage the team</h2><div class="tm-grid">${manage.join('')}</div>` : ''}
     <p class="small mut tm-next">Coming next here: payslips in the app.</p>`;
 };
+// Times: a day with only a start time is shown ending 9 hours later (the usual shift)
+const schEnd = c => { if (!c?.start) return null; if (c.end) return c.end.slice(0, 5); const [h, m] = c.start.split(':').map(Number), t = h * 60 + m + Math.round((num(SCH.data?.shift_hours) || 9) * 60); return `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+const schLong = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const schTimeLong = c => !c ? '' : c.kind === 'off' ? 'Day off' : c.start ? `${schLong(c.start.slice(0, 5))} – ${schLong(schEnd(c))}` : 'Working · time not set';
+const schTimeGrid = c => !c ? '' : c.kind === 'off' ? 'Off' : c.start ? `<b>${schT(c.start.slice(0, 5))}</b><small>to ${schT(schEnd(c))}</small>` : '<b>Work</b><small>no time</small>';
 routes.schedule = async arg => {
   if (arg && /^\d{4}-\d\d-\d\d$/.test(arg)) SCH.at = arg;
   let D; try { D = await schLoad(); } catch (e) { if (/sched_roster|function/i.test(e.message)) return '<div class="card"><h2>Schedule</h2><p>The schedule needs the latest database update (SQL 38).</p></div>'; throw e; }
   const r = SCH.range, days = []; for (let d = r.from; d <= r.to; d = addDays(d, 1)) days.push(d);
   const me = D.me, edit = D.can_edit, staff = D.staff || [], swaps = D.swaps || [], nm = Object.fromEntries(staff.map(s => [s.id, s.name]));
   const inc = swaps.filter(w => w.to_emp === me && w.status === 'pending'), out = swaps.filter(w => w.from_emp === me && w.status === 'pending');
-  const depts = [...new Set(staff.map(s => s.dept || 'Others'))];
-  const title = SCH.view === 'month' ? new Date(r.from + 'T00:00').toLocaleDateString('en-PH', { month: 'long', year: 'numeric' }) : `${fmtD(r.from).replace(/^\w+, /, '')} – ${fmtD(r.to).replace(/^\w+, /, '')}`;
-  const step = SCH.view === 'month' ? 31 : 7;
-  return `<div class="row"><h1>Schedule</h1><span class="sp"></span><div class="seg">${['week', 'month'].map(v => `<button type="button" class="${SCH.view === v ? 'on' : ''}" data-schview="${v}">${v === 'week' ? 'Week' : 'Month'}</button>`).join('')}</div></div>
-    ${me ? '' : `<p class="small mut">Your app account isn't linked to your name on the time clock yet, so you can't see "My schedule" or ask for swaps. Ask HR to link it (Payroll → Staff pay).</p>`}
-    ${inc.length ? `<section class="card sch-inc"><h2>Swap requests for you</h2>${inc.map(w => `<div class="sch-sw"><div><b>${esc(nm[w.from_emp] || '')}</b> asks to swap: their <b>${fmtD(w.from_day)}</b>${w.to_day !== w.from_day ? ` for your <b>${fmtD(w.to_day)}</b>` : ' (same day)'}.
-      ${[w.from_day, w.to_day].every(d => schCell(me, d) && schCell(w.from_emp, d)) ? `<div class="small mut">Yours now: ${fmtD(w.from_day).split(',')[0]} ${schCellTxt(schCell(me, w.from_day)) || '—'}${w.to_day !== w.from_day ? ` · ${fmtD(w.to_day).split(',')[0]} ${schCellTxt(schCell(me, w.to_day)) || '—'}` : ''}. Theirs: ${schCellTxt(schCell(w.from_emp, w.from_day)) || '—'}${w.to_day !== w.from_day ? ` · ${schCellTxt(schCell(w.from_emp, w.to_day)) || '—'}` : ''}.</div>` : ''}${w.note ? `<div class="small">"${esc(w.note)}"</div>` : ''}</div>
-      <div class="sch-btns"><button type="button" class="pri" data-schans="accept" data-id="${w.id}">Accept</button><button type="button" class="ghost" data-schans="decline" data-id="${w.id}">Decline</button></div></div>`).join('')}</section>` : ''}
-    ${me ? `<section class="card"><div class="row"><h2>My schedule</h2><span class="sp"></span>${out.length ? `<span class="small mut">${out.length} swap request${out.length > 1 ? 's' : ''} waiting</span>` : ''}</div>
-      <div class="sch-mine">${days.slice(0, SCH.view === 'month' ? 31 : 7).map(d => { const c = schCell(me, d); return `<div class="sch-md ${c?.kind === 'off' ? 'off' : ''}${d === today() ? ' today' : ''}"><small>${DAYN[dow(d)]} ${+d.slice(8)}</small><b>${schCellTxt(c)}</b>${c?.note === 'Swapped' ? '<i>swapped</i>' : ''}</div>`; }).join('')}</div>
-      ${out.map(w => `<div class="sch-sw out"><div>You asked <b>${esc(nm[w.to_emp] || '')}</b>: your ${fmtD(w.from_day)}${w.to_day !== w.from_day ? ` for their ${fmtD(w.to_day)}` : ''}. Waiting for their answer.</div><button type="button" class="ghost sm" data-schans="cancel" data-id="${w.id}">Cancel</button></div>`).join('')}
+  const depts = [...new Set(staff.map(s => s.dept || 'Others'))], myDept = staff.find(s => s.id === me)?.dept || 'Others';
+  const month = SCH.view === 'month', step = month ? 31 : 7;
+  let mode = month ? 'grid' : (SCH.mode || (() => { try { return localStorage.getItem('rom-sch-mode'); } catch (e) { return null; } })() || 'day');
+  if (!days.includes(SCH.day)) SCH.day = days.includes(today()) ? today() : days[0];
+  const title = month ? new Date(r.from + 'T00:00').toLocaleDateString('en-PH', { month: 'long', year: 'numeric' }) : `${fmtD(r.from).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} – ${fmtD(r.to).replace(/^\w+, /, '')}`;
+  const nav = `<div class="row sch-nav"><a class="btn ghost sm" href="#/schedule/${addDays(r.from, -step).slice(0, month ? 8 : 10)}${month ? '01' : ''}" aria-label="Earlier">‹</a><b>${title}</b><a class="btn ghost sm" href="#/schedule/${addDays(month ? r.to : r.from, month ? 1 : 7)}" aria-label="Later">›</a>${days.includes(today()) ? '' : `<a class="small" href="#/schedule/${today()}">This week</a>`}</div>`;
+  const working = (id, d) => schCell(id, d)?.kind !== 'off';
+  // My schedule: one line per day, with the full times
+  const mine = me ? `<section class="card sch-me"><div class="row"><h2>My schedule</h2><span class="sp"></span>${out.length ? `<span class="small mut">${out.length} swap request${out.length > 1 ? 's' : ''} waiting</span>` : ''}</div>
+      ${month ? `<div class="sch-mine">${days.map(d => { const c = schCell(me, d); return `<div class="sch-md ${c?.kind === 'off' ? 'off' : ''}${d === today() ? ' today' : ''}"><small>${DAYN[dow(d)]} ${+d.slice(8)}</small><b>${c?.kind === 'off' ? 'Off' : c?.start ? schT(c.start.slice(0, 5)) : 'Work'}</b></div>`; }).join('')}</div>`
+      : `<div class="sch-my">${days.map(d => { const c = schCell(me, d); return `<div class="sch-myd${c?.kind === 'off' ? ' off' : ''}${d === today() ? ' today' : ''}"><div class="sch-myl"><b>${DAYN[dow(d)]}</b><span>${fmtD(d).split(',').slice(1).join(',').replace(/, \d{4}$/, '').trim()}</span></div>
+          <div class="sch-myt">${esc(schTimeLong(c))}</div>${d === today() ? '<span class="sch-tag">Today</span>' : c?.note === 'Swapped' ? '<span class="sch-tag sw">Swapped</span>' : c?.note === 'Leave' ? '<span class="sch-tag lv">Leave</span>' : ''}</div>`; }).join('')}</div>`}
+            ${out.map(w => `<div class="sch-sw out"><div>You asked <b>${esc(nm[w.to_emp] || '')}</b>: your ${fmtD(w.from_day)}${w.to_day !== w.from_day ? ` for their ${fmtD(w.to_day)}` : ''}. Waiting for their answer.</div><button type="button" class="ghost sm" data-schans="cancel" data-id="${w.id}">Cancel</button></div>`).join('')}
       <details class="sch-ask"><summary>Ask someone to swap</summary><form data-form="schSwap" class="g2">
         <label>My day<input type="date" name="from_day" min="${today()}" required></label>
         <label>Swap with<select name="to_emp" required><option value="">Choose a colleague</option>${staff.filter(s => s.id !== me).map(s => opt(s.id, `${s.name}${s.position ? ' · ' + s.position : ''}`)).join('')}</select></label>
         <label>Their day<input type="date" name="to_day" min="${today()}" placeholder="same day"><small class="mut">Leave empty to swap the same day</small></label>
         <label>Note (optional)<input name="note" maxlength="200" placeholder="e.g. family event"></label>
         <div class="row end" style="grid-column:1/-1"><button class="pri">Send request</button></div></form>
-        <p class="small mut">Your colleague gets a poke and accepts or declines. Once they accept, both schedules change. No one else needs to approve.</p></details></section>` : ''}
-    <section class="card"><div class="row sch-nav"><a class="btn ghost sm" href="#/schedule/${addDays(r.from, -step).slice(0, SCH.view === 'month' ? 8 : 10)}${SCH.view === 'month' ? '01' : ''}">‹</a><b>${title}</b><a class="btn ghost sm" href="#/schedule/${addDays(SCH.view === 'month' ? r.to : r.from, SCH.view === 'month' ? 1 : 7)}">›</a>
-      <span class="sp"></span>${edit && SCH.view === 'week' ? '<button type="button" class="ghost sm" data-act="schCopyWeek" data-weeks="1">Copy last week</button><button type="button" class="ghost sm" data-act="schCopyWeek" data-weeks="2" title="Copies the last two weeks onto this week and next week, for an A/B rotation">Copy last 2 weeks</button>' : ''}<button type="button" class="ghost sm" data-act="schPrint">Print</button></div>
-      ${edit ? '<p class="small mut">Tap a box to set work hours or a day off. Grey boxes follow the person\'s usual pattern (Payroll → Staff pay).</p>' : ''}
-      <div class="tw"><table class="sch-t ${SCH.view}"><thead><tr><th>Name</th>${days.map(d => `<th class="${dow(d) === 0 ? 'sun' : ''}${d === today() ? ' today' : ''}">${SCH.view === 'month' ? `${DAYN[dow(d)][0]}<br>${+d.slice(8)}` : `${DAYN[dow(d)]}<br>${+d.slice(8)}`}</th>`).join('')}</tr></thead><tbody>
-      ${depts.map(dp => `<tr class="sch-dep"><td colspan="${days.length + 1}">${esc(dp)}</td></tr>${staff.filter(s => (s.dept || 'Others') === dp).map(s => `<tr class="${s.id === me ? 'me' : ''}"><td><b>${esc(s.name)}</b><div class="small mut">${esc(s.position || '')}</div></td>
-        ${days.map(d => { const c = schCell(s.id, d); return `<td class="sch-c ${c?.kind === 'off' ? 'off' : 'work'}${c?.set ? ' set' : ''}${d === today() ? ' today' : ''}"${edit ? ` data-schcell="${s.id}|${d}"` : ''} title="${esc(s.name)} · ${fmtD(d)}">${SCH.view === 'month' ? (c?.kind === 'off' ? 'Off' : c?.start ? schT(c.start).replace(/(am|pm)$/, '') : '•') : schCellTxt(c)}</td>`; }).join('')}</tr>`).join('')}`).join('')}
-      </tbody></table></div></section>`;
+        <p class="small mut">Your colleague gets a poke and accepts or declines. Once they accept, both schedules change. No one else needs to approve.</p></details></section>` : '';
+  // Team: by day (who works when on one day) or the full week grid; each section opens and closes
+  const dayView = () => `<div class="sch-days">${days.map(d => `<button type="button" class="${d === SCH.day ? 'on' : ''}${d === today() ? ' today' : ''}" data-schday="${d}"><b>${DAYN[dow(d)]}</b><span>${+d.slice(8)}</span></button>`).join('')}</div>
+      ${depts.map(dp => { const ppl = staff.filter(s => (s.dept || 'Others') === dp), on = ppl.filter(s => working(s.id, SCH.day));
+        const sorted = [...ppl].sort((a, b) => (working(a.id, SCH.day) ? 0 : 1) - (working(b.id, SCH.day) ? 0 : 1) || String(schCell(a.id, SCH.day)?.start || '99').localeCompare(String(schCell(b.id, SCH.day)?.start || '99')) || a.name.localeCompare(b.name));
+        return `<details class="sch-dept"${(SCH.open ? SCH.open.has(dp) : dp === myDept) || depts.length === 1 ? ' open' : ''}><summary><b>${esc(dp)}</b><span>${on.length} working · ${ppl.length - on.length} off</span></summary>
+          ${sorted.map(s => { const c = schCell(s.id, SCH.day); return `<div class="sch-pr${c?.kind === 'off' ? ' off' : ''}${s.id === me ? ' me' : ''}"${edit ? ` data-schcell="${s.id}|${SCH.day}" role="button" tabindex="0"` : ''}><div><b>${esc(s.name)}${s.id === me ? ' (you)' : ''}</b><small>${esc(s.position || '')}</small></div><span class="sch-prt">${esc(schTimeLong(c))}</span></div>`; }).join('')}</details>`; }).join('')}`;
+  const gridView = () => depts.map(dp => `<details class="sch-dept"${(SCH.open ? SCH.open.has(dp) : edit || dp === myDept) || depts.length === 1 ? ' open' : ''}><summary><b>${esc(dp)}</b><span>${staff.filter(s => (s.dept || 'Others') === dp).length} people</span></summary>
+      <div class="tw"><table class="sch-t ${SCH.view}"><thead><tr><th>Name</th>${days.map(d => `<th class="${dow(d) === 0 ? 'sun' : ''}${d === today() ? ' today' : ''}">${month ? `${DAYN[dow(d)][0]}<br>${+d.slice(8)}` : `${DAYN[dow(d)]}<br>${+d.slice(8)}`}</th>`).join('')}</tr></thead><tbody>
+      ${staff.filter(s => (s.dept || 'Others') === dp).map(s => `<tr class="${s.id === me ? 'me' : ''}"><td><b>${esc(s.name)}</b><div class="small mut">${esc(s.position || '')}</div></td>
+        ${days.map(d => { const c = schCell(s.id, d); return `<td class="sch-c ${c?.kind === 'off' ? 'off' : 'work'}${c?.set ? ' set' : ''}${d === today() ? ' today' : ''}"${edit ? ` data-schcell="${s.id}|${d}"` : ''} title="${esc(s.name)} · ${fmtD(d)} · ${esc(schTimeLong(c))}">${month ? (c?.kind === 'off' ? 'Off' : c?.start ? schT(c.start.slice(0, 5)) : '•') : schTimeGrid(c)}</td>`; }).join('')}</tr>`).join('')}
+      </tbody></table></div></details>`).join('');
+  return `<div class="row"><h1>Schedule</h1><span class="sp"></span><div class="seg">${['week', 'month'].map(v => `<button type="button" class="${SCH.view === v ? 'on' : ''}" data-schview="${v}">${v === 'week' ? 'Week' : 'Month'}</button>`).join('')}</div></div>
+    ${me ? '' : `<p class="small mut">Your app account isn't linked to your name on the time clock yet, so your own schedule can't show at the top. Ask HR to link it (Payroll → Staff pay).</p>`}
+    ${inc.length ? `<section class="card sch-inc"><h2>Swap requests for you</h2>${inc.map(w => `<div class="sch-sw"><div><b>${esc(nm[w.from_emp] || '')}</b> asks to swap: their <b>${fmtD(w.from_day)}</b>${w.to_day !== w.from_day ? ` for your <b>${fmtD(w.to_day)}</b>` : ' (same day)'}.
+      ${[w.from_day, w.to_day].every(d => schCell(me, d) && schCell(w.from_emp, d)) ? `<div class="small mut">Yours now: ${fmtD(w.from_day).split(',')[0]} ${schCellTxt(schCell(me, w.from_day)) || '—'}${w.to_day !== w.from_day ? ` · ${fmtD(w.to_day).split(',')[0]} ${schCellTxt(schCell(me, w.to_day)) || '—'}` : ''}. Theirs: ${schCellTxt(schCell(w.from_emp, w.from_day)) || '—'}${w.to_day !== w.from_day ? ` · ${schCellTxt(schCell(w.from_emp, w.to_day)) || '—'}` : ''}.</div>` : ''}${w.note ? `<div class="small">"${esc(w.note)}"</div>` : ''}</div>
+      <div class="sch-btns"><button type="button" class="pri" data-schans="accept" data-id="${w.id}">Accept</button><button type="button" class="ghost" data-schans="decline" data-id="${w.id}">Decline</button></div></div>`).join('')}</section>` : ''}
+    ${nav}
+    ${mine}
+    <section class="card sch-team"><div class="row"><h2>Team schedule</h2><span class="sp"></span>
+        ${month ? '' : `<div class="seg sm">${[['day', 'By day'], ['grid', 'Whole week']].map(([k, l]) => `<button type="button" class="${mode === k ? 'on' : ''}" data-schmode="${k}">${l}</button>`).join('')}</div>`}</div>
+      <div class="row sch-tools">${edit && !month ? '<button type="button" class="ghost sm" data-act="schCopyWeek" data-weeks="1">Copy last week</button><button type="button" class="ghost sm" data-act="schCopyWeek" data-weeks="2" title="Copies the last two weeks onto this week and next week, for an A/B rotation">Copy last 2 weeks</button>' : ''}<button type="button" class="ghost sm" data-act="schPrint">Print</button><button type="button" class="ghost sm" data-schall>Open all</button></div>
+      ${edit ? `<p class="small mut">Tap ${mode === 'day' && !month ? 'a name' : 'a box'} to set work hours or a day off.</p>` : ''}
+      ${mode === 'day' && !month ? dayView() : gridView()}
+    </section>`;
 };
 document.addEventListener('click', async e => {
   if (current !== 'schedule') return;
   const v = e.target.closest('[data-schview]'); if (v) { SCH.view = v.dataset.schview; return refresh(); }
+  const keepOpen = () => { SCH.open = new Set([...document.querySelectorAll('.sch-dept[open] summary b')].map(b => b.textContent)); };
+  const dy = e.target.closest('[data-schday]'); if (dy) { keepOpen(); SCH.day = dy.dataset.schday; return refresh(); }
+  const md = e.target.closest('[data-schmode]'); if (md) { keepOpen(); SCH.mode = md.dataset.schmode; try { localStorage.setItem('rom-sch-mode', SCH.mode); } catch (x) {} return refresh(); }
+  const all = e.target.closest('[data-schall]'); if (all) { const ds = [...document.querySelectorAll('.sch-dept')], open = !ds.every(x => x.open); ds.forEach(x => x.open = open); all.textContent = open ? 'Close all' : 'Open all'; return; }
   const a = e.target.closest('[data-schans]');
   if (a) { if (a.dataset.schans !== 'accept' || confirm('Accept this swap? Both schedules change right away.')) { try { const r = await db.rpc('sched_swap_answer', { p_id: +a.dataset.id, p_answer: a.dataset.schans }); toast(r === 'accepted' ? 'Swap accepted. Schedules updated.' : r === 'declined' ? 'Declined' : 'Request cancelled'); refresh(); } catch (err) { toast(err.message, true); } } return; }
   const c = e.target.closest('[data-schcell]'); if (!c) return;
@@ -6082,7 +6110,7 @@ ACT.schPrint = () => {
     td.off{background:#e6e8ee;color:#6b7280}tr.dep td{background:#f4f6fb;font-weight:700;text-align:left;font-size:8pt;letter-spacing:.05em}th.sun,td.sun{border-left:2px solid #1A2C54}</style></head><body>
     <h1>ROMUALDO'S · Staff schedule</h1><p>${fmtD(r.from)} to ${fmtD(r.to)} · Printed ${fmtD(today())}. Swaps agreed in the app after printing are not shown; check the app for the latest.</p>
     <table><thead><tr><th style="text-align:left">Name</th>${days.map(d => `<th class="${dow(d) === 1 ? 'sun' : ''}">${DAYN[dow(d)].slice(0, month ? 1 : 3)}<br>${+d.slice(8)}</th>`).join('')}</tr></thead><tbody>
-    ${depts.map(dp => `<tr class="dep"><td colspan="${days.length + 1}">${esc(dp).toUpperCase()}</td></tr>${staff.filter(s => (s.dept || 'Others') === dp).map(s => `<tr><td class="n">${esc(s.name)}</td>${days.map(d => { const c = schCell(s.id, d); return `<td class="${c?.kind === 'off' ? 'off' : ''}${dow(d) === 1 ? ' sun' : ''}">${c?.kind === 'off' ? 'OFF' : c?.start ? schT(c.start) + (c.end && !month ? '–' + schT(c.end) : '') : (month ? '' : 'Work')}</td>`; }).join('')}</tr>`).join('')}`).join('')}
+    ${depts.map(dp => `<tr class="dep"><td colspan="${days.length + 1}">${esc(dp).toUpperCase()}</td></tr>${staff.filter(s => (s.dept || 'Others') === dp).map(s => `<tr><td class="n">${esc(s.name)}</td>${days.map(d => { const c = schCell(s.id, d); return `<td class="${c?.kind === 'off' ? 'off' : ''}${dow(d) === 1 ? ' sun' : ''}">${c?.kind === 'off' ? 'OFF' : c?.start ? schT(c.start.slice(0, 5)) + (!month ? '–' + schT(schEnd(c)) : '') : (month ? '' : 'Work')}</td>`; }).join('')}</tr>`).join('')}`).join('')}
     </tbody></table><script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close();
 };
 // Home: this week at a glance, and swap requests waiting for you
@@ -6094,7 +6122,7 @@ async function homeSched() {
     const days = []; for (let i = 0; i < 7; i++) days.push(addDays(today(), i));
     return `<section class="card"><div class="row"><h2>My schedule</h2><span class="sp"></span><a class="btn ghost sm" href="#/schedule">Open</a></div>
       ${inc ? `<a class="sch-alert" href="#/schedule">${inc} swap request${inc > 1 ? 's' : ''} waiting for your answer</a>` : ''}
-      <div class="sch-mine">${days.map(d => { const c = D.days[D.me + '|' + d]; return `<div class="sch-md ${c?.kind === 'off' ? 'off' : ''}${d === today() ? ' today' : ''}"><small>${d === today() ? 'Today' : DAYN[dow(d)] + ' ' + (+d.slice(8))}</small><b>${schCellTxt(c)}</b></div>`; }).join('')}</div></section>`;
+      <div class="sch-mine">${days.map(d => { const c = D.days[D.me + '|' + d]; return `<div class="sch-md ${c?.kind === 'off' ? 'off' : ''}${d === today() ? ' today' : ''}"><small>${d === today() ? 'Today' : DAYN[dow(d)] + ' ' + (+d.slice(8))}</small><b>${c?.kind === 'off' ? 'Off' : c?.start ? schT(c.start.slice(0, 5)) : 'Work'}</b>${c?.kind !== 'off' && c?.start ? `<small>to ${schT(schEnd(c))}</small>` : ''}</div>`; }).join('')}</div></section>`;
   } catch (e) { return ''; }
 }
 // Payroll → Staff pay: link a time-clock name to an app account

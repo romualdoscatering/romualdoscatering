@@ -1783,3 +1783,42 @@ label.chk{display:flex;align-items:center;gap:8px;font-weight:500}label.chk inpu
 .netbar.pq .pq-bar{margin:0;padding:0;background:none;border:0;color:#fff;font-size:13px}
 .netbar.pq .pq-bad{color:#ffd9d2}
 .netbar.pq button{background:#fff;color:#7a1d14;border:0;padding:4px 10px;border-radius:8px;font-weight:700}
+
+/* Schedule: my week first, team by day or whole week, per department */
+.sch-nav{margin:4px 0 12px}.sch-nav b{font-size:16px}
+.sch-my{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.sch-myd{display:grid;grid-template-columns:92px 1fr auto;align-items:center;gap:12px;padding:11px 14px;border-radius:12px;background:#e9f0fc;color:#1f3c74}
+.sch-myd.off{background:#f1f2f5;color:#7a8396}
+.sch-myd.today{outline:2px solid var(--gold);background:#fff4d6;color:#5a3f00}
+.sch-myl{display:flex;flex-direction:column;line-height:1.15}.sch-myl b{font-size:15px}.sch-myl span{font-size:12.5px;opacity:.8}
+.sch-myt{font-size:17px;font-weight:700;letter-spacing:.01em}
+.sch-tag{font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;padding:3px 8px;border-radius:999px;background:var(--gold);color:#3b2a00}
+.sch-tag.sw{background:#ece4ff;color:#5a3bb0}.sch-tag.lv{background:#e3f2e6;color:#2f6b3f}
+.sch-team .seg.sm button{padding:6px 12px;font-size:13px}
+.sch-tools{gap:6px;flex-wrap:wrap;margin:6px 0 4px}
+.sch-days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:10px 0 12px}
+.sch-days button{display:flex;flex-direction:column;align-items:center;padding:8px 0;border-radius:12px;border:1px solid #d6dbe6;background:#fff;color:#1f2a44;min-height:0;cursor:pointer}
+.sch-days button b{font-size:12px;letter-spacing:.06em;text-transform:uppercase}.sch-days button span{font-size:17px;font-weight:700}
+.sch-days button.today{border-color:var(--gold)}
+.sch-days button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.sch-dept{border:1px solid #e1e5ee;border-radius:14px;margin:8px 0;overflow:hidden;background:#fff}
+.sch-dept>summary{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;list-style:none;background:#f6f8fc}
+.sch-dept>summary::-webkit-details-marker{display:none}
+.sch-dept>summary::before{content:'›';font-size:20px;line-height:1;transition:transform .15s;color:#5b6474}
+.sch-dept[open]>summary::before{transform:rotate(90deg)}
+.sch-dept>summary b{font-size:14px;letter-spacing:.06em;text-transform:uppercase}
+.sch-dept>summary span{margin-left:auto;font-size:13px;color:#5b6474}
+.sch-dept .tw{padding:4px 6px 8px}
+.sch-pr{display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid #edf0f5}
+.sch-pr>div{display:flex;flex-direction:column;min-width:0}.sch-pr>div b{font-size:15px}.sch-pr>div small{font-size:12.5px;color:#6b7385}
+.sch-pr .sch-prt{margin-left:auto;font-weight:700;font-size:14.5px;color:#1f3c74;white-space:nowrap}
+.sch-pr.off .sch-prt{color:#8a93a6;font-weight:600}.sch-pr.off>div b{color:#6b7385}
+.sch-pr.me{background:#fff8e6}
+.sch-pr[data-schcell]{cursor:pointer}.sch-pr[data-schcell]:hover{background:#f6f8fc}
+.sch-t th:first-child,.sch-t td:first-child{position:sticky;left:0;z-index:1;background:inherit}
+.sch-t td:first-child{background:#fff}
+.sch-c b{display:block;font-size:13px}.sch-c small{display:block;font-size:11px;font-weight:600;opacity:.75}
+@media (max-width:560px){.sch-myd{grid-template-columns:70px 1fr auto;padding:10px 12px}.sch-myt{font-size:15.5px}.sch-days{gap:4px}.sch-days button span{font-size:15px}}
+html.night .sch-myd{background:#bdc9df}html.night .sch-myd.off{background:#d0d9e9}html.night .sch-dept>summary{background:#c5d1e6}
+html.night .sch-days button{background:var(--card)}html.night .sch-days button.on{background:#274366!important;border-color:#274366!important;color:#e1e9f8!important}
+html.night .sch-dept,html.night .sch-t td:first-child{background:var(--card)}html.night .sch-pr.me{background:#e9dfc4}
