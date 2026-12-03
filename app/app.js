@@ -5704,7 +5704,64 @@ async function teamToday() {
     <div class="tm-list">${rows.filter(r => r.st !== 'off').map(r => `<div class="tm-r"><b>${esc(r.s.name)}</b><span class="small mut">${esc(r.s.dept || '')}</span><span class="tm-st ${r.cls}">${esc(r.txt)}</span></div>`).join('') || '<p class="small mut">Nobody is scheduled today.</p>'}
       ${n(['off']) ? `<details class="tm-off"><summary>Day off (${n(['off'])})</summary>${rows.filter(r => r.st === 'off').map(r => esc(r.s.name)).join(', ')}</details>` : ''}</div></section>`;
 }
-routes.team = async () => {
+
+// ---- My attendance: my own punches, late minutes and absences per cut-off (no pay), and missed-punch requests ----
+const PUNCH_L = { in: 'Time in', out: 'Time out', break_out: 'Break start', break_in: 'Break end', lunch_out: 'Lunch start', lunch_in: 'Lunch end' };
+const clkOf = x => x ? schT(mnlParts(x)[1]) : '';
+async function teamTime(arg) {
+  const c = /^\d{4}-\d\d-\d\d$/.test(arg || '') ? cutoffOf(arg) : cutoffOf(today());
+  let D; try { D = await db.rpc('my_attendance', { p_from: c.start, p_to: c.end }); }
+  catch (e) { if (/my_attendance|function/i.test(e.message)) return '<div class="card"><h2>My attendance</h2><p>This needs the latest database update (SQL 56).</p></div>'; throw e; }
+  const back = '<a class="lnk" href="#/team">‹ Team &amp; HR</a>';
+  if (!D.linked) return `${back}<h1>My attendance</h1><div class="card"><p>Your app account isn't linked to your name on the time clock yet, so your attendance can't show here. Ask HR to link it (Payroll → Staff pay).</p></div>`;
+  const S = D.settings || {}, sched = {}; (D.sched || []).forEach(r => ((sched[r.employee_id] ||= {})[r.day] = r));
+  const fixes = {}; (D.fixes || []).forEach(f => fixes[f.work_date] = f);
+  const hol = Object.fromEntries((D.holidays || []).map(h => [h.day, h]));
+  const L = hrPayLine({ ...D.emp }, { ...(D.prof || {}), daily_rate: 1, monthly_rate: 1 }, D.punches || [], fixes, { S, c, hol, todayD: today(), cas: [], caPaid: {}, others: [], sched });
+  const days = (L.days || []).filter(r => r.d <= today());
+  const missing = days.filter(r => (r.in && !r.out) || (!r.in && r.out) || /On hold|Paid by schedule/.test(r.status || ''));
+  const reqs = D.requests || [], pend = reqs.filter(r => r.status === 'pending');
+  const prev = cutoffShift(c, -1), next = cutoffShift(c, 1);
+  const st = r => r.status === 'Absent' ? ['Absent', 'bad'] : r.status === 'Rest day' ? ['Day off', 'mut'] : (r.in && !r.out) ? ['No time out', 'bad'] : (!r.in && r.out) ? ['No time in', 'bad']
+    : r.status === 'Paid by schedule' || r.status === 'On hold' ? ['Missing punch', 'bad'] : r.late ? [`${r.late} min late`, 'warn'] : r.in ? ['On time', 'ok'] : [r.status || '', 'mut'];
+  const row = r => { const [t, cls] = st(r), sc = sched[D.emp.id]?.[r.d], shift = sc?.kind === 'off' ? 'Off' : (sc?.start_at || D.prof?.shift_start) ? schT((sc?.start_at || D.prof.shift_start).slice(0, 5)) : '';
+    const need = (r.in && !r.out) ? 'out' : (!r.in && r.out) ? 'in' : (r.status === 'Absent' ? 'in' : '');
+    return `<div class="at-r"><div class="at-d"><b>${esc(fmtD(r.d).split(',')[0])}</b><span>${esc(fmtD(r.d).split(',').slice(1).join(',').replace(/, \d{4}$/, ''))}</span></div>
+      <div class="at-m"><span>${shift ? 'Shift ' + esc(shift) : ''}${r.in || r.out ? `${shift ? ' · ' : ''}In <b>${esc(clkOf(r.in) || '—')}</b> · Out <b>${esc(clkOf(r.out) || '—')}</b>` : ''}</span>
+        ${r.under ? `<small class="mut">Left ${r.under} min early</small>` : ''}${r.note ? `<small class="mut">HR note: ${esc(r.note)}</small>` : ''}</div>
+      <span class="at-st ${cls}">${esc(t)}</span>${need && r.d >= addDays(today(), -14) ? `<button type="button" class="ghost sm" data-act="myPunchReq" data-day="${r.d}" data-kind="${need}">Report</button>` : '<span></span>'}</div>`; };
+  return `${back}<div class="row"><h1>My attendance</h1><span class="sp"></span><button type="button" class="pri" data-act="myPunchReq">Report a missed punch</button></div>
+    <div class="row hr-cut"><a class="btn ghost" href="#/team/time/${prev.end}">‹</a><div><b>${cutoffName(c)}</b><div class="small mut">Pay day ${fmtD(c.pay)} · ${esc(D.emp.full_name)}</div></div><a class="btn ghost" href="#/team/time/${next.start}">›</a></div>
+    <div class="tm-k at-k"><div><b>${L.daysWorked}</b><span>days worked</span></div><div class="${L.lateCount ? 'warn' : ''}"><b>${L.lateCount}</b><span>late (${L.late} min)</span></div>
+      <div class="${L.absent ? 'bad' : ''}"><b>${L.absent}</b><span>absent</span></div><div class="${missing.length ? 'bad' : ''}"><b>${missing.length}</b><span>missing punch</span></div><div><b>${pend.length}</b><span>reports waiting</span></div></div>
+    ${missing.length ? `<p class="alert warn small">Missing punches can hold up or reduce your pay. Tap <b>Report</b> on the day so HR can fix it.</p>` : ''}
+    <section class="card"><h2>Day by day</h2>${days.length ? `<div class="at-list">${days.slice().reverse().map(row).join('')}</div>` : '<p class="small mut">Nothing yet in this cut-off.</p>'}</section>
+    ${reqs.length ? `<section class="card"><h2>My missed-punch reports</h2><div class="list">${reqs.map(q => `<div class="li"><div class="li-main"><b>${esc(PUNCH_L[q.kind] || q.kind)} · ${esc(fmtD(q.work_date))} · ${esc(schT(String(q.at_time).slice(0, 5)))}</b><span class="mut small">${esc(q.reason)}${q.decision_note ? ' · HR: ' + esc(q.decision_note) : ''}</span></div>
+        ${chip({ pending: 'Waiting for HR', approved: 'Approved', rejected: 'Not approved', declined: 'Not approved', cancelled: 'Cancelled' }[q.status] || q.status, { pending: 'warn', approved: 'ok', rejected: 'bad', declined: 'bad', cancelled: 'mut' }[q.status])}
+        ${q.status === 'pending' ? `<button type="button" class="ghost sm" data-act="myPunchCancel" data-id="${q.id}">Cancel</button>` : ''}</div>`).join('')}</div></section>` : ''}
+    <p class="small mut">Late minutes count from your shift start after the ${num(S.grace_min) || 0}-minute grace period. Pay amounts are on your payslip.</p>`;
+}
+ACT.myPunchReq = el => {
+  const day = el.dataset.day || today(), kind = el.dataset.kind || 'out';
+  const box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<form class="card" data-form="myPunchReq"><div class="row"><h2>Report a missed punch</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <p class="small mut">HR checks it and fixes your time record. Report it the same day or the next.</p>
+    <label>Which day<input type="date" name="day" value="${day}" max="${today()}" min="${addDays(today(), -14)}" required></label>
+    <label>Which punch<select name="kind">${Object.entries(PUNCH_L).map(([k, l]) => opt(k, l, k === kind)).join('')}</select></label>
+    <label>The time it really was<input type="time" name="time" required></label>
+    <label>Why it was missed<input name="reason" maxlength="300" placeholder="e.g. Tablet was offline / forgot after closing" required></label>
+    <label>Who saw you (optional)<input name="witness" maxlength="80" placeholder="e.g. Glen"></label>
+    <div class="row end mt"><button class="pri">Send to HR</button></div></form>`;
+  document.body.appendChild(box); box.addEventListener('click', ev => { if (ev.target.closest('[data-close]') || ev.target === box) box.remove(); });
+  box.querySelector('[name=time]').focus();
+};
+FORMS.myPunchReq = async (fd, form) => {
+  await db.rpc('my_punch_request', { p_date: fd.day, p_kind: fd.kind, p_time: fd.time, p_reason: fd.reason, p_witness: fd.witness || null });
+  form.closest('.modal')?.remove(); toast('Sent to HR. You\'ll see the answer here.'); refresh();
+};
+ACT.myPunchCancel = async el => { await db.rpc('my_punch_cancel', { p_id: +el.dataset.id }); toast('Report cancelled'); refresh(); };
+routes.team = async arg => {
+  if ((arg || '').startsWith('time')) return teamTime((arg || '').split('/')[1]);
   const hr = hrCan(), [sch, fixes, roster, atWork, staff] = await Promise.all([
     homeSched().catch(() => ''),
     hr ? db.rpc('hr_punch_requests', { p_days: 1 }).catch(() => null) : null,
@@ -5718,7 +5775,8 @@ routes.team = async () => {
   if (canInbox() && INBOX.n == null) await inboxCount().catch(() => 0);
   const mine = [
     teamTile('#/schedule', 'My schedule', swIn ? `${swIn} swap request${swIn > 1 ? 's' : ''} waiting for your answer` : 'Your shifts and days off; ask to swap a day', IC.cal(20), swIn),
-    teamTile('/app/clock/', 'Time clock', 'Clock in and out, and file a missed punch', IC.clock(20), 0, true),
+    teamTile('#/team/time', 'My attendance', 'Your time in and out, late minutes and absences; report a missed punch', IC.clock(20)),
+    teamTile('/app/clock/', 'Time clock', 'The clock-in tablet page', IC.clock(20), 0, true),
     teamTile('#/tasks', 'My tasks', 'Your to-dos and reminders', IC.check(20)),
     teamTile('#/me', 'My account', 'Your details, photo, roles and login', IC.note(20))];
   const manage = hr || roster?.can_edit || canInbox() || isAdmin() ? [

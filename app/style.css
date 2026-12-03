@@ -1752,3 +1752,13 @@ html.night .pk-q.on{background-color:#274366;color:#e1e9f8}
 .tm-st{font-size:13.5px;font-weight:600}.tm-st.ok{color:#2f6b3f}.tm-st.warn{color:#a5620a}.tm-st.bad{color:#a32020}.tm-st.mut{color:#5b6274;font-weight:500}
 .tm-off{margin-top:8px;font-size:13.5px;color:#5b6274}.tm-off summary{cursor:pointer;font-weight:600}
 @media (max-width:640px){.tm-k{grid-template-columns:repeat(3,1fr)}.tm-k div:nth-child(n+4){display:none}.tm-r{grid-template-columns:1fr;gap:2px}}
+
+/* My attendance */
+.at-k{grid-template-columns:repeat(5,1fr)}
+.at-list{display:flex;flex-direction:column}
+.at-r{display:grid;grid-template-columns:70px 1fr auto auto;gap:12px;align-items:center;padding:10px 2px;border-top:1px solid #eee8d6}
+.at-r:first-child{border-top:0}
+.at-d{display:flex;flex-direction:column;line-height:1.2}.at-d b{font-size:12px;letter-spacing:.08em;color:#8a5a00;text-transform:uppercase}.at-d span{font-size:13px;color:#5b6274}
+.at-m{display:flex;flex-direction:column;gap:2px;font-size:14px}.at-m small{font-size:12.5px}
+.at-st{font-size:13px;font-weight:700;white-space:nowrap}.at-st.ok{color:#2f6b3f}.at-st.warn{color:#a5620a}.at-st.bad{color:#a32020}.at-st.mut{color:#5b6274;font-weight:500}
+@media (max-width:640px){.at-k{grid-template-columns:repeat(3,1fr)}.at-k div:nth-child(n+4){display:flex}.at-r{grid-template-columns:58px 1fr;row-gap:4px}.at-st{grid-column:2}.at-r button{grid-column:2;justify-self:start}}
