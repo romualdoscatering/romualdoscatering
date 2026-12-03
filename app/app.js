@@ -4182,7 +4182,7 @@ async function evAssist(ev, client, ctx) {
            <div class="as-btns">${K ? `<a class="btn" target="_blank" rel="noopener" href="${gmapsDir(K, { lat: ev.venue_lat, lng: ev.venue_lng })}">Directions</a>` : ''}${cfg.gmaps ? `<button class="ghost" data-act="evRoute" data-id="${ev.id}">Recalculate</button>` : ''}</div>`
         : `<div><b>Pin the location</b><small>So the app can work out the drive and the send-off time.</small></div>`}</div>
       ${kits.length > 1 ? `<div class="as-kit">Leaving from ${canPin ? `<select data-evkitchen="${ev.id}">${kits.map(k => opt(k.id, k.name || 'Kitchen', k.id === K?.id)).join('')}</select>` : `<b>${esc(K?.name || '')}</b>`}</div>` : ''}
-      <div class="as-place">${IC.pin(14)} ${pinned ? `<a target="_blank" rel="noopener" href="${gmapsLink(ev.venue_lat, ev.venue_lng)}">${esc(ev.venue_place || ev.venue || 'Pinned location')}</a>` : `<span class="mut">${esc(ev.venue || 'No address yet')}</span>`}
+      <div class="as-place">${IC.pin(14)} ${pinned ? `<a target="_blank" rel="noopener" href="${gmapsLink(ev.venue_lat, ev.venue_lng)}">${esc(ev.venue || ev.venue_place || 'Pinned location')}</a>${ev.venue && ev.venue_place && ev.venue_place !== ev.venue ? ` <span class="small mut">· pinned at ${esc(ev.venue_place)}</span>` : ''}` : `<span class="mut">${esc(ev.venue || 'No address yet')}</span>`}
         ${canPin ? `<button class="lnk" data-act="evPin" data-id="${ev.id}">${pinned ? 'Change pin' : 'Pin on the map'}</button>` : ''}</div>
       ${plan.leave ? `<div class="as-line">${row('Pack & load by', plan.load, false, `${cfg.load} min to load the van`)}${row('Leave the kitchen by', plan.leave, true, 'send-off')}${row('Arrive by', plan.arrive, false, `${cfg.setup} min to set up`)}${row(ev.kind === 'buffet' ? 'Serve at' : 'Hand over at', plan.serve)}</div>
         <div class="as-btns mt"><button class="ghost" data-act="evSendTask" data-id="${ev.id}" data-at="${plan.leave.toISOString()}" data-name="${esc(evClient(ev, client))}">Add send-off to my tasks</button><button class="ghost" data-act="evSendPoke" data-at="${plan.leave.toISOString()}" data-load="${plan.load.toISOString()}" data-name="${esc(evClient(ev, client))}" data-venue="${esc(ev.venue || '')}">Poke the team</button></div>`
@@ -4369,7 +4369,7 @@ function runCard(r, cfg, drivers) {
       <div class="rn-who"><h3>${esc(r.client)}</h3><span class="mut small">${esc([KIND[r.kind] || '', r.pax ? r.pax + ' guests' : '', r.serve_time ? 'serve ' + fmtClock(r.serve_time) : ''].filter(Boolean).join(' · '))}</span></div>
       ${chip(RUN_LABEL[st], RUN_TONE[st])}</div>
     ${lateNow ? `<div class="rn-late">Should have left ${lateNow} min ago</div>` : late != null && late > 5 ? `<div class="rn-late soft">Left ${late} min after the planned send-off</div>` : ''}
-    <div class="rn-where">${IC.pin(15)} <span>${esc(r.venue_place || r.venue || 'No address yet')}</span>
+    <div class="rn-where">${IC.pin(15)} <span>${esc(r.venue || r.venue_place || 'No address yet')}</span>
       ${r.venue_lat != null && K ? `<a class="btn" target="_blank" rel="noopener" href="${gmapsDir(K, { lat: r.venue_lat, lng: r.venue_lng })}">Directions</a>` : r.venue_lat != null ? `<a class="btn" target="_blank" rel="noopener" href="${gmapsLink(r.venue_lat, r.venue_lng)}">Map</a>` : ''}</div>
     <div class="rn-facts">${[K && (CFG.v.kitchens || []).length > 1 ? ['From', K.name] : null, pl?.load ? ['Load by', clk(pl.load)] : null, pl?.mins != null ? ['Drive', `${pl.mins} min${pl.km != null ? ' · ' + pl.km + ' km' : ''}${pl.source === 'google' ? '' : ' (rough)'}`] : null,
       r.call ? ['Call time', r.call] : null, r.contact ? ['Contact', r.contact] : null, r.coord ? ['Venue coordinator', r.coord] : null, r.equip ? ['Equipment', r.equip] : null, r.special ? ['Special', r.special] : null]
@@ -4639,7 +4639,7 @@ routes['c/duplicates'] = async () => {
   menu.forEach(m => (M[m.event_id] ||= []).push(m));
   const nm = m => m.dish_id ? (S.dishById[m.dish_id]?.name || 'Dish') : m.pack_id ? (S.packs?.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : (m.custom_name || 'Item');
   const lineKey = m => (m.course || '') + '|' + nm(m).toLowerCase() + '|' + (m.qty ?? '') + '|' + (m.servings ?? '');
-  const facts = e => { const f = F[e.id] || {}, s = f.sheet || {}; return [['Serve time', e.serve_time ? fmtClock(e.serve_time) : ''], ['Guests', e.pax || ''], ['Venue', f.venue_place || e.venue || ''],
+  const facts = e => { const f = F[e.id] || {}, s = f.sheet || {}; return [['Serve time', e.serve_time ? fmtClock(e.serve_time) : ''], ['Guests', e.pax || ''], ['Venue', e.venue || f.venue || f.venue_place || ''],
     ['Contact', [s.contact, s.mobile].filter(Boolean).join(' · ')], ['Coordinator', f.coordinator || s.coord || ''], ['Package', s.pkg || ''], ['Setup', s.setup || ''], ['Allergies', s.allergy || ''], ['Special', s.special || ''],
     ...(e.id in money ? [['Contract price', money[e.id] != null ? peso(money[e.id]) : '']] : [])]; };
   const preview = (e, g) => {
