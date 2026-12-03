@@ -1714,3 +1714,7 @@ html.night .segb span{background:#1b2540;color:#e9ecf5;border-color:#33415f}html
 .evs-none{padding:14px;color:#5b6274;font-size:14px}
 @media (max-width:640px){.evs-box{max-width:none;margin-left:0;flex-basis:100%}}
 @media print{.evs-box{display:none}}
+.evb-tools{margin:4px 0 16px}.evb-tools .evs-box{margin-left:0;max-width:520px}
+.evb{scroll-margin:90px}
+.evb.evb-flash{animation:evbFlash 1.6s ease}
+@keyframes evbFlash{0%,40%{box-shadow:0 0 0 3px #e2c77e,0 10px 26px #b07a0a33}100%{box-shadow:none}}
