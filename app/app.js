@@ -171,7 +171,7 @@ async function route() {
   const r = routes[key] || routes.home;
   current = key;
   document.body.classList.toggle('pos-mode', key === 'r/pos' || key === 'r/kds'); document.body.classList.toggle('kds-mode', key === 'r/kds'); if (key !== 'r/kds') kdsStop(); readyWatch(); applyTheme();
-  renderShell(key);
+  renderShell(key); setNet();
   $('#main').innerHTML = '<div class="loading">Loading…</div>';
   try { $('#main').innerHTML = await r(arg); afterRender(); }
   catch (e) { console.error(e); $('#main').innerHTML = `<div class="card"><p class="bad-t">${esc(e.message)}</p><button data-act="reload">Try again</button></div>`; }
@@ -2859,10 +2859,19 @@ routes['r/pos'] = async arg => {
     <p class="small mut">Owner: to make this tablet a POS, open <b>People → POS tablets</b> on this tablet and tap <b>Register this device</b>.</p>
     <div class="row" style="flex-wrap:wrap;gap:8px"><a class="btn" href="#/r/sales">Sales today</a><a class="btn ghost" href="#/r/kitchen">Kitchen stocks</a><a class="btn ghost" href="#/">Home</a></div></div>`;
   if (!dev.registered && !POS.ownerNoted) { POS.ownerNoted = true; setTimeout(() => toast('Owner access: this device isn\'t a registered POS tablet.'), 300); }
-  const [menu, [st], [shift], open, sheet] = await Promise.all([
-    db.select('restaurant_menu', { eq: { on_pos: true }, order: [['sort']] }), db.select('pos_settings'),
-    db.select('pos_shifts', { order: [['opened_at', false]], limit: 1 }), db.select('pos_orders', { eq: { status: 'open' }, order: [['opened_at']] }),
-    db.rpc('kitchen_sheet', { p_date: today() }).catch(() => [])]);
+  let menu, st, shift, open, sheet;
+  try {
+    [menu, [st], [shift], open, sheet] = await Promise.all([
+      db.select('restaurant_menu', { eq: { on_pos: true }, order: [['sort']] }), db.select('pos_settings'),
+      db.select('pos_shifts', { order: [['opened_at', false]], limit: 1 }), db.select('pos_orders', { eq: { status: 'open' }, order: [['opened_at']] }),
+      db.rpc('kitchen_sheet', { p_date: today() }).catch(() => [])]);
+  } catch (e) {
+    const C = posCacheGet(); if (!isNetErr(e) || !C) throw e;
+    posGoOffline(); POS.menu = C.menu; POS.settings = C.settings; POS.shift = C.shift; POS.open = []; POS.left = {};
+    POS.tables = C.tables; POS.layout = C.layout; POS.res = []; POS.order = arg !== 'new' && POS.order?.lines?.length ? POS.order : posBlank(); POS.cash = 0; POS.view = 'menu'; POS.drawer = false; POS.pick = false;
+    return posHtml();
+  }
+  if (pqLoad().length) setTimeout(() => pqSync(), 0);   // anything rung up offline earlier: upload now
   POS.menu = menu.map(m => ({ ...m, name: S.dishById[m.dish_id]?.name || '?' })); POS.settings = st; POS.shift = shift && !shift.closed_at ? shift : null; POS.open = open;
   POS.left = Object.fromEntries(sheet.map(r => [r.dish_id, num(r.ending)]));      // portions left per counted dish
   if (arg && arg !== 'new') { const [o] = await db.select('pos_orders', { eq: { id: arg } }); POS.order = o && o.status === 'open' ? { ...o, lines: await db.select('pos_lines', { eq: { order_id: arg }, order: [['created_at']] }) } : posBlank(); POS.cash = 0; POS.saved = POS.ver; }
@@ -2872,7 +2881,7 @@ routes['r/pos'] = async arg => {
   POS.res = await db.select('reservations', { eq: { res_date: today() } }).catch(() => []);
   if (POS.tables) { const mine = POS.tables.filter(t => layOf(t) === POS.layout); POS.tables = mine.length ? mine : POS.tables.filter(t => layOf(t) === 'Default'); }
   if (!arg && POS.tables?.some(t => isTbl(t)) && !POS.order.lines.length) POS.view = 'floor'; else if (arg) POS.view = 'menu';
-  POS.pick = false; setTimeout(() => readyPoll(true), 0);
+  POS.pick = false; setTimeout(() => readyPoll(true), 0); posCacheSet();
   return posHtml();
 };
 function posLeft(m) {   // portions left after what is already on this order (null = dish not counted)
@@ -2955,6 +2964,7 @@ function posHtml() {
        <button type="button" class="pbtn" data-act="posBill"${o.lines.length && posCash() ? '' : ' disabled'}>Pay several ways</button><button type="button" class="pbtn" data-act="posSplit"${nItems > 1 ? '' : ' disabled'}>Split check</button>${o.lines.some(l => l.held && !l.sent_at) ? '<button type="button" class="pbtn" data-act="posFire">Fire held dishes</button>' : ''}${o.id && (!o.lines.some(l => l.sent_at) || can('restaurant', 'manager')) ? '<button type="button" class="pbtn danger" data-act="posVoid">✕ Void order</button>' : ''}<button type="button" class="pbtn" data-act="kSlip" title="Print a kitchen slip on this tablet each time you tap Send">Kitchen slip: ${kSlipOn() ? 'On' : 'Off'}</button></div>`
   }[POS.tab] || '';
   const stage = posStage(o);
+  setTimeout(setNet, 0);
   return `<div class="pos2 pos3 pos4">
    <div class="p-left">
     <div class="p-bar"><button type="button" class="ic" data-posdrawer title="Open orders and menu">☰</button><span class="p-brand">R</span>${POS.tables?.some(t => isTbl(t)) || canFloorEdit() ? `<div class="p-view"><button type="button" class="${floor ? 'on' : ''}" data-posview="floor">Tables</button><button type="button" class="${floor ? '' : 'on'}" data-posview="menu">Menu</button></div>` : ''}
@@ -3002,6 +3012,8 @@ async function posSave() {
   clearTimeout(POS.t); const o = POS.order; if (!o.id && !o.lines.length) return o;
   while (POS.busy) await new Promise(r => setTimeout(r, 120));
   POS.busy = true; const v = POS.ver;
+  if (POS.offline && navigator.onLine) await pqSync();   // back online: upload first
+  if (POS.offline) { POS.busy = false; return posOfflineKeep(o, v); }
   try {
     const r = await db.rpc('pos_save', { p: { id: o.id, kind: o.kind, table_no: o.table_no, pax: o.pax, seniors: o.seniors, customer: o.customer, note: o.note,
       lines: o.lines.map(l => ({ id: l.id || null, dish_id: l.dish_id, qty: num(l.qty), note: l.note || '', held: !!l.held && !l.sent_at })) } });
@@ -3011,7 +3023,8 @@ async function posSave() {
     else POS.open = POS.open.map(x => x.id === r.id ? r : x);
     if (!$('[data-posq]') || document.activeElement !== $('[data-posq]')) posPaint();
     return POS.order;
-  } finally { POS.busy = false; }
+  } catch (e) { if (isNetErr(e)) { posGoOffline(); return posOfflineKeep(o, v); } throw e; }
+  finally { POS.busy = false; }
 }
 document.addEventListener('click', async e => {
   if (!current.startsWith('r/pos')) return;
@@ -3109,15 +3122,110 @@ async function posRefreshQuiet() {
     if (!document.activeElement?.closest('#main input, #main textarea')) posPaint();   // don't interrupt someone typing
   } catch (e) { /* the next full load picks it up */ }
 }
+
+/* ---- POS offline mode ----
+   If the internet drops during service, the POS keeps working on this tablet: orders, kitchen slips (printed),
+   and payments are kept in a queue on the tablet and uploaded in order as soon as the connection is back.
+   Orders made offline get a temporary number (OFF-1, OFF-2…) and their real number when they upload. */
+const PQ_KEY = 'rom-pos-queue';
+const isNetErr = e => !navigator.onLine || /failed to fetch|networkerror|load failed|network request failed|timed? ?out|err_internet|fetch failed/i.test(String(e?.message || e));
+const pqLoad = () => { try { return JSON.parse(localStorage.getItem(PQ_KEY) || '[]'); } catch (e) { return []; } };
+const pqSave = q => { try { localStorage.setItem(PQ_KEY, JSON.stringify(q)); } catch (e) { toast('This tablet is out of storage space: offline sales may not be kept.', true); } };
+function posGoOffline() {
+  if (!POS.offline) { POS.offline = true; toast('Internet is down. The POS keeps working on this tablet and uploads when it is back.', true); }
+  clearInterval(POS.syncT); POS.syncT = setInterval(() => { if (navigator.onLine) pqSync(); }, 20000);
+  if (current.startsWith('r/pos')) posPaint();
+}
+function posOfflineKeep(o, v) {
+  const T = posTotals(o);
+  Object.assign(o, { subtotal: T.sub, sc_amount: T.sc, discount: T.disc, total: T.total });
+  if (o.lines.length || o.id) { const it = pqUpsert(o, {}); o.order_no = o.order_no || 'OFF-' + it.offNo; }
+  POS.saved = Math.max(POS.saved, v ?? POS.ver);
+  return o;
+}
+function pqUpsert(o, extra) {
+  const q = pqLoad();
+  if (!o.id && !o.cid) o.cid = 'off-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const key = o.id || o.cid; let it = q.find(x => x.key === key);
+  if (!it) { let n = 0; try { n = +localStorage.getItem('rom-pos-offno') || 0; localStorage.setItem('rom-pos-offno', ++n); } catch (e) { n = q.length + 1; }
+    it = { key, offNo: n, at: new Date().toISOString(), by: S.me?.full_name || '' }; q.push(it); }
+  it.snap = { id: o.id || null, kind: o.kind, table_no: o.table_no, pax: o.pax, seniors: o.seniors, customer: o.customer, note: o.note,
+    lines: o.lines.map(l => ({ id: l.id || null, dish_id: l.dish_id, qty: num(l.qty), note: l.note || '', held: !!l.held && !l.sent_at, name: l.name, price: num(l.price) })) };
+  it.total = num(o.total); Object.assign(it, extra); pqSave(q); return it;
+}
+function posOfflineSend(o, fire) {
+  const out = o.lines.filter(l => !l.sent_at && (fire ? l.held : !l.held));
+  if (fire) out.forEach(l => { l.held = false; });
+  pqUpsert(o, fire ? { fire: true } : { send: true });
+  return out.map(l => ({ ...l }));
+}
+function posOfflinePay(o, pay) {
+  const it = pqUpsert(o, { pay }), lines = o.lines, change = Math.round((num(pay.cash) + num(pay.card) + num(pay.gcash) + num(pay.charge) - num(o.total)) * 100) / 100;
+  posNext(o.id || null); POS.order = posBlank(); posPaint();
+  toast(`Paid (saved on this tablet as OFF-${it.offNo})${change > 0 ? ' · change ' + peso(change) : ''}`);
+  if (confirm(`Paid${change > 0 ? ' — change ' + peso(change) : ''}. Print the order slip?`)) posSlip({ ...o, order_no: 'OFF-' + it.offNo, change_due: Math.max(0, change), paid_cash: pay.cash, paid_card: pay.card, paid_gcash: pay.gcash, paid_charge: pay.charge, paid_at: new Date().toISOString() }, lines);
+}
+// Upload the queue, oldest first. Each step is remembered, so a dropped connection never makes a double sale.
+async function pqSync() {
+  if (POS.syncing || !navigator.onLine) return; const q0 = pqLoad(); if (!q0.length) { POS.offline = false; return; }
+  POS.syncing = true; let ok = 0;
+  try {
+    for (const it0 of q0) {
+      const q = pqLoad(), it = q.find(x => x.key === it0.key); if (!it || it.error) continue;
+      try {
+        if (!it.done_save) {
+          const snap = it.snap, r = await db.rpc('pos_save', { p: { id: snap.id, kind: snap.kind, table_no: snap.table_no, pax: snap.pax, seniors: snap.seniors, customer: snap.customer, note: snap.note,
+            lines: snap.lines.map(l => ({ id: l.id, dish_id: l.dish_id, qty: l.qty, note: l.note, held: l.held })) } });
+          it.snap.id = r.id; it.order_no = r.order_no; it.done_save = true; pqSave(q);
+        }
+        if (it.send && !it.done_send) { await db.rpc('pos_send', { p_order: it.snap.id }); it.done_send = true; pqSave(q); }
+        if (it.fire && !it.done_fire) { await db.rpc('pos_fire', { p_order: it.snap.id }); it.done_fire = true; pqSave(q); }
+        if (it.pay && !it.done_pay) { const p = it.pay; await db.rpc('pos_pay', { p_order: it.snap.id, p_cash: p.cash || 0, p_card: p.card || 0, p_gcash: p.gcash || 0, p_charge: p.charge || 0, p_ref: [p.ref, 'offline OFF-' + it.offNo].filter(Boolean).join(' · '), p_invoice: p.invoice || '' }); it.done_pay = true; pqSave(q); }
+        { pqSave(pqLoad().filter(x => x.key !== it.key)); ok++;
+          if (POS.order?.cid && POS.order.cid === it.key) { POS.order.id = it.snap.id; POS.order.cid = null; POS.order.order_no = it.order_no; } }
+      } catch (e) {
+        if (isNetErr(e)) break;                                 // still offline: try again later
+        const q2 = pqLoad(), x = q2.find(y => y.key === it.key); if (x) { x.error = String(e.message || e).slice(0, 200); pqSave(q2); }
+      }
+    }
+  } finally { POS.syncing = false; }
+  const left = pqLoad();
+  if (!left.length || left.every(x => x.error)) { POS.offline = false; clearInterval(POS.syncT); }
+  if (ok) toast(`Back online: ${ok} offline order${ok > 1 ? 's' : ''} uploaded`);
+  if (current.startsWith('r/pos')) { try { POS.open = await db.select('pos_orders', { eq: { status: 'open' }, order: [['opened_at']] }); } catch (e) {} posPaint(); }
+}
+window.addEventListener('online', () => { if (pqLoad().length) pqSync(); });
+window.addEventListener('offline', () => { if (current?.startsWith('r/pos')) posGoOffline(); });
+function posOfflineBar() {
+  const q = pqLoad(); if (!POS.offline && !q.length) return '';
+  const bad = q.filter(x => x.error), waiting = q.filter(x => !x.error);
+  return `<div class="pq-bar${POS.offline ? ' off' : ''}">${POS.offline ? '<b>Offline</b> · ' : ''}${waiting.length ? `${waiting.length} order${waiting.length > 1 ? 's' : ''} saved on this tablet, uploading when the internet is back. Don't clear this tablet's browser data.` : 'Working on this tablet until the internet is back.'}
+    ${bad.length ? `<span class="pq-bad">${bad.length} couldn't upload: ${bad.map(x => `OFF-${x.offNo} (${esc(x.error)})`).join('; ')}. Tell the manager.</span>` : ''}
+    ${navigator.onLine && q.length ? '<button type="button" class="ghost sm" data-act="pqRetry">Upload now</button>' : ''}
+    ${waiting.filter(x => !x.pay && x.key !== (POS.order?.cid || POS.order?.id)).map(x => `<button type="button" class="ghost sm" data-act="pqOpen" data-key="${esc(x.key)}">Open ${x.snap.id ? '#' + esc(String(x.order_no || '')) : 'OFF-' + x.offNo}${x.snap.table_no ? ' · Table ' + esc(x.snap.table_no) : ''} · ${peso(x.total)}</button>`).join('')}</div>`;
+}
+// reopen an unpaid order that only exists on this tablet (made or changed offline)
+ACT.pqOpen = el => {
+  const x = pqLoad().find(y => y.key === el.dataset.key); if (!x) return;
+  if (POS.order?.lines?.length && !POS.order.cid && !POS.order.id) return toast('Finish or clear the current order first.', true);
+  POS.order = { ...posBlank(), ...x.snap, id: x.snap.id, cid: x.snap.id ? null : x.key, order_no: x.order_no || 'OFF-' + x.offNo,
+    lines: x.snap.lines.map(l => ({ ...l, sent_at: (x.send || x.fire) && !l.held ? x.at : null })) };
+  POS.cash = 0; POS.view = 'menu'; posPaint();
+};
+ACT.pqRetry = async () => { const q = pqLoad(); q.forEach(x => delete x.error); pqSave(q); await pqSync(); };
+// last good menu and settings, so a POS reload without internet can still ring up sales
+function posCacheSet() { try { localStorage.setItem('rom-pos-cache', JSON.stringify({ menu: POS.menu, settings: POS.settings, shift: POS.shift, tables: POS.tables, layout: POS.layout, at: Date.now() })); } catch (e) {} }
+function posCacheGet() { try { return JSON.parse(localStorage.getItem('rom-pos-cache') || 'null'); } catch (e) { return null; } }
 async function posPayNow(pay) {
   try {
-    const o = !POS.order.id || POS.ver !== POS.saved ? await posSave() : POS.order;   // skip the save when nothing changed
+    const o = !POS.order.id || POS.ver !== POS.saved || POS.offline ? await posSave() : POS.order;   // skip the save when nothing changed
+    if (POS.offline || o.cid) return posOfflinePay(o, pay);
     const r = await db.rpc('pos_pay', { p_order: o.id, p_cash: pay.cash || 0, p_card: pay.card || 0, p_gcash: pay.gcash || 0, p_charge: pay.charge || 0, p_ref: pay.ref || '', p_invoice: pay.invoice || '' });
     const lines = POS.order.lines;
     lines.forEach(l => { if (l.dish_id in POS.left) POS.left[l.dish_id] -= num(l.qty); });   // tiles show the sale before the refresh lands
     posNext(r.id); toast(num(r.change_due) ? `Paid · change ${peso(r.change_due)}` : 'Paid');
     if (confirm(`Paid${num(r.change_due) ? ' — change ' + peso(r.change_due) : ''}. Print the order slip?`)) posSlip(r, lines);
-  } catch (err) { toast(err.message, true); }
+  } catch (err) { if (isNetErr(err)) { posGoOffline(); return posOfflinePay(posOfflineKeep(POS.order, POS.ver), pay); } toast(err.message, true); }
 }
 ACT.posCharge = async () => {
   const T = posTotals(POS.order);
@@ -3151,13 +3259,15 @@ function posTicket(o, lines, tag) {   // one slip per station (hot kitchen first
     ${g.map(l => `<div class="tk"><b>${fq(l.qty)} × ${esc(l.name)}</b>${l.note ? `<div>→ ${esc(l.note)}</div>` : ''}</div>`).join('')}`).join(''));
 }
 ACT.posSend = async () => {
-  const addon = POS.order.lines.some(l => l.sent_at), o = await posSave(); const lines = await db.rpc('pos_send', { p_order: o.id });
+  const addon = POS.order.lines.some(l => l.sent_at), o = await posSave();
+  const lines = POS.offline ? posOfflineSend(o, false) : await db.rpc('pos_send', { p_order: o.id }).catch(e => { if (!isNetErr(e)) throw e; posGoOffline(); return posOfflineSend(posOfflineKeep(o, POS.ver), false); });
   posTicket(o, lines, addon ? 'ADD-ON' : '');
   const held = POS.order.lines.filter(l => l.held && !l.sent_at).length;
   toast(lines.length ? `Sent ${lines.length} item${lines.length === 1 ? '' : 's'} to the kitchen${held ? ` · ${held} held` : ''}` : 'Nothing new to send'); POS.order.lines.forEach(l => { if (!l.held) l.sent_at = l.sent_at || new Date().toISOString(); }); posPaint();
 };
 ACT.posFire = async () => {
-  const o = await posSave(); const lines = await db.rpc('pos_fire', { p_order: o.id });
+  const o = await posSave();
+  const lines = POS.offline ? posOfflineSend(o, true) : await db.rpc('pos_fire', { p_order: o.id }).catch(e => { if (!isNetErr(e)) throw e; posGoOffline(); return posOfflineSend(posOfflineKeep(o, POS.ver), true); });
   posTicket(o, lines, 'FIRE');
   toast(lines.length ? `Fired ${lines.length} held item${lines.length === 1 ? '' : 's'} to the kitchen` : 'Nothing held');
   POS.order.lines.forEach(l => { if (l.held && !l.sent_at) { l.held = false; l.sent_at = new Date().toISOString(); } }); posPaint();
@@ -6499,9 +6609,11 @@ window.addEventListener('online', () => { setNet(); if (S.user && !S.me) ACT.ret
 window.addEventListener('offline', setNet);
 function setNet() {
   let b = document.getElementById('netbar');
-  if (navigator.onLine) { b?.remove(); return; }
+  const onPos = typeof current === 'string' && current.startsWith('r/pos'), pq = onPos ? posOfflineBar() : '';
+  if (navigator.onLine && !pq) { b?.remove(); return; }
   if (!b) { b = document.createElement('div'); b.id = 'netbar'; b.className = 'netbar'; document.body.appendChild(b); }
-  b.textContent = 'No internet — changes won’t save until you’re back online.';
+  b.classList.toggle('pq', !!pq);
+  if (pq) b.innerHTML = pq; else b.textContent = 'No internet — changes won’t save until you’re back online.';
 }
 setNet();
 db.onSignedOut(() => { if (S.user) { S.user = null; S.me = null; renderLogin('You were signed out. Please log in again.'); } });

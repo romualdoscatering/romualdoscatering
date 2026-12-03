@@ -1769,3 +1769,17 @@ label.chk{display:flex;align-items:center;gap:8px;font-weight:500}label.chk inpu
 .lv-r{align-items:center}.lv-r .li-main span{display:block}
 .lv-a{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 @media (max-width:640px){.lv-k{grid-template-columns:repeat(2,1fr)}.lv-r{flex-direction:column;align-items:stretch}.lv-a{justify-content:flex-start}}
+/* POS offline */
+.pq-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px;padding:10px 14px;border-radius:12px;background:#fff6dc;border:1px solid #e9cf86;color:#5a4300;font-size:14px}
+.pq-bar.off{background:#fde8e6;border-color:#e7a39b;color:#7a1d14}
+.pq-bar .pq-bad{flex-basis:100%;color:#a32020;font-weight:600}
+.pq-bar button{min-height:0}
+/* POS offline */
+.pq-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px;padding:10px 14px;border-radius:12px;background:#fff6dc;border:1px solid #e9cf86;color:#5a4300;font-size:14px}
+.pq-bar.off{background:#fde8e6;border-color:#e7a39b;color:#7a1d14}
+.pq-bar .pq-bad{flex-basis:100%;color:#a32020;font-weight:600}
+.pq-bar button{min-height:0}
+.netbar.pq{background:#7a1d14;text-align:left;padding:8px 14px}
+.netbar.pq .pq-bar{margin:0;padding:0;background:none;border:0;color:#fff;font-size:13px}
+.netbar.pq .pq-bad{color:#ffd9d2}
+.netbar.pq button{background:#fff;color:#7a1d14;border:0;padding:4px 10px;border-radius:8px;font-weight:700}
