@@ -1698,3 +1698,19 @@ html.night .segb span{background:#1b2540;color:#e9ecf5;border-color:#33415f}html
 .tm-n{margin-left:auto;font-style:normal;font-weight:700;font-size:13px;min-width:26px;height:26px;padding:0 8px;border-radius:13px;display:grid;place-items:center;background:#7a2a2b;color:#fff}
 .tm-next{margin-top:22px}
 @media print{.tm-tile{box-shadow:none}}
+
+/* Event search with suggestions */
+.ev-tools{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.ev-tools .seg{margin:0}
+.evs-box{position:relative;flex:1 1 300px;max-width:460px;margin-left:auto}
+.evs-in{width:100%;padding:11px 14px 11px 38px;border-radius:999px;border:1px solid #d9d2b8;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235b6274' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") 14px center no-repeat;font:inherit;font-size:15px}
+.evs-in:focus{outline:2px solid #e2c77e;border-color:#b07a0a}
+.evs-sug{position:absolute;z-index:30;top:calc(100% + 6px);left:0;right:0;background:#fff;border:1px solid #e4dfc8;border-radius:14px;box-shadow:0 14px 34px #14213f2e;max-height:420px;overflow:auto;padding:6px}
+.evs-it{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:10px;text-decoration:none;color:var(--navy)}
+.evs-it.on,.evs-it:hover{background:#f6f1e1}
+.evs-d{flex:0 0 74px;display:flex;flex-direction:column;line-height:1.2}.evs-d b{font-size:12px;letter-spacing:.08em;color:#8a5a00}.evs-d span{font-size:12.5px;color:#5b6274}
+.evs-m{flex:1;min-width:0;display:flex;flex-direction:column}.evs-m b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.evs-m span{font-size:12.5px;color:#5b6274;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.evs-m mark{background:#f6e3a8;color:inherit;border-radius:3px;padding:0 1px}
+.evs-none{padding:14px;color:#5b6274;font-size:14px}
+@media (max-width:640px){.evs-box{max-width:none;margin-left:0;flex-basis:100%}}
+@media print{.evs-box{display:none}}

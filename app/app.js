@@ -536,12 +536,60 @@ routes['c/events'] = async arg => {
   const dups = eventAdmin() ? await db.rpc('event_duplicates').catch(() => []) : [];
   return `<div class="row"><h1>Events</h1><span class="sp"></span>${can('catering', 'event_specialist', 'manager') ? '<a class="btn pri" href="#/c/event-new">＋ New event</a>' : ''}</div>
    ${dups.length ? `<a class="hw-inbox" href="#/c/duplicates"><b>${dups.length}</b><span>possible duplicate event${dups.length > 1 ? 's' : ''} (same client, same day)</span><em>Review →</em></a>` : ''}
-   <div class="seg">${tabs.map(([k, l]) => `<a href="#/c/events/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
+   <div class="ev-tools"><div class="seg">${tabs.map(([k, l]) => `<a href="#/c/events/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
+     <div class="evs-box"><input type="search" class="evs-in" data-evsearch placeholder="Search client, ref, venue, phone…" autocomplete="off" aria-label="Search events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
    ${ev.length ? (tab === 'upcoming' ? [['Today', ev.filter(e => e.event_date === t)], ['Tomorrow', ev.filter(e => e.event_date === addDays(t, 1))], ['Upcoming', ev.filter(e => e.event_date > addDays(t, 1))]] : [['', ev]])
       .filter(([h, g]) => g.length || h === 'Today').map(([h, g]) => `${h ? `<h2 class="ev-grp">${h} <span class="evb-n">${g.length}</span></h2>` : ''}${g.length ? `<div class="list">${g.map(e => `<a class="li" href="#/c/event/${e.id}"><div class="li-date"><b>${esc(fmtD(e.event_date).split(',')[0])}</b><span>${esc(fmtD(e.event_date).split(',').slice(1).join(','))}</span></div>
       <div class="li-main"><b>${esc(evClient(e, cl[e.client_id]))}</b><span class="mut small">${evSub(e, cl[e.client_id]) ? esc(evSub(e, cl[e.client_id])) + ' · ' : ''}${esc(e.ref)} · ${KIND[e.kind]}${e.pax ? ' · ' + e.pax + ' guests' : ''}${e.serve_time ? ' · ' + fmtClock(e.serve_time) : ''}${e.venue ? ' · ' + esc(e.venue) : ''}</span></div>
       <span class="li-act"><span class="li-st">${['partial', 'paid', 'over'].includes(MM[e.id]?.status) ? payChip(MM[e.id]) : ''}${chip(EVENT_STATUS[e.status], statusTone(e.status))}</span><button class="pdf sm" data-act="evPdf" data-id="${e.id}" title="Print the event sheet">PDF</button>${delEvBtn({ ...e, _name: evClient(e, cl[e.client_id]) }, '') || '<span class="x-ph"></span>'}</span></a>`).join('')}</div>` : '<div class="empty small">No events today.</div>'}`).join('') : '<div class="empty">No events here.</div>'}`;
 };
+
+
+// ---- Event search with suggestions as you type: client, ref, venue, occasion, contact, phone; every date and status ----
+const EVS = { at: 0, list: null, sel: -1 };
+const evsNorm = x => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’‘]/g, "'").toLowerCase();
+async function evsIndex() {
+  if (EVS.list && Date.now() - EVS.at < 60000) return EVS.list;
+  const ev = await db.select('events', { cols: 'id,ref,title,kind,event_type,event_date,serve_time,pax,status,venue,client_id,sheet', order: [['event_date', false]] });
+  const ids = [...new Set(ev.map(e => e.client_id).filter(Boolean))], cl = {};
+  if (ids.length) (await db.select('clients', { cols: 'id,name,phone', in: { id: ids } })).forEach(c => cl[c.id] = c);
+  EVS.list = ev.map(e => { const c = cl[e.client_id] || {}, sh = e.sheet || {}, name = evClient(e, c);
+    const phone = [c.phone, sh.mobile].filter(Boolean).join(' ');
+    return { e, name, hay: evsNorm([name, e.title, e.ref, e.venue, e.event_type, sh.contact, phone, phone.replace(/\D/g, ''), KIND[e.kind], fmtD(e.event_date)].join(' · ')) }; });
+  EVS.at = Date.now(); return EVS.list;
+}
+function evsFind(q) {
+  const words = evsNorm(q).split(/\s+/).filter(Boolean); if (!words.length) return [];
+  const t = today();
+  return EVS.list.filter(x => words.every(w => x.hay.includes(w.replace(/^0/, '')) || x.hay.includes(w)))
+    .map(x => { const n = evsNorm(x.name); const score = (n.startsWith(words[0]) ? 0 : n.split(/\s+/).some(p => p.startsWith(words[0])) ? 1 : 2) * 1e9 + Math.abs(Date.parse(x.e.event_date) - Date.parse(t)) / 864e5 + (x.e.event_date < t ? 1e5 : 0); return { ...x, score }; })
+    .sort((a, b) => a.score - b.score).slice(0, 8);
+}
+const evsMark = (txt, q) => { let h = esc(txt); evsNorm(q).split(/\s+/).filter(w => w.length > 1).forEach(w => { const i = evsNorm(txt).indexOf(w); if (i >= 0 && evsNorm(txt).length === txt.length) h = esc(txt.slice(0, i)) + '<mark>' + esc(txt.slice(i, i + w.length)) + '</mark>' + esc(txt.slice(i + w.length)); }); return h; };
+function evsShow(inp) {
+  const box = inp.parentElement.querySelector('.evs-sug'), q = inp.value.trim();
+  if (!q || !EVS.list) { box.hidden = true; box.innerHTML = ''; return; }
+  const hits = evsFind(q); EVS.sel = hits.length ? 0 : -1; EVS.hits = hits;
+  box.innerHTML = hits.length ? hits.map((x, i) => `<a class="evs-it${i === 0 ? ' on' : ''}" href="#/c/event/${x.e.id}" data-i="${i}"><div class="evs-d"><b>${esc(fmtD(x.e.event_date).split(',')[0])}</b><span>${esc(fmtD(x.e.event_date).split(',').slice(1).join(',').trim())}</span></div>
+      <div class="evs-m"><b>${evsMark(x.name, q)}</b><span>${esc([x.e.event_type, x.e.ref, x.e.pax ? x.e.pax + ' guests' : '', x.e.venue].filter(Boolean).join(' · '))}</span></div>${chip(EVENT_STATUS[x.e.status], statusTone(x.e.status))}</a>`).join('')
+    : `<div class="evs-none">No event matches “${esc(q)}”.</div>`;
+  box.hidden = false;
+}
+document.addEventListener('input', async e => {
+  const inp = e.target.closest('[data-evsearch]'); if (!inp) return;
+  if (!EVS.list || Date.now() - EVS.at > 60000) { try { await evsIndex(); } catch (x) { return; } }
+  evsShow(inp);
+});
+document.addEventListener('focusin', e => { if (e.target.closest('[data-evsearch]')) evsIndex().catch(() => {}); });
+document.addEventListener('keydown', e => {
+  const inp = e.target.closest('[data-evsearch]'); if (!inp) return;
+  const box = inp.parentElement.querySelector('.evs-sug'), items = [...box.querySelectorAll('.evs-it')];
+  if (e.key === 'Escape') { inp.value = ''; box.hidden = true; return; }
+  if (!items.length || box.hidden) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); EVS.sel = (EVS.sel + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items.forEach((a, i) => a.classList.toggle('on', i === EVS.sel)); items[EVS.sel].scrollIntoView({ block: 'nearest' }); }
+  if (e.key === 'Enter') { e.preventDefault(); const a = items[Math.max(0, EVS.sel)]; if (a) { box.hidden = true; go(a.getAttribute('href')); } }
+});
+document.addEventListener('click', e => { document.querySelectorAll('.evs-sug:not([hidden])').forEach(b => { if (!b.parentElement.contains(e.target) || e.target.closest('.evs-it')) b.hidden = true; }); });
 
 routes['c/event-new'] = async () => {
   if (!can('catering', 'event_specialist', 'manager')) return '<div class="card">Only the owner, managers and event specialists can create events.</div>';
