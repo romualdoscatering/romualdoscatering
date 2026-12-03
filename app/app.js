@@ -783,7 +783,8 @@ routes['c/event'] = async id => {
   ${afterCard(ev, check)}
   ${xfers.length ? `<section class="card"><div class="row"><h2>Food from the restaurant kitchen</h2><span class="sp"></span>${canSeeCost() ? `<b>${peso(xfers.reduce((a, m) => a + (m.kind === 'from_catering' ? -1 : 1) * kmVal(m), 0))}</b>` : ''}</div>
     ${xfers.map(m => `<div class="mline"><span>${m.kind === 'from_catering' ? 'Back to the restaurant' : 'Sent to the event'} · ${fq(m.qty)} ${esc(S.dishById[m.dish_id]?.name || 'dish')}</span><span class="sp"></span><span class="small mut">${esc(fmtD(m.count_date))}${canSeeCost() && m.unit_cost ? ' · ' + peso(kmVal(m)) : ''}</span></div>`).join('')}</section>` : ''}
-  <section class="card"><div class="row"><h2>Menu</h2><span class="sp"></span><span class="small mut">${menu.length} ${menu.length === 1 ? 'dish' : 'dishes'}${ev.kind === 'buffet' && ev.pax ? ` · buffet for ${ev.pax} guests` : ''}</span></div>
+  <section class="card menu-card${menuSumOn() && byCourse.length ? ' sum' : ''}"><div class="row"><h2>Menu</h2><span class="sp"></span><span class="small mut">${menu.length} ${menu.length === 1 ? 'dish' : 'dishes'}${ev.kind === 'buffet' && ev.pax ? ` · buffet for ${ev.pax} guests` : ''}</span>${byCourse.length ? `<button type="button" class="ghost sm menu-tg" data-act="menuSum" aria-pressed="${menuSumOn()}">${menuSumOn() ? 'Show full menu' : 'Summary only'}</button>` : ''}</div>
+   ${byCourse.length ? `<div class="menu-sum">${byCourse.map(([c, l]) => `<div><b>${esc(c)}</b><span>${sortMenu(l).map(m => esc(lineName(m)) + (m.qty ? ` <i>(${fq(m.qty)})</i>` : '')).join(', ')}</span></div>`).join('')}</div>` : ''}
    ${byCourse.length ? `<div class="menu-grid">${byCourse.map(([c, l]) => `<div class="mcourse"><div class="mc-label">${esc(c)}</div><div class="mc-items">${sortMenu(l).map(m => { const d = S.dishById[m.dish_id];
      return `<div class="mline"><span class="mname">${esc(lineName(m))}</span>${c === 'Main' && d ? `<span class="mtag">${esc(d.category)}</span>` : ''} ${lineChip(m)}${m.note ? `<span class="mut small"> · ${esc(m.note)}</span>` : ''}<span class="sp"></span>${m.qty ? `<b>${fq(m.qty)} ${ev.kind === 'packs' ? 'packs' : 'trays'}</b>` : ''}${canMenu ? `<button class="x" title="Remove" data-act="rmMenu" data-id="${m.id}">✕</button>` : ''}</div>`; }).join('')}</div></div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
    ${canMenu ? `<div class="addbox"><div class="small"><b>Add a dish</b></div><form data-form="addMenu" data-id="${ev.id}" class="addline">
@@ -6116,6 +6117,9 @@ ACT.schPrint = () => {
     ${depts.map(dp => `<tr class="dep"><td colspan="${days.length + 1}">${esc(dp).toUpperCase()}</td></tr>${staff.filter(s => (s.dept || 'Others') === dp).map(s => `<tr><td class="n">${esc(s.name)}</td>${days.map(d => { const c = schCell(s.id, d); return `<td class="${c?.kind === 'off' ? 'off' : ''}${dow(d) === 1 ? ' sun' : ''}">${c?.kind === 'off' ? 'OFF' : c?.start ? schT(c.start.slice(0, 5)) + (!month ? '–' + schT(schEnd(c)) : '') : (month ? '' : 'Work')}</td>`; }).join('')}</tr>`).join('')}`).join('')}
     </tbody></table><script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close();
 };
+// Event page: show the menu as a short summary (one line per course) or in full; remembered on this device
+const menuSumOn = () => { try { return localStorage.getItem('rom-menu-sum') === '1'; } catch (e) { return false; } };
+ACT.menuSum = el => { const on = !menuSumOn(); try { localStorage.setItem('rom-menu-sum', on ? '1' : '0'); } catch (e) {} const c = el.closest('.menu-card'); c.classList.toggle('sum', on); el.textContent = on ? 'Show full menu' : 'Summary only'; el.setAttribute('aria-pressed', on); };
 // Ask to come in at a different time (event moved earlier, early prep) → owner/HR/manager approves
 ACT.schTimeAsk = el => {
   const day = el.dataset.day, box = document.createElement('div'); box.className = 'modal';

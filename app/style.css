@@ -1827,3 +1827,14 @@ html.night .sch-dept,html.night .sch-t td:first-child{background:var(--card)}htm
 .sch-myt small{font-size:12.5px;font-weight:600}
 .sch-trs.pending{color:#8a5a00}.sch-trs.approved{color:#2f6b3f}.sch-trs.declined{color:#a33}
 .sch-chg{font-size:12.5px!important;font-weight:600;opacity:.85}
+/* Event menu: summary view */
+.menu-tg{margin-left:10px}
+.menu-sum{display:none}
+.menu-card.sum .menu-sum{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.menu-card.sum .menu-grid,.menu-card.sum .addbox{display:none}
+.menu-sum>div{display:grid;grid-template-columns:150px 1fr;gap:12px;padding:8px 0;border-top:1px solid var(--line);line-height:1.4}
+.menu-sum>div:first-child{border-top:0}
+.menu-sum b{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#b07a10;padding-top:2px}
+.menu-sum i{font-style:normal;color:var(--mut)}
+@media (max-width:560px){.menu-sum>div{grid-template-columns:1fr;gap:2px}}
+@media print{.menu-tg{display:none}}
