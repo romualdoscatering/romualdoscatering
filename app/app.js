@@ -4351,6 +4351,9 @@ function sendOff(e, travel, cfg) {
   const pinned = e.venue_lat != null && e.venue_lng != null;
   let t = travel && travel.mins != null ? { mins: travel.mins, km: travel.km, source: travel.source || 'google', at: travel.computed_at } : null;
   const K = kitchenOf(e, cfg);
+  // A pin over 150 km from the kitchen is almost always a wrong pin (e.g. the search landed on "Philippines"): don't work out times from it
+  const farKm = pinned && K?.lat != null ? hav(K, { lat: e.venue_lat, lng: e.venue_lng }) : 0;
+  if (farKm > 150) return { out: true, serve, pinned, kitchen: K, badPin: Math.round(farKm), arrive: new Date(serve.getTime() - cfg.setup * 60000) };
   if (!t && pinned && K?.lat != null) t = roughDrive(K, { lat: e.venue_lat, lng: e.venue_lng }, new Date(serve.getTime() - 90 * 60000));
   if (!t) return { out: true, serve, pinned, kitchen: K, arrive: new Date(serve.getTime() - cfg.setup * 60000) };
   const arrive = new Date(serve.getTime() - cfg.setup * 60000), leave = new Date(arrive.getTime() - t.mins * 60000);
@@ -4368,7 +4371,7 @@ async function evAssist(ev, client, ctx) {
   // what's still missing, in the order it matters
   const checks = [
     ['Serving time set', !!ev.serve_time],
-    ...(out ? [['Address / venue written', !!(ev.venue || '').trim()], ['Location pinned on the map', pinned]] : []),
+    ...(out ? [['Address / venue written', !!(ev.venue || '').trim()], ['Location pinned on the map', pinned && !(K?.lat != null && hav(K, { lat: ev.venue_lat, lng: ev.venue_lng }) > 150)]] : []),
     ...(ev.kind === 'buffet' ? [['Number of guests', !!ev.pax]] : []),
     ['Menu has dishes', ctx.menu.length > 0],
     ...(ctx.menu.length ? [['Purchase request made', ctx.prs.length > 0]] : []),
@@ -4391,7 +4394,9 @@ async function evAssist(ev, client, ctx) {
   else if (!plan.out) body = `<div class="as-line">${row('Ready for pick-up by', plan.ready, true, '15 minutes before the pick-up time')}${row('Client picks up', plan.serve)}</div>`;
   else {
     const src = plan.mins == null ? '' : plan.source === 'google' ? `Google Maps, with expected traffic · updated ${ago(plan.at)}` : 'Rough estimate (straight-line distance). Connect Google Maps for traffic.';
-    body = `<div class="as-drive">${pinned
+    body = `<div class="as-drive">${plan.badPin
+        ? `<div><b class="bad-t">The pin looks wrong</b><small>It is ${plan.badPin} km from the kitchen${ev.venue_place ? `, placed on "${esc(ev.venue_place)}"` : ''}, not at the venue. Tap Change pin and pick the exact place, so the send-off times can be worked out.</small></div>`
+        : pinned
         ? `<div><b>${plan.mins != null ? `${plan.mins} min drive` : 'Drive time not worked out yet'}</b>${plan.km != null ? ` <span class="mut">· ${plan.km} km</span>` : ''}<small>${esc(src)}</small></div>
            <div class="as-btns">${K ? `<a class="btn" target="_blank" rel="noopener" href="${gmapsDir(K, { lat: ev.venue_lat, lng: ev.venue_lng })}">Directions</a>` : ''}${cfg.gmaps ? `<button class="ghost" data-act="evRoute" data-id="${ev.id}">Recalculate</button>` : ''}</div>`
         : `<div><b>Pin the location</b><small>So the app can work out the drive and the send-off time.</small></div>`}</div>
@@ -4403,7 +4408,7 @@ async function evAssist(ev, client, ctx) {
         : `<div class="as-line">${row('Arrive by', plan.arrive, true, `${cfg.setup} min before serving, to set up`)}${row(ev.kind === 'buffet' ? 'Serve at' : 'Hand over at', plan.serve)}</div>`}`;
   }
   // refresh the drive by itself: none yet, older than 6 hours, or within 2 hours of the send-off (live traffic)
-  if (out && pinned && cfg.gmaps && K && ev.serve_time && !['done', 'closed', 'cancelled'].includes(ev.status)) {
+  if (out && pinned && !plan?.badPin && cfg.gmaps && K && ev.serve_time && !['done', 'closed', 'cancelled'].includes(ev.status)) {
     const age = tr ? Date.now() - new Date(tr.computed_at) : Infinity, toLeave = plan?.leave ? plan.leave - Date.now() : Infinity;
     const due = age > 6 * 3600e3 || (toLeave < 2 * 3600e3 && toLeave > -3600e3 && age > 10 * 60000);
     if (due && plan.serve > Date.now() - 3 * 3600e3 && !EV_AUTO[ev.id]) { EV_AUTO[ev.id] = 1; setTimeout(() => evRoute(ev.id, true), 300); }
@@ -4503,7 +4508,8 @@ async function openPin({ title, lat, lng, query, onSave }) {
           .catch(() => { PL = null; hideSug(); }); };
       const find = () => { if (sugs.length) return pickSug(0); const q = inp.value.trim(); if (!q) return;
         geo.geocode({ address: q, componentRestrictions: { country: 'PH' }, bounds: new google.maps.LatLngBounds({ lat: 6.9, lng: 125.3 }, { lat: 7.4, lng: 125.8 }) }, (r, st) => {
-          if (st !== 'OK' || !r[0]) return toast('Not found in the Philippines. Try a nearby landmark, add "Davao", or tap the map.', true);
+          if (st !== 'OK' || !r[0] || (r[0].types || []).some(t => ['country', 'administrative_area_level_1', 'administrative_area_level_2'].includes(t)))
+            return toast('Not found exactly. Try a nearby landmark or street, add "Davao", or tap the map.', true);
           marker.setVisible(true); place = r[0].formatted_address; setPin({ lat: r[0].geometry.location.lat(), lng: r[0].geometry.location.lng() }, true, false); }); };
       box.querySelector('[data-pin-find]').onclick = find;
       inp.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(suggest, 250); });
@@ -4515,7 +4521,10 @@ async function openPin({ title, lat, lng, query, onSave }) {
   box.querySelector('[data-pin-here]').onclick = () => { if (!navigator.geolocation) return toast("This phone can't share its location", true);
     navigator.geolocation.getCurrentPosition(p => { marker?.setVisible(true); setPin({ lat: p.coords.latitude, lng: p.coords.longitude }, true); }, () => toast('Location not allowed', true), { enableHighAccuracy: true, timeout: 10000 }); };
   box.querySelector('[data-pin-clear]')?.addEventListener('click', async () => { if (!confirm('Remove this pin?')) return; box.remove(); await onSave(null, null, null); });
-  box.querySelector('[data-pin-save]').onclick = async () => { if (!cur) return toast('Put a pin first.', true); try { await onSave(cur.lat, cur.lng, place); box.remove(); } catch (err) { toast(err.message, true); } };
+  box.querySelector('[data-pin-save]').onclick = async () => { if (!cur) return toast('Put a pin first.', true);
+    const K0 = (cfg.kitchens || []).find(k => k.lat != null), far = K0 ? hav(K0, cur) : 0;
+    if (far > 150 && !confirm(`This pin is ${Math.round(far)} km from the kitchen. Is that really the venue?`)) return;
+    try { await onSave(cur.lat, cur.lng, place); box.remove(); } catch (err) { toast(err.message, true); } };
   box.addEventListener('click', e => { if (e.target.dataset.close !== undefined || e.target === box) box.remove(); });
 }
 
