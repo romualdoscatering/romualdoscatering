@@ -1382,6 +1382,7 @@ FORMS.receive = async (f, el) => {
 routes['c/stock'] = async arg => {
   if (arg === 'par') return parView();
   if (arg === 'transfer') return transferView();
+  if (arg === 'send') return storeSendView();
   const kits = WS() === 'catering' ? ((await appCfg()).kitchens || []) : [], multi = kits.length > 1;
   const kit = multi && (arg || '').startsWith('k:') ? kits.find(k => k.id === arg.slice(2))?.id || '' : '';
   const [all, counts, byK] = await Promise.all([db.select('stock_on_hand', { eq: { ws: WS() }, order: [['category'], ['name']] }), db.select('stock_counts', { eq: { ws: WS() }, order: [['counted_at', false]], limit: 15 }),
@@ -1390,13 +1391,47 @@ routes['c/stock'] = async arg => {
   const stock = kit ? byK.filter(r => r.loc === kit && Math.abs(num(r.on_hand)) > 0.0005).sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name)) : all;
   const kName = id => kits.find(k => k.id === id)?.name || 'Main kitchen';
   const val = stock.reduce((s, x) => s + Math.max(num(x.value), 0), 0);
-  return `<div class="row"><h1>${WS() === 'restaurant' ? 'Restaurant store' : 'Catering store'}</h1><span class="sp"></span><a class="btn ghost" href="#/${P()}/stock/par">Par levels &amp; restock</a>${multi && canTransfer() ? `<a class="btn" href="#/c/stock/transfer">Transfer between kitchens</a>` : ''}${can(WS(), 'storekeeper', 'manager', 'chef') ? `<button class="pri" data-act="startCount"${kit ? ` data-loc="${esc(kit)}"` : ''}>${kit ? 'Count ' + esc(kName(kit)) : 'Start a count'}</button>` : ''}</div>
+  return `<div class="row"><h1>${WS() === 'restaurant' ? 'Restaurant store' : 'Catering store'}</h1><span class="sp"></span><a class="btn ghost" href="#/${P()}/stock/par">Par levels &amp; restock</a>${multi && canTransfer() ? `<a class="btn" href="#/c/stock/transfer">Transfer between kitchens</a>` : ''}${canStoreSend() ? `<a class="btn" href="#/${P()}/stock/send">${WS() === 'restaurant' ? 'Send to catering' : 'Send to restaurant'}</a>` : ''}${can(WS(), 'storekeeper', 'manager', 'chef') ? `<button class="pri" data-act="startCount"${kit ? ` data-loc="${esc(kit)}"` : ''}>${kit ? 'Count ' + esc(kName(kit)) : 'Start a count'}</button>` : ''}</div>
    ${multi ? `<div class="seg"><a href="#/c/stock" class="${kit ? '' : 'on'}">Both kitchens</a>${kits.map(k => `<a href="#/c/stock/k:${esc(k.id)}" class="${kit === k.id ? 'on' : ''}">${esc(k.name)}</a>`).join('')}</div>` : ''}
    <div class="kpis"><div class="kpi"><span>Items in stock</span><b>${stock.filter(s => num(s.on_hand) > 0).length}</b></div><div class="kpi"><span>Stock value (last prices)</span><b>${peso(val)}</b></div></div>
    <input class="search" placeholder="Search…" data-filter="#stockTable tbody tr">
    ${stock.length ? `<div class="card tw"><table id="stockTable"><thead><tr><th>Item</th>${multi && !kit ? kits.map(k => `<th class="n">${esc(k.name)}</th>`).join('') : ''}<th class="n">${multi && !kit ? 'Total' : 'On hand'}</th><th class="n">Value</th></tr></thead><tbody>
      ${stock.map(s => `<tr><td>${esc(s.name)}<div class="small mut">${esc(s.category)}</div></td>${multi && !kit ? kits.map(k => { const v = atK[s.item_id]?.[k.id] || 0; return `<td class="n ${v < 0 ? 'bad-t' : v ? '' : 'mut'}">${v ? fq(v) : '—'}</td>`; }).join('') : ''}<td class="n ${num(s.on_hand) < 0 ? 'bad-t' : ''}">${fq(s.on_hand)} ${esc(s.stock_unit)}</td><td class="n">${peso(s.value)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty">The ${STORE()} is empty. Receive an order or do an opening count.</div>`}
    ${counts.length ? `<h2>Counts</h2><div class="list">${counts.map(c => `<a class="li" href="#/${P()}/count/${c.id}"><div class="li-main"><b>${esc(fmtT(c.counted_at))}${multi ? ' · ' + esc(kName(c.loc)) : ''}</b><span class="mut small">${c.status === 'posted' ? `missing ${peso(Math.abs(num(c.loss_value)))} · excess ${peso(c.gain_value)}` : 'not posted yet'}</span></div>${chip(c.status === 'posted' ? 'Posted' : 'Open', c.status === 'posted' ? (num(c.loss_value) < -1 ? 'bad' : 'ok') : 'warn')}</a>`).join('')}</div>` : ''}`;
+};
+
+// ---- Ingredient transfers between the restaurant store and the catering store ----
+const canStoreSend = () => isAdmin() || ['restaurant', 'catering'].some(w => can(w, 'storekeeper', 'purchaser', 'chef', 'head_chef', 'manager'));
+async function storeSendView() {
+  const src = WS(), dst = src === 'restaurant' ? 'catering' : 'restaurant', DST = dst === 'catering' ? 'Catering' : 'Restaurant';
+  const kits = (await appCfg()).kitchens || [], multi = kits.length > 1;
+  let hist; try { hist = await db.rpc('store_transfers', { p_limit: 15 }); } catch (e) { if (/store_transfers|function/i.test(e.message)) return '<div class="card">Store transfers need the latest database update (SQL 59).</div>'; throw e; }
+  const fromK = src === 'catering' && multi ? (S.stFrom && kits.some(k => k.id === S.stFrom) ? S.stFrom : kits[0].id) : '';
+  const rows = fromK ? (await db.select('stock_by_kitchen', { order: [['category'], ['name']] })).filter(r => r.loc === fromK)
+    : await db.select('stock_on_hand', { eq: { ws: src }, order: [['category'], ['name']] });
+  const here = rows.filter(r => num(r.on_hand) > 0.0005), cats = [...new Set(here.map(r => r.category))];
+  const wsName = w => w === 'catering' ? 'Catering' : 'Restaurant';
+  return `<div class="row"><a href="#/${P()}/stock" class="back">‹ Stock</a></div><h1>Send to ${DST.toLowerCase()}</h1>
+   <p class="lede">Ingredients leaving the ${src} store for the ${dst} store. This store's stock goes down and the other's goes up by the same amount, at cost, so each side's food cost stays right.</p>
+   ${canStoreSend() ? `<form class="card" data-form="storeSend"><input type="hidden" name="from" value="${src}">
+     <div class="grid">${src === 'catering' && multi ? `<label>From kitchen<select name="from_loc" data-stfrom>${kits.map(k => opt(k.id, k.name, k.id === fromK)).join('')}</select></label>` : ''}
+       ${dst === 'catering' && multi ? `<label>Into catering kitchen<select name="to_loc">${kits.map(k => opt(k.id, k.name)).join('')}</select></label>` : ''}</div>
+     <input class="search mt" placeholder="Find item…" data-filter=".tr-row">
+     ${here.length ? cats.map(c => `<h3>${esc(c)}</h3>${here.filter(r => r.category === c).map(r => `<div class="tr-row mline"><span>${esc(r.name)}<small class="mut"> · ${fq(r.on_hand)} ${esc(r.stock_unit)} here</small></span><span class="sp"></span><input name="q_${r.item_id}" type="number" step="any" min="0" class="qty"> <span class="unit">${esc(r.stock_unit)}</span></div>`).join('')}`).join('')
+       : `<p class="mut">The ${src} store has nothing in stock to send. Receive or count stock first.</p>`}
+     <div class="grid mt"><label>Received by<input name="received_by" placeholder="Who took it at the ${dst}"></label><label>Note<input name="note" placeholder="e.g. short on pork for Sunday buffet"></label></div>
+     <div class="row end sticky"><button class="pri">Send to ${DST.toLowerCase()}</button></div></form>` : ''}
+   <h2>Recent transfers between stores</h2>
+   ${hist.length ? `<div class="list">${hist.map(t => `<div class="li"><div class="li-main"><b>${wsName(t.from_ws)} → ${wsName(t.to_ws)} · ${t.items} item${t.items > 1 ? 's' : ''}${num(t.value) ? ' · ' + peso(t.value) : ''}</b>
+     <span class="mut small">${esc(fmtT(t.at))}${t.who ? ' · by ' + esc(t.who) : ''}${t.note ? ' · ' + esc(String(t.note).split(' · ').slice(1).join(' · ')) : ''}</span>
+     <span class="small">${(t.lines || []).map(l => `${esc(l.name)} ${fq(l.qty)} ${esc(l.unit)}`).join(' · ')}</span></div></div>`).join('')}</div>` : '<p class="mut small">No transfers between stores yet.</p>'}`;
+}
+document.addEventListener('change', e => { if (e.target.matches('[data-stfrom]')) { S.stFrom = e.target.value; refresh(); } });
+FORMS.storeSend = async f => {
+  const lines = Object.entries(f).filter(([k, v]) => k.startsWith('q_') && num(v) > 0).map(([k, v]) => ({ item_id: k.slice(2), qty: num(v) }));
+  if (!lines.length) return toast('Enter how much of at least one item.', true);
+  const r = await db.rpc('store_transfer', { p_from: f.from, p_to_loc: f.to_loc || null, p_lines: lines, p_from_loc: f.from_loc || null, p_received_by: f.received_by || null, p_note: f.note || null });
+  toast(r.short ? `Sent. More than recorded was sent of: ${r.short}. Count this store soon.` : `${r.items} item${r.items > 1 ? 's' : ''} sent`, !!r.short); refresh();
 };
 const canTransfer = () => isAdmin() || can('catering', 'storekeeper', 'manager', 'chef', 'head_chef', 'purchaser');
 async function transferView() {
