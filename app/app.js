@@ -6007,7 +6007,8 @@ const schTimeLong = c => !c ? '' : c.kind === 'off' ? 'Day off' : c.start ? `${s
 const schTimeGrid = c => !c ? '' : c.kind === 'off' ? 'Off' : c.start ? `<b>${schT(c.start.slice(0, 5))}</b><small>to ${schT(schEnd(c))}</small>` : '<b>Work</b><small>no time</small>';
 routes.schedule = async arg => {
   if (arg && /^\d{4}-\d\d-\d\d$/.test(arg)) SCH.at = arg;
-  let D; try { D = await schLoad(); } catch (e) { if (/sched_roster|function/i.test(e.message)) return '<div class="card"><h2>Schedule</h2><p>The schedule needs the latest database update (SQL 38).</p></div>'; throw e; }
+  let D, TR; try { [D, TR] = await Promise.all([schLoad(), db.rpc('sched_time_requests_list').catch(() => null)]); } catch (e) { if (/sched_roster|function/i.test(e.message)) return '<div class="card"><h2>Schedule</h2><p>The schedule needs the latest database update (SQL 38).</p></div>'; throw e; }
+  const trs = TR || [], myTr = d => trs.find(t => t.mine && t.day === d && t.status !== 'cancelled'), trWait = trs.filter(t => t.status === 'pending' && !t.mine);
   const r = SCH.range, days = []; for (let d = r.from; d <= r.to; d = addDays(d, 1)) days.push(d);
   const me = D.me, edit = D.can_edit, staff = D.staff || [], swaps = D.swaps || [], nm = Object.fromEntries(staff.map(s => [s.id, s.name]));
   const inc = swaps.filter(w => w.to_emp === me && w.status === 'pending'), out = swaps.filter(w => w.from_emp === me && w.status === 'pending');
@@ -6022,7 +6023,7 @@ routes.schedule = async arg => {
   const mine = me ? `<section class="card sch-me"><div class="row"><h2>My schedule</h2><span class="sp"></span>${out.length ? `<span class="small mut">${out.length} swap request${out.length > 1 ? 's' : ''} waiting</span>` : ''}</div>
       ${month ? `<div class="sch-mine">${days.map(d => { const c = schCell(me, d); return `<div class="sch-md ${c?.kind === 'off' ? 'off' : ''}${d === today() ? ' today' : ''}"><small>${DAYN[dow(d)]} ${+d.slice(8)}</small><b>${c?.kind === 'off' ? 'Off' : c?.start ? schT(c.start.slice(0, 5)) : 'Work'}</b></div>`; }).join('')}</div>`
       : `<div class="sch-my">${days.map(d => { const c = schCell(me, d); return `<div class="sch-myd${c?.kind === 'off' ? ' off' : ''}${d === today() ? ' today' : ''}"><div class="sch-myl"><b>${DAYN[dow(d)]}</b><span>${fmtD(d).split(',').slice(1).join(',').replace(/, \d{4}$/, '').trim()}</span></div>
-          <div class="sch-myt">${esc(schTimeLong(c))}</div>${d === today() ? '<span class="sch-tag">Today</span>' : c?.note === 'Swapped' ? '<span class="sch-tag sw">Swapped</span>' : c?.note === 'Leave' ? '<span class="sch-tag lv">Leave</span>' : ''}</div>`; }).join('')}</div>`}
+          <div class="sch-myt">${esc(schTimeLong(c))}${(t => !t ? '' : `<small class="sch-trs ${t.status}">${t.status === 'pending' ? 'Asked' : t.status === 'approved' ? 'Approved' : 'Not approved'}: in at ${schLong(t.start.slice(0, 5))}${t.status === 'pending' ? ` · waiting <button type="button" class="lnkb" data-act="schTimeCancel" data-id="${t.id}">Cancel</button>` : ''}</small>`)(myTr(d))}${d >= today() && myTr(d)?.status !== 'pending' && TR ? `<button type="button" class="lnkb sch-chg" data-act="schTimeAsk" data-day="${d}" data-start="${(c?.start || '').slice(0, 5)}">Change time in</button>` : ''}</div>${d === today() ? '<span class="sch-tag">Today</span>' : c?.note === 'Swapped' ? '<span class="sch-tag sw">Swapped</span>' : c?.note === 'Leave' ? '<span class="sch-tag lv">Leave</span>' : ''}</div>`; }).join('')}</div>`}
             ${out.map(w => `<div class="sch-sw out"><div>You asked <b>${esc(nm[w.to_emp] || '')}</b>: your ${fmtD(w.from_day)}${w.to_day !== w.from_day ? ` for their ${fmtD(w.to_day)}` : ''}. Waiting for their answer.</div><button type="button" class="ghost sm" data-schans="cancel" data-id="${w.id}">Cancel</button></div>`).join('')}
       <details class="sch-ask"><summary>Ask someone to swap</summary><form data-form="schSwap" class="g2">
         <label>My day<input type="date" name="from_day" min="${today()}" required></label>
@@ -6047,6 +6048,8 @@ routes.schedule = async arg => {
     ${inc.length ? `<section class="card sch-inc"><h2>Swap requests for you</h2>${inc.map(w => `<div class="sch-sw"><div><b>${esc(nm[w.from_emp] || '')}</b> asks to swap: their <b>${fmtD(w.from_day)}</b>${w.to_day !== w.from_day ? ` for your <b>${fmtD(w.to_day)}</b>` : ' (same day)'}.
       ${[w.from_day, w.to_day].every(d => schCell(me, d) && schCell(w.from_emp, d)) ? `<div class="small mut">Yours now: ${fmtD(w.from_day).split(',')[0]} ${schCellTxt(schCell(me, w.from_day)) || '—'}${w.to_day !== w.from_day ? ` · ${fmtD(w.to_day).split(',')[0]} ${schCellTxt(schCell(me, w.to_day)) || '—'}` : ''}. Theirs: ${schCellTxt(schCell(w.from_emp, w.from_day)) || '—'}${w.to_day !== w.from_day ? ` · ${schCellTxt(schCell(w.from_emp, w.to_day)) || '—'}` : ''}.</div>` : ''}${w.note ? `<div class="small">"${esc(w.note)}"</div>` : ''}</div>
       <div class="sch-btns"><button type="button" class="pri" data-schans="accept" data-id="${w.id}">Accept</button><button type="button" class="ghost" data-schans="decline" data-id="${w.id}">Decline</button></div></div>`).join('')}</section>` : ''}
+    ${edit && trWait.length ? `<section class="card sch-inc"><h2>Time-in changes to approve</h2>${trWait.map(t => { const u = schCell(t.emp, t.day); return `<div class="sch-sw"><div><b>${esc(t.name)}</b> · ${fmtD(t.day)}<div>In at <b>${schLong(t.start.slice(0, 5))}</b>${t.end ? ` until ${schLong(t.end.slice(0, 5))}` : ''} <span class="small mut">(usual: ${u ? esc(schTimeLong(u)) : 'not on this week'})</span></div><div class="small">Reason: ${esc(t.reason)}</div></div>
+      <div class="sch-btns"><button type="button" class="pri sm" data-act="schTimeDecide" data-id="${t.id}" data-ok="1">Approve</button><button type="button" class="ghost sm" data-act="schTimeDecide" data-id="${t.id}">Decline</button></div></div>`; }).join('')}</section>` : ''}
     ${nav}
     ${mine}
     <section class="card sch-team"><div class="row"><h2>Team schedule</h2><span class="sp"></span>
@@ -6113,6 +6116,24 @@ ACT.schPrint = () => {
     ${depts.map(dp => `<tr class="dep"><td colspan="${days.length + 1}">${esc(dp).toUpperCase()}</td></tr>${staff.filter(s => (s.dept || 'Others') === dp).map(s => `<tr><td class="n">${esc(s.name)}</td>${days.map(d => { const c = schCell(s.id, d); return `<td class="${c?.kind === 'off' ? 'off' : ''}${dow(d) === 1 ? ' sun' : ''}">${c?.kind === 'off' ? 'OFF' : c?.start ? schT(c.start.slice(0, 5)) + (!month ? '–' + schT(schEnd(c)) : '') : (month ? '' : 'Work')}</td>`; }).join('')}</tr>`).join('')}`).join('')}
     </tbody></table><script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close();
 };
+// Ask to come in at a different time (event moved earlier, early prep) → owner/HR/manager approves
+ACT.schTimeAsk = el => {
+  const day = el.dataset.day, box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<form class="card" data-form="schTimeAsk"><div class="row"><h2>Change my time in</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <p class="small mut">${fmtD(day)}${el.dataset.start ? ` · usual time in ${schLong(el.dataset.start)}` : ''}. The owner or HR approves it, and your schedule updates.</p>
+    <input type="hidden" name="day" value="${day}">
+    <div class="g2"><label>New time in<input type="time" name="start" required></label><label>Until (optional)<input type="time" name="end"></label></div>
+    <label>Reason<textarea name="reason" rows="2" maxlength="300" placeholder="e.g. Event moved to 10 AM, need to start prep earlier" required></textarea></label>
+    <div class="row end mt"><button class="pri">Send for approval</button></div></form>`;
+  document.body.appendChild(box); box.addEventListener('click', ev => { if (ev.target.closest('[data-close]') || ev.target === box) box.remove(); });
+  box.querySelector('[name=start]').focus();
+};
+FORMS.schTimeAsk = async (fd, form) => {
+  await db.rpc('sched_time_request', { p_day: fd.day, p_start: fd.start, p_end: fd.end || null, p_reason: fd.reason });
+  form.closest('.modal')?.remove(); toast('Sent for approval. You\'ll get a poke with the answer.'); refresh();
+};
+ACT.schTimeCancel = async el => { await db.rpc('sched_time_cancel', { p_id: +el.dataset.id }); toast('Request cancelled'); refresh(); };
+ACT.schTimeDecide = async el => { const ok = !!el.dataset.ok; await db.rpc('sched_time_decide', { p_id: +el.dataset.id, p_ok: ok }); toast(ok ? 'Approved: schedule updated' : 'Declined'); refresh(); };
 // Home: this week at a glance, and swap requests waiting for you
 async function homeSched() {
   try {

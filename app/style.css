@@ -1822,3 +1822,8 @@ label.chk{display:flex;align-items:center;gap:8px;font-weight:500}label.chk inpu
 html.night .sch-myd{background:#bdc9df}html.night .sch-myd.off{background:#d0d9e9}html.night .sch-dept>summary{background:#c5d1e6}
 html.night .sch-days button{background:var(--card)}html.night .sch-days button.on{background:#274366!important;border-color:#274366!important;color:#e1e9f8!important}
 html.night .sch-dept,html.night .sch-t td:first-child{background:var(--card)}html.night .sch-pr.me{background:#e9dfc4}
+.lnkb{background:none!important;border:0;padding:0;min-height:0;color:var(--navy);font-weight:700;text-decoration:underline;cursor:pointer;font-size:inherit}
+.sch-myt{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.sch-myt small{font-size:12.5px;font-weight:600}
+.sch-trs.pending{color:#8a5a00}.sch-trs.approved{color:#2f6b3f}.sch-trs.declined{color:#a33}
+.sch-chg{font-size:12.5px!important;font-weight:600;opacity:.85}
