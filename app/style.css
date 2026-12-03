@@ -1718,3 +1718,27 @@ html.night .segb span{background:#1b2540;color:#e9ecf5;border-color:#33415f}html
 .evb{scroll-margin:90px}
 .evb.evb-flash{animation:evbFlash 1.6s ease}
 @keyframes evbFlash{0%,40%{box-shadow:0 0 0 3px #e2c77e,0 10px 26px #b07a0a33}100%{box-shadow:none}}
+
+/* Pokes, Dec 3: lighter cards, picked people as pills, quick due times */
+.pk-sum{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pk-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:var(--navy);border:1px solid var(--navy);color:#fff;font-size:13.5px;font-weight:600;min-height:0}
+.pk-pill.team{background:#8a5a00;border-color:#8a5a00}
+.pk-pill i{font-style:normal;opacity:.75;font-size:11px}
+.pk-due{display:grid;gap:8px}
+.pk-qd{display:flex;flex-wrap:wrap;gap:6px}
+.pk-q{padding:6px 12px;border-radius:999px;font-size:13px;min-height:0;background:#fff}
+.pk-q.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.pk-due input[type=datetime-local]{display:block;width:100%;box-sizing:border-box;min-height:44px;font-size:16px}
+.pk-a .pk-back{margin-left:auto;border:0;background:none;padding:4px 0;font-size:13px;font-weight:600;color:var(--mut);text-decoration:underline;min-height:0;box-shadow:none}
+.pk-rd{margin:8px 0 2px}
+.pk-rd>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;font-size:13px;color:var(--mut)}
+.pk-rd>summary::-webkit-details-marker{display:none}
+.pk-bar{flex:0 0 52px;height:6px;border-radius:3px;background:#ece7db;display:flex;overflow:hidden}
+.pk-bar i{display:block;height:100%}.pk-bar .d{background:#1d7a3a}.pk-bar .s{background:#7d95c9}
+.pk-cnt{color:var(--ink)}
+.pk-tog{margin-left:auto;white-space:nowrap;text-decoration:underline;text-underline-offset:2px}
+.pk-rd[open] .pk-tog::after{content:' ▴'}.pk-rd:not([open]) .pk-tog::after{content:' ▾'}
+.poke.auto{border-left-color:#7d95c9;background:#fbfcff}
+.pk-push>summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--navy)}
+html.night .pk-q,html.night .poke.auto{background-color:#d0d9e9}
+html.night .pk-q.on{background-color:#274366;color:#e1e9f8}

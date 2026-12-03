@@ -5981,15 +5981,28 @@ const pokeLate = p => p.due_at && !p.done_at && new Date(p.due_at) < new Date();
 function pokeCard(p, mode) {
   // mode: 'in' (for me), 'sent' (I sent it), 'all' (overseer view)
   const head = mode === 'in' ? `<b>${esc(p.from_name)}</b>${p.others > 0 ? ` <span class="mut small">to you + ${p.others} other${p.others > 1 ? 's' : ''}</span>` : ''}`
-    : `<b>${esc(mode === 'sent' ? 'You' : p.from_name)}</b> → ${esc(p.to_label || (p.recipients || []).map(r => r.name).join(', '))}`;
-  const rec = mode !== 'in' && p.recipients ? `<div class="pk-rec">${p.recipients.map(r => `<span class="pk-st ${r.done_at ? 'done' : r.seen_at ? 'seen' : ''}${mode === 'sent' && r.done_at && r.done_at > (p.sender_seen_at || p.created_at) ? ' new' : ''}" title="${r.done_at ? 'Done ' + fmtT(r.done_at) : r.seen_at ? 'Seen ' + fmtT(r.seen_at) : 'Not seen yet'}">${r.done_at ? '✓' : r.seen_at ? 'Seen ·' : '•'} ${esc(r.name)}${r.reply ? `: “${esc(r.reply)}”` : ''}</span>`).join('')}</div>` : '';
+    : `<b>${esc(p.event_id ? 'Auto notice' : mode === 'sent' ? 'You' : p.from_name)}</b> → ${esc(p.to_label || (p.recipients || []).map(r => r.name).join(', '))}`;
+  const rs = mode !== 'in' && p.recipients ? p.recipients : [];
+  const isNew = r => mode === 'sent' && r.done_at && r.done_at > (p.sender_seen_at || p.created_at);
+  const stChip = r => `<span class="pk-st ${r.done_at ? 'done' : r.seen_at ? 'seen' : ''}${isNew(r) ? ' new' : ''}" title="${r.done_at ? 'Done ' + fmtT(r.done_at) : r.seen_at ? 'Seen ' + fmtT(r.seen_at) : 'Not seen yet'}">${r.done_at ? '✓' : r.seen_at ? 'Seen ·' : '•'} ${esc(r.name)}${r.reply ? `: “${esc(r.reply)}”` : ''}</span>`;
+  // up to 4 people: show each name. More: one progress line (tap to see names); replies stay visible
+  const nD = rs.filter(r => r.done_at).length, nS = rs.filter(r => !r.done_at && r.seen_at).length, nW = rs.length - nD - nS;
+  const pct = n => (n / (rs.length || 1) * 100).toFixed(1) + '%';
+  // one person: their name is already in the header, so just say where it stands
+  const one = r => `<span class="pk-st ${r.done_at ? 'done' : r.seen_at ? 'seen' : ''}${isNew(r) ? ' new' : ''}">${r.done_at ? `✓ Done ${ago(r.done_at)}` : r.seen_at ? `Seen ${ago(r.seen_at)}` : 'Not seen yet'}${r.reply ? `: “${esc(r.reply)}”` : ''}</span>`;
+  const rec = !rs.length ? '' : rs.length === 1 ? `<div class="pk-rec">${one(rs[0])}</div>` : rs.length <= 4 ? `<div class="pk-rec">${rs.map(stChip).join('')}</div>`
+    : `${rs.some(r => r.reply) ? `<div class="pk-rec">${rs.filter(r => r.reply).map(stChip).join('')}</div>` : ''}
+      <details class="pk-rd"><summary><span class="pk-bar"><i class="d" style="width:${pct(nD)}"></i><i class="s" style="width:${pct(nS)}"></i></span>
+        <span class="pk-cnt">${[nD && `✓ ${nD} done`, nS && `${nS} seen`, nW && `${nW} waiting`].filter(Boolean).join(' · ')}</span><span class="pk-tog">${rs.length} people</span></summary>
+        <div class="pk-rec">${rs.map(stChip).join('')}</div></details>`;
   const allDone = p.recipients && p.recipients.every(r => r.done_at);
   const acts = p.cancelled_at ? `<span class="chip mut">Taken back</span>`
     : mode === 'in' ? (p.done_at ? `<span class="chip ok">Done ${ago(p.done_at)}</span>${p.reply ? ` <span class="small mut">“${esc(p.reply)}”</span>` : ''} <button class="lnk" data-act="pokeUndo" data-id="${p.id}">Undo</button>`
         : `<button class="pri" data-act="pokeDone" data-id="${p.id}">✓ Done</button><button class="ghost" data-act="pokeReply" data-id="${p.id}">Reply</button><button class="lnk" data-act="pokeToTask" data-poke="${esc(JSON.stringify({ id: p.id, body: p.body, due: p.due_at }))}">＋ My tasks</button>`)
-    : (allDone ? '<span class="chip ok">All done</span>' : '') + ((mode === 'sent' || isAdmin()) && !allDone ? `<button class="lnk" data-act="pokeCancel" data-id="${p.id}">Take back</button>` : '');
+    : (allDone ? '<span class="chip ok">All done</span>' : '') + (p.event_id && member('catering') ? `<a class="small" href="#/c/event/${p.event_id}">Open event →</a>` : '')
+      + ((mode === 'sent' || isAdmin()) && !allDone ? `<button class="lnk pk-back" data-act="pokeCancel" data-id="${p.id}">Take back</button>` : '');
   const face = av(mode === 'sent' ? S.me.id : p.from_user, mode === 'sent' ? S.me.full_name : p.from_full || p.from_name, 'sm');
-  return `<div class="poke${p.urgent ? ' urgent' : ''}${(mode === 'in' && p.done_at) || p.cancelled_at ? ' done' : ''}">
+  return `<div class="poke${p.urgent ? ' urgent' : ''}${p.event_id ? ' auto' : ''}${(mode === 'in' && p.done_at) || p.cancelled_at ? ' done' : ''}">
     <div class="pk-h"><span class="pk-who">${face}<span>${head}</span></span><span class="mut small">${ago(p.created_at)}</span></div>
     <div class="pk-b">${esc(p.body)}</div>
     ${p.urgent || p.due_at ? `<div class="pk-tags">${p.urgent ? '<span class="chip bad">Urgent</span>' : ''}${p.due_at ? `<span class="chip ${pokeLate(p) ? 'bad' : 'warn'}">${esc(pokeDue(p.due_at))}${pokeLate(p) ? ' · late' : ''}</span>` : ''}</div>` : ''}
@@ -6031,56 +6044,81 @@ routes.pokes = async arg => {
   if (tab === 'sent' && nNews) setTimeout(() => db.rpc('poke_sent_seen').then(pokePoll).catch(() => {}), 1500);
   const tabs = [['in', `For me${nOpen ? ' (' + nOpen + ')' : ''}`], ['sent', `Sent${nNews ? ' (' + nNews + ' new)' : ''}`], ...(d.overseer ? [['all', 'All pokes']] : [])];
   return `<div class="row"><h1>Pokes</h1><span class="sp"></span>${compose ? '' : '<a class="btn pri" href="#/pokes/new">＋ New poke</a>'}</div>
-  <p class="mut small" style="margin-top:-4px">Endorsements to a person or a team. They show on their home screen and ping their phone.${d.overseer ? ' As owner, manager or head chef you see every poke.' : ''}</p>
+  <p class="mut small" style="margin-top:-4px">Quick notes to a person or a team. They pop up on their home screen and phone.</p>
   ${compose ? pokeForm(people, preTo) : ''}
-  <div class="seg">${tabs.map(([k, l]) => `<a href="#/pokes${k === 'in' ? '' : '/' + k}" class="${tab === k && !compose ? 'on' : ''}">${l}</a>`).join('')}</div>
+  ${compose ? '' : `<div class="seg">${tabs.map(([k, l]) => `<a href="#/pokes${k === 'in' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
   <div class="pk-list mt">${lists[tab].length ? lists[tab].map(p => pokeCard(p, tab)).join('') : `<div class="card mut">${tab === 'in' ? 'No pokes for you.' : tab === 'sent' ? "You haven't sent any pokes in the last 14 days." : 'No pokes in the last 7 days.'}</div>`}</div>
-  ${await pushCard(d)}`;
+  ${await pushCard(d)}`}`;
 };
 function pokeTeams(people) {
   const t = {};
   for (const p of people) for (const r of p.roles || []) {
     for (const k of [r.ws + '|' + r.role, r.ws + '|*']) (t[k] ||= { ws: r.ws, role: k.split('|')[1], ids: new Set() }).ids.add(p.id);
   }
-  return Object.values(t).map(x => ({ ...x, n: x.ids.size, label: x.role === '*' ? `Everyone · ${WS_NAME[x.ws] || x.ws}` : `${roleName(x.role)} · ${WS_NAME[x.ws] || x.ws}` }))
+  return Object.values(t).map(x => ({ ...x, n: x.ids.size, label: `${pkPlural(x.role)} · ${WS_NAME[x.ws] || x.ws}` }))
     .sort((a, b) => (a.role === '*') - (b.role === '*') || a.label.localeCompare(b.label));
 }
+const pkPlural = r => r === '*' ? 'Everyone' : /staff$/i.test(roleName(r)) ? roleName(r) : roleName(r) + 's';
 const pokeDraft = () => { const d = sessionStorage.getItem('pokeDraft') || ''; sessionStorage.removeItem('pokeDraft'); return d; };
 function pokeForm(people, preTo) {
   const others = people.filter(p => p.id !== S.me.id), teams = pokeTeams(others);
   const role1 = p => roleName((p.roles || [])[0]?.role || '') || (p.is_admin ? 'Owner' : '');
-  const plural = r => r === '*' ? 'Everyone' : /staff$/i.test(roleName(r)) ? roleName(r) : roleName(r) + 's';
   // people as bubble heads; teams tucked away, grouped by workspace
   const groups = Object.keys(WS_NAME).map(ws => [ws, teams.filter(t => t.ws === ws)]).filter(([, ts]) => ts.length);
-  return `<form class="card pk-form" data-form="sendPoke">
+  // data-nodraft: an old, unsent poke's picks (e.g. a whole team) must never come back by themselves
+  return `<form class="card pk-form" data-form="sendPoke" data-nodraft="1">
     <h2>New poke</h2>
-    <div class="pk-to"><span class="pk-lbl">To</span><span class="pk-sum mut">Tap a face (or a team below)</span><button type="button" class="lnk pk-clear" data-act="pkClear" hidden>Clear</button></div>
+    <div class="pk-to"><span class="pk-lbl">To</span><span class="pk-sum mut">Tap a face below</span><button type="button" class="lnk pk-clear" data-act="pkClear" hidden>Clear</button></div>
     ${others.length > 10 ? '<input class="search pk-find" placeholder="Find a person…" data-filter=".pk-faces .pk-face">' : ''}
     <div class="pk-faces">${others.map(p => `<label class="pk-face" title="${esc(p.full_name)}"><input type="checkbox" name="u_${p.id}"${p.id === preTo ? ' checked' : ''} data-label="${esc(p.name)}">
       <span class="pk-fav">${av(p.id, p.full_name, '')}<i class="pk-ck">✓</i></span><b>${esc(p.name)}</b><small>${esc(role1(p))}</small><span hidden>${esc(p.full_name)}</span></label>`).join('')}</div>
     <details class="pk-tdet"><summary>Send to a whole team</summary>
-      ${groups.map(([ws, ts]) => `<div class="pk-tg"><span>${WS_NAME[ws]}</span><div class="pk-teams">${ts.map(t => `<label class="pk-chip"><input type="checkbox" name="t_${t.ws}|${t.role}" data-label="${esc(t.label)}"><span>${esc(plural(t.role))} <i>${t.n}</i></span></label>`).join('')}</div></div>`).join('')}</details>
+      ${groups.map(([ws, ts]) => `<div class="pk-tg"><span>${WS_NAME[ws]}</span><div class="pk-teams">${ts.map(t => `<label class="pk-chip"><input type="checkbox" name="t_${t.ws}|${t.role}" data-label="${esc(t.label)}" data-ids="${[...t.ids].join(',')}"><span>${esc(pkPlural(t.role))} <i>${t.n}</i></span></label>`).join('')}</div></div>`).join('')}</details>
     <label>Message<textarea name="body" maxlength="500" rows="3" required placeholder="e.g. Put the crispy pata in the oven by 8AM tomorrow">${esc(pokeDraft())}</textarea></label>
-    <div class="pk-row"><label>Needed by<input type="datetime-local" name="due"></label>
-      <label class="pk-urg"><input type="checkbox" name="urgent"> <span>Urgent</span></label></div>
-    <div class="row end"><a class="btn" href="#/pokes">Cancel</a><button class="pri">Send poke</button></div></form>`;
+    <div class="pk-due"><span class="pk-lbl">Needed by <small class="mut">(optional)</small></span>
+      <div class="pk-qd">${[['30', 'In 30 min'], ['60', 'In 1 hr'], ['120', 'In 2 hrs'], ['tom8', 'Tomorrow 8 AM'], ['', 'No time']].map(([k, l]) => `<button type="button" class="pk-q${k ? '' : ' on'}" data-act="pkDue" data-k="${k}">${l}</button>`).join('')}</div>
+      <input type="datetime-local" name="due" aria-label="Needed by (pick a time)"></div>
+    <label class="pk-urg"><input type="checkbox" name="urgent"> <span>Urgent</span></label>
+    <div class="row end"><a class="btn" href="#/pokes">Cancel</a><button class="pri pk-send">Send poke</button></div></form>`;
 }
 // "To: Kamata, Jeoff + Chefs · Catering" as you tap
+// Everyone a poke would reach: picked faces + members of picked teams (no doubles)
+function pkReach(form) {
+  const ids = new Set();
+  form.querySelectorAll('.pk-face input:checked').forEach(b => ids.add(b.name.slice(2)));
+  form.querySelectorAll('.pk-tdet input:checked').forEach(b => (b.dataset.ids || '').split(',').filter(Boolean).forEach(i => ids.add(i)));
+  return ids.size;
+}
 function pkSummary(form) {
-  const on = [...form.querySelectorAll('.pk-face input:checked, .pk-tdet input:checked')].map(b => b.dataset.label);
-  const sum = form.querySelector('.pk-sum'); sum.textContent = on.length ? on.join(', ') : 'Tap a face (or a team below)';
-  sum.classList.toggle('mut', !on.length); form.querySelector('.pk-clear').hidden = !on.length;
+  const on = [...form.querySelectorAll('.pk-face input:checked, .pk-tdet input:checked')];
+  const sum = form.querySelector('.pk-sum'), n = pkReach(form);
+  sum.innerHTML = on.length ? on.map(b => `<button type="button" class="pk-pill${b.name.startsWith('t_') ? ' team' : ''}" data-act="pkRm" data-name="${esc(b.name)}">${esc(b.dataset.label)} <i>✕</i></button>`).join('') : 'Tap a face below';
+  sum.classList.toggle('mut', !on.length); form.querySelector('.pk-clear').hidden = on.length < 2;
+  const btn = form.querySelector('.pk-send'); if (btn) btn.textContent = n ? `Send to ${n} ${n === 1 ? 'person' : 'people'}` : 'Send poke';
   const nT = form.querySelectorAll('.pk-tdet input:checked').length, s = form.querySelector('.pk-tdet summary');
   s.textContent = nT ? `${nT} team${nT > 1 ? 's' : ''} picked` : 'Send to a whole team';
 }
 document.addEventListener('change', e => { const f = e.target.closest('form[data-form="sendPoke"]'); if (f && e.target.type === 'checkbox' && e.target.name !== 'urgent') pkSummary(f); });
+ACT.pkRm = async el => { const f = el.closest('form'), i = f.querySelector(`input[name="${CSS.escape(el.dataset.name)}"]`); if (i) i.checked = false; pkSummary(f); };
+// Quick "needed by" times; the time box stays for anything else
+ACT.pkDue = async el => {
+  const f = el.closest('form'), k = el.dataset.k, t = new Date();
+  if (k === 'tom8') { t.setDate(t.getDate() + 1); t.setHours(8, 0, 0, 0); } else if (k) t.setMinutes(t.getMinutes() + Number(k), 0, 0);
+  const z = n => String(n).padStart(2, '0');
+  f.due.value = k ? `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())}T${z(t.getHours())}:${z(t.getMinutes())}` : '';
+  f.querySelectorAll('.pk-q').forEach(b => b.classList.toggle('on', b === el));
+};
+document.addEventListener('input', e => { if (e.target.name === 'due' && e.target.closest('form[data-form="sendPoke"]')) e.target.form.querySelectorAll('.pk-q').forEach(b => b.classList.toggle('on', !e.target.value && !b.dataset.k)); });
 ACT.pkClear = async el => { const f = el.closest('form'); f.querySelectorAll('.pk-face input, .pk-tdet input').forEach(i => i.checked = false); pkSummary(f); };
 FORMS.sendPoke = async (f, form) => {
   const boxes = [...form.querySelectorAll('input[type=checkbox]:checked')];
   const to = boxes.filter(b => b.name.startsWith('u_')).map(b => b.name.slice(2));
   const teams = boxes.filter(b => b.name.startsWith('t_')).map(b => { const [ws, role] = b.name.slice(2).split('|'); return { ws, role }; });
   if (!to.length && !teams.length) return toast('Pick who to poke.', true);
-  const label = boxes.filter(b => b.dataset.label).map(b => b.dataset.label).join(', ');
+  if (f.due && new Date(f.due) < new Date(Date.now() + 5 * 60e3)) return toast('Pick a needed-by time at least 5 minutes from now (or just tick Urgent).', true);
+  const names = boxes.filter(b => b.name.startsWith('u_')).map(b => b.dataset.label), tnames = boxes.filter(b => b.name.startsWith('t_')).map(b => b.dataset.label);
+  const label = [names.join(', '), ...tnames].filter(Boolean).join(' + '), n = pkReach(form);
+  if ((teams.length || n > 5) && !confirm(`Send this poke to ${n} people?\n\n${label}`)) return;
   const id = await db.rpc('send_poke', { p_to: to, p_teams: teams.length ? teams : null, p_body: f.body, p_due: f.due ? new Date(f.due).toISOString() : null, p_urgent: !!f.urgent, p_label: label });
   db.edge(PUSH_FN, { poke_id: id });   // phone notifications; the poke is already saved even if this fails
   toast('Poke sent to ' + label); go('#/pokes/sent');
@@ -6142,6 +6180,9 @@ async function pushCard(d) {
   const status = !ok ? (IOS && !standalone ? 'On iPhone, add the app to your home screen first (Get the app), open it from there, then come back here.' : "This browser can't show notifications. Pokes still appear on your home screen.")
     : perm === 'denied' ? 'Notifications are blocked for this app. Allow them in the phone’s Settings → Notifications (or the browser’s site settings), then come back here.'
     : sub ? 'On for this phone ✓ You’ll be pinged when someone pokes you.' : perm === 'granted' ? 'Allowed, but not connected yet. Tap the button to finish.' : 'Off for this phone.';
+  if (sub) return `<details class="card mt pk-push"><summary>Phone notifications: on for this phone ✓</summary>
+    <div class="row mt" style="gap:8px;flex-wrap:wrap"><button class="ghost" data-act="pushTest">Send me a test</button><button class="lnk" data-act="pushOff">Turn off for this phone</button></div>
+    ${d?.overseer ? `<label class="row small mt" style="gap:8px;justify-content:flex-start"><input type="checkbox" data-watch ${d.watch !== false ? 'checked' : ''} style="width:18px;height:18px"> Also notify me of every poke between other team members</label>` : ''}</details>`;
   return `<section class="card mt"><h2>Phone notifications</h2><p class="small">${status}</p>
     <div class="row" style="gap:8px;flex-wrap:wrap">${ok && perm !== 'denied' && !sub ? '<button class="pri" data-act="pushOn">Turn on for this phone</button>' : ''}${sub ? '<button class="ghost" data-act="pushTest">Send me a test</button><button class="lnk" data-act="pushOff">Turn off for this phone</button>' : ''}</div>
     ${d?.overseer ? `<label class="row small mt" style="gap:8px;justify-content:flex-start"><input type="checkbox" data-watch ${d.watch !== false ? 'checked' : ''} style="width:18px;height:18px"> Also notify me of every poke between other team members</label>` : ''}</section>`;
