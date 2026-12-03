@@ -5674,11 +5674,43 @@ const schCell = (id, d) => SCH.data?.days?.[id + '|' + d];
 
 // ---- Team & HR: one place for everything about people — my schedule, time clock, requests; payroll and staff for HR ----
 const teamTile = (href, title, sub, ic, n, ext) => `<a class="tm-tile" href="${href}"${ext ? ' target="_blank" rel="noopener"' : ''}><span class="tm-ic">${ic}</span><span class="tm-tx"><b>${esc(title)}</b><small>${esc(sub)}</small></span>${n ? `<i class="tm-n">${n}</i>` : '<em>→</em>'}</a>`;
+
+// HR: who is at work today, from the schedule and the time clock (live)
+async function teamToday() {
+  const t = today();
+  const [R, P, sets, profs] = await Promise.all([db.rpc('sched_roster', { p_from: t, p_to: t }), db.rpc('hr_punches', { p_from: t, p_to: t }),
+    db.select('hr_settings', { limit: 1 }).catch(() => []), db.select('hr_pay_profiles', { cols: 'employee_id,shift_start' }).catch(() => [])]);
+  const grace = num(sets?.[0]?.s?.grace_min) || 0, shiftOf = Object.fromEntries(profs.map(p => [p.employee_id, p.shift_start]));
+  const nowM = (() => { const [h, m] = mnlParts(Date.now())[1].split(':').map(Number); return h * 60 + m; })();
+  const mins = x => { if (!x) return null; const [h, m] = String(x).slice(0, 5).split(':').map(Number); return h * 60 + m; };
+  const by = {}; (P || []).forEach(p => { const [d, hm] = mnlParts(p.punched_at); if (d === t) (by[p.employee_id] ||= []).push({ ...p, hm }); });
+  const rows = (R?.staff || []).map(s => {
+    const c = (R.days || {})[s.id + '|' + t], ps = by[s.id] || [], start = (c?.start || shiftOf[s.id] || '').slice(0, 5) || null;
+    const ins = ps.filter(p => p.kind === 'in'), outs = ps.filter(p => p.kind === 'out'), first = ins[0], last = ps[ps.length - 1];
+    const late = first && start ? mins(first.hm) - mins(start) : null;
+    let st, cls, txt;
+    if (!ps.length && c?.kind === 'off') { st = 'off'; cls = 'mut'; txt = 'Day off'; }
+    else if (!first) { const due = start ? nowM > mins(start) + grace : nowM >= 12 * 60;   // flexible shift: flagged from noon
+      st = due ? 'missing' : 'later'; cls = due ? 'bad' : 'mut'; txt = start ? (due ? `Not in yet · shift ${schT(start)}` : `Starts ${schT(start)}`) : due ? 'No punch today · flexible shift' : 'Not in yet · flexible shift'; }
+    else if (last.kind === 'out') { st = 'done'; cls = 'ok'; txt = `Done · ${schT(first.hm)}–${schT(outs[outs.length - 1].hm)}`; }
+    else { st = late > grace ? 'late' : 'in'; cls = late > grace ? 'warn' : 'ok'; txt = `In since ${schT(first.hm)}${late > grace ? ` · ${late} min late` : ''}${/_out$/.test(last.kind) ? ' · on ' + (last.kind === 'lunch_out' ? 'lunch' : 'break') : ''}${c?.kind === 'off' ? ' · on a day off' : ''}`; }
+    return { s, st, cls, txt };
+  });
+  const order = { missing: 0, late: 1, in: 2, later: 3, done: 4, off: 5 }; rows.sort((a, b) => order[a.st] - order[b.st] || a.s.name.localeCompare(b.s.name));
+  const n = k => rows.filter(r => k.includes(r.st)).length;
+  return `<section class="card tm-today"><div class="row"><h2>At work today</h2><span class="sp"></span><span class="small mut">${esc(fmtD(t))} · from the time clock</span></div>
+    <div class="tm-k"><div><b>${n(['in', 'late'])}</b><span>at work now</span></div><div class="${n(['late']) ? 'warn' : ''}"><b>${n(['late'])}</b><span>came in late</span></div>
+      <div class="${n(['missing']) ? 'bad' : ''}"><b>${n(['missing'])}</b><span>not in yet</span></div><div><b>${n(['done'])}</b><span>done for the day</span></div><div><b>${n(['off'])}</b><span>day off</span></div></div>
+    <div class="tm-list">${rows.filter(r => r.st !== 'off').map(r => `<div class="tm-r"><b>${esc(r.s.name)}</b><span class="small mut">${esc(r.s.dept || '')}</span><span class="tm-st ${r.cls}">${esc(r.txt)}</span></div>`).join('') || '<p class="small mut">Nobody is scheduled today.</p>'}
+      ${n(['off']) ? `<details class="tm-off"><summary>Day off (${n(['off'])})</summary>${rows.filter(r => r.st === 'off').map(r => esc(r.s.name)).join(', ')}</details>` : ''}</div></section>`;
+}
 routes.team = async () => {
-  const hr = hrCan(), [sch, fixes, roster] = await Promise.all([
+  const hr = hrCan(), [sch, fixes, roster, atWork, staff] = await Promise.all([
     homeSched().catch(() => ''),
     hr ? db.rpc('hr_punch_requests', { p_days: 1 }).catch(() => null) : null,
-    db.rpc('sched_roster', { p_from: today(), p_to: addDays(today(), 31) }).catch(() => null)]);
+    db.rpc('sched_roster', { p_from: today(), p_to: addDays(today(), 31) }).catch(() => null),
+    hr ? teamToday().catch(() => '') : '', hr ? db.rpc('hr_staff').catch(() => []) : []]);
+  const unlinked = (staff || []).filter(x => x.active && !x.profile_id).length, cut = hr ? cutoffOf(today()) : null;
   const pendFix = (fixes || []).filter(r => r.status === 'pending').length;
   const sw = roster?.swaps || [], me = roster?.me;
   const swIn = me ? sw.filter(w => w.to_emp === me && w.status === 'pending').length : 0;
@@ -5691,16 +5723,17 @@ routes.team = async () => {
     teamTile('#/me', 'My account', 'Your details, photo, roles and login', IC.note(20))];
   const manage = hr || roster?.can_edit || canInbox() || isAdmin() ? [
     ...(roster?.can_edit ? [teamTile('#/schedule', 'Team schedule', swAll ? `${swAll} swap request${swAll > 1 ? 's' : ''} pending` : 'Plan shifts and days off for everyone', IC.cal(20), swAll)] : []),
-    ...(hr ? [teamTile('#/hr', 'Payroll', 'This cut-off: check, approve, print payslips', IC.bag(20)),
+    ...(hr ? [teamTile('#/hr', 'Payroll', `Cut-off ${fmtD(cut.start).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} – ${fmtD(cut.end).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} · pay day ${fmtD(cut.pay).replace(/, \d{4}$/, '')}`, IC.bag(20)),
               teamTile('#/hr/fix', 'Punch corrections', pendFix ? `${pendFix} waiting for a decision` : 'Missed punches filed on the time clock', IC.repeat(20), pendFix),
-              teamTile('#/hr/staff', 'Staff pay', 'Rates, positions and time-clock links', IC.users ? IC.users(20) : IC.note(20)),
+              teamTile('#/hr/staff', 'Staff pay', unlinked ? `${unlinked} not linked to an app account yet` : 'Rates, positions and app-account links', IC.users(20), unlinked),
               teamTile('#/hr/ded', 'Cash advances', 'Loans and deductions', IC.note(20)),
               teamTile('#/hr/settings', 'Payroll settings', 'Wage order, shift hours, grace and overtime rules', IC.note(20))] : []),
     ...(canInbox() ? [teamTile('#/approvals', 'Approvals', 'Everything waiting for a manager', IC.bell(20), INBOX.n || 0)] : []),
     ...(isAdmin() ? [teamTile('#/people', 'People & roles', 'App accounts, roles and access', IC.users ? IC.users(20) : IC.note(20))] : [])] : [];
   return `<div class="row"><h1>Team &amp; HR</h1></div>
     <p class="mut">Everything about your work schedule, time and requests in one place.</p>
-    ${sch || ''}
+    ${sch || (roster && !roster.me ? `<p class="alert warn small">Your app account isn't linked to your name on the time clock, so your schedule can't show here.${hr ? ' Link it in Staff pay.' : ' Ask HR to link it.'}</p>` : '')}
+    ${atWork || ''}
     <h2 class="tm-h">For me</h2><div class="tm-grid">${mine.join('')}</div>
     ${manage.length ? `<h2 class="tm-h">Manage the team</h2><div class="tm-grid">${manage.join('')}</div>` : ''}
     <p class="small mut tm-next">Coming next here: leave requests, payslips in the app and 13th-month pay.</p>`;
