@@ -5760,13 +5760,70 @@ FORMS.myPunchReq = async (fd, form) => {
   form.closest('.modal')?.remove(); toast('Sent to HR. You\'ll see the answer here.'); refresh();
 };
 ACT.myPunchCancel = async el => { await db.rpc('my_punch_cancel', { p_id: +el.dataset.id }); toast('Report cancelled'); refresh(); };
+
+// ---- Leave: staff file, HR approves (paid or unpaid) → payroll day status + schedule day off ----
+const LEAVE_K = { vacation: 'Vacation leave', sick: 'Sick leave', emergency: 'Emergency leave', unpaid: 'Unpaid leave' };
+const LEAVE_ST = { pending: ['Waiting for HR', 'warn'], approved: ['Approved', 'ok'], declined: ['Not approved', 'bad'], cancelled: ['Cancelled', 'mut'] };
+const leaveDays = l => `${fmtD(l.from_day)}${l.to_day > l.from_day ? ' – ' + fmtD(l.to_day) : ''} · ${num(l.days)} day${num(l.days) === 1 ? '' : 's'}`;
+const sqlMissing = (e, n) => /function|leave_requests|my_leave|hr_leave/i.test(e.message) ? `<div class="card"><p>This needs the latest database update (SQL ${n}).</p></div>` : null;
+async function teamLeave() {
+  let D; try { D = await db.rpc('my_leave'); } catch (e) { const m = sqlMissing(e, 58); if (m) return m; throw e; }
+  const back = '<a class="lnk" href="#/team">‹ Team &amp; HR</a>';
+  if (!D.linked) return `${back}<h1>My leave</h1><div class="card"><p>Your app account isn't linked to your name on the time clock yet. Ask HR to link it (Payroll → Staff pay).</p></div>`;
+  const left = Math.max(0, num(D.allowance) - num(D.used));
+  return `${back}<div class="row"><h1>My leave</h1><span class="sp"></span><button type="button" class="pri" data-act="myLeaveNew">File leave</button></div>
+    <div class="tm-k at-k lv-k"><div><b>${left}</b><span>paid leave days left in ${D.year}</span></div><div><b>${num(D.used)}</b><span>paid days used</span></div><div><b>${num(D.allowance)}</b><span>days a year</span></div>
+      <div class="${(D.list || []).some(l => l.status === 'pending') ? 'warn' : ''}"><b>${(D.list || []).filter(l => l.status === 'pending').length}</b><span>waiting for HR</span></div></div>
+    <section class="card"><h2>My requests</h2>${(D.list || []).length ? `<div class="list">${D.list.map(l => `<div class="li"><div class="li-main"><b>${esc(LEAVE_K[l.kind] || l.kind)} · ${esc(leaveDays(l))}</b>
+      <span class="mut small">${esc(l.reason)}${l.status === 'approved' ? ` · ${l.paid ? 'paid' : 'unpaid'}` : ''}${l.decision_note ? ' · HR: ' + esc(l.decision_note) : ''}</span></div>
+      ${chip(...LEAVE_ST[l.status])}${l.status === 'pending' ? `<button type="button" class="ghost sm" data-act="myLeaveCancel" data-id="${l.id}">Cancel</button>` : ''}</div>`).join('')}</div>` : '<p class="small mut">No leave filed yet.</p>'}</section>
+    <p class="small mut">File leave as early as you can. Sick or emergency leave can be filed up to 2 weeks after. HR decides if it is paid; approved days show as days off on the schedule.</p>`;
+}
+ACT.myLeaveNew = () => {
+  const t = addDays(today(), 1), box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<form class="card" data-form="myLeave"><div class="row"><h2>File leave</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <label>Type<select name="kind">${Object.entries(LEAVE_K).map(([k, l]) => opt(k, l)).join('')}</select></label>
+    <div class="row g2"><label>First day<input type="date" name="from" value="${t}" min="${addDays(today(), -14)}" required></label><label>Last day<input type="date" name="to" value="${t}" min="${addDays(today(), -14)}" required></label></div>
+    <label class="chk"><input type="checkbox" name="half"> Half day (one day only)</label>
+    <label>Reason<input name="reason" maxlength="300" placeholder="e.g. Family event in Tagum / Fever" required></label>
+    <div class="row end mt"><button class="pri">Send to HR</button></div></form>`;
+  document.body.appendChild(box); box.addEventListener('click', ev => { if (ev.target.closest('[data-close]') || ev.target === box) box.remove(); });
+  const f = box.querySelector('[name=from]'), to = box.querySelector('[name=to]'); f.addEventListener('change', () => { if (to.value < f.value) to.value = f.value; to.min = f.value; });
+};
+FORMS.myLeave = async (fd, form) => {
+  await db.rpc('my_leave_request', { p_from: fd.from, p_to: fd.to, p_kind: fd.kind, p_reason: fd.reason, p_half: !!fd.half });
+  form.closest('.modal')?.remove(); toast('Leave sent to HR'); refresh();
+};
+ACT.myLeaveCancel = async el => { await db.rpc('my_leave_cancel', { p_id: +el.dataset.id }); toast('Leave request cancelled'); refresh(); };
+async function teamLeaves() {
+  if (!hrCan()) return '<div class="card">Leave requests are for the owner and the Finance role.</div>';
+  let L; try { L = await db.rpc('hr_leave_requests', { p_days: 120 }); } catch (e) { const m = sqlMissing(e, 58); if (m) return m; throw e; }
+  const pend = L.filter(l => l.status === 'pending'), done = L.filter(l => l.status !== 'pending');
+  const card = l => `<div class="li lv-r"><div class="li-main"><b>${esc(l.name)} · ${esc(LEAVE_K[l.kind] || l.kind)}</b><span>${esc(leaveDays(l))}</span>
+      <span class="mut small">${esc(l.reason)} · filed ${esc(fmtT(l.filed_at))} · paid leave used ${num(l.used)} of ${num(l.allowance)} this year${l.decision_note ? ' · note: ' + esc(l.decision_note) : ''}${l.decided_name ? ' · by ' + esc(l.decided_name) : ''}</span></div>
+    ${l.status === 'pending' ? `<div class="lv-a"><button type="button" class="pri sm" data-act="hrLeave" data-id="${l.id}" data-ok="1" data-paid="${l.kind === 'unpaid' ? '' : '1'}">${l.kind === 'unpaid' ? 'Approve' : 'Approve, paid'}</button>${l.kind === 'unpaid' ? '' : `<button type="button" class="ghost sm" data-act="hrLeave" data-id="${l.id}" data-ok="1" data-paid="">Approve, unpaid</button>`}<button type="button" class="ghost sm danger" data-act="hrLeave" data-id="${l.id}" data-ok="">Decline</button></div>`
+      : `${chip(...LEAVE_ST[l.status])}${l.status === 'approved' ? ' ' + chip(l.paid ? 'Paid' : 'Unpaid', l.paid ? 'ok' : 'mut') : ''}`}</div>`;
+  return `<a class="lnk" href="#/team">‹ Team &amp; HR</a><div class="row"><h1>Leave requests</h1></div>
+    <p class="small mut">Approving marks each day as Paid or Unpaid leave in Payroll and as a day off on the schedule. A cut-off that is already approved and locked can't be changed.</p>
+    <section class="card"><h2>Waiting for a decision <span class="evb-n">${pend.length}</span></h2>${pend.length ? `<div class="list">${pend.map(card).join('')}</div>` : '<p class="small mut">Nothing waiting.</p>'}</section>
+    ${done.length ? `<section class="card"><h2>Decided (last 4 months)</h2><div class="list">${done.map(card).join('')}</div></section>` : ''}`;
+}
+ACT.hrLeave = async el => {
+  const ok = !!el.dataset.ok, note = ok ? '' : (prompt('Reason for declining (the staff member sees this):', '') ?? null);
+  if (note === null) return;
+  await db.rpc('hr_leave_decide', { p_id: +el.dataset.id, p_approve: ok, p_paid: !!el.dataset.paid, p_note: note || null });
+  toast(ok ? 'Leave approved: payroll and schedule updated' : 'Leave declined'); refresh();
+};
 routes.team = async arg => {
   if ((arg || '').startsWith('time')) return teamTime((arg || '').split('/')[1]);
-  const hr = hrCan(), [sch, fixes, roster, atWork, staff] = await Promise.all([
+  if (arg === 'leave') return teamLeave();
+  if (arg === 'leaves') return teamLeaves();
+  const hr = hrCan(), [sch, fixes, roster, atWork, staff, leaves] = await Promise.all([
     homeSched().catch(() => ''),
     hr ? db.rpc('hr_punch_requests', { p_days: 1 }).catch(() => null) : null,
     db.rpc('sched_roster', { p_from: today(), p_to: addDays(today(), 31) }).catch(() => null),
-    hr ? teamToday().catch(() => '') : '', hr ? db.rpc('hr_staff').catch(() => []) : []]);
+    hr ? teamToday().catch(() => '') : '', hr ? db.rpc('hr_staff').catch(() => []) : [], hr ? db.rpc('hr_leave_requests', { p_days: 1 }).catch(() => []) : []]);
+  const pendLeave = (leaves || []).filter(l => l.status === 'pending').length;
   const unlinked = (staff || []).filter(x => x.active && !x.profile_id).length, cut = hr ? cutoffOf(today()) : null;
   const pendFix = (fixes || []).filter(r => r.status === 'pending').length;
   const sw = roster?.swaps || [], me = roster?.me;
@@ -5776,12 +5833,14 @@ routes.team = async arg => {
   const mine = [
     teamTile('#/schedule', 'My schedule', swIn ? `${swIn} swap request${swIn > 1 ? 's' : ''} waiting for your answer` : 'Your shifts and days off; ask to swap a day', IC.cal(20), swIn),
     teamTile('#/team/time', 'My attendance', 'Your time in and out, late minutes and absences; report a missed punch', IC.clock(20)),
+    teamTile('#/team/leave', 'My leave', 'File vacation, sick or emergency leave; see your balance', IC.cal(20)),
     teamTile('/app/clock/', 'Time clock', 'The clock-in tablet page', IC.clock(20), 0, true),
     teamTile('#/tasks', 'My tasks', 'Your to-dos and reminders', IC.check(20)),
     teamTile('#/me', 'My account', 'Your details, photo, roles and login', IC.note(20))];
   const manage = hr || roster?.can_edit || canInbox() || isAdmin() ? [
     ...(roster?.can_edit ? [teamTile('#/schedule', 'Team schedule', swAll ? `${swAll} swap request${swAll > 1 ? 's' : ''} pending` : 'Plan shifts and days off for everyone', IC.cal(20), swAll)] : []),
     ...(hr ? [teamTile('#/hr', 'Payroll', `Cut-off ${fmtD(cut.start).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} – ${fmtD(cut.end).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} · pay day ${fmtD(cut.pay).replace(/, \d{4}$/, '')}`, IC.bag(20)),
+              teamTile('#/team/leaves', 'Leave requests', pendLeave ? `${pendLeave} waiting for a decision` : 'Approve leave; it goes into payroll and the schedule', IC.cal(20), pendLeave),
               teamTile('#/hr/fix', 'Punch corrections', pendFix ? `${pendFix} waiting for a decision` : 'Missed punches filed on the time clock', IC.repeat(20), pendFix),
               teamTile('#/hr/staff', 'Staff pay', unlinked ? `${unlinked} not linked to an app account yet` : 'Rates, positions and app-account links', IC.users(20), unlinked),
               teamTile('#/hr/ded', 'Cash advances', 'Loans and deductions', IC.note(20)),
@@ -5794,7 +5853,7 @@ routes.team = async arg => {
     ${atWork || ''}
     <h2 class="tm-h">For me</h2><div class="tm-grid">${mine.join('')}</div>
     ${manage.length ? `<h2 class="tm-h">Manage the team</h2><div class="tm-grid">${manage.join('')}</div>` : ''}
-    <p class="small mut tm-next">Coming next here: leave requests, payslips in the app and 13th-month pay.</p>`;
+    <p class="small mut tm-next">Coming next here: payslips in the app.</p>`;
 };
 routes.schedule = async arg => {
   if (arg && /^\d{4}-\d\d-\d\d$/.test(arg)) SCH.at = arg;
