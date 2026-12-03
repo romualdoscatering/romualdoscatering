@@ -1685,3 +1685,16 @@ html.night .segb span{background:#1b2540;color:#e9ecf5;border-color:#33415f}html
 .km-k button{min-height:42px;padding:6px 12px;border-radius:12px;border:1.5px solid #cfd5e0;background:#fff;color:#1A2C54;font:inherit;font-weight:600;font-size:13.5px;cursor:pointer}
 .km-k button.on{background:#1A2C54;border-color:#1A2C54;color:#fff}
 .km-ev{display:block;margin-top:10px;font-weight:600}.km-m [data-knote]{width:100%;margin-top:10px}
+
+/* Team & HR */
+.hw-card.hrc{background:linear-gradient(160deg,#7a2a2b,#4a1516)}
+.tm-h{font-family:'Playfair Display',Georgia,serif;font-size:21px;margin:26px 0 10px}
+.tm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.tm-tile{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:14px;background:#fff;border:1px solid #e4dfc8;text-decoration:none;color:var(--navy);box-shadow:0 2px 8px #14213f0d;transition:transform .12s,box-shadow .12s}
+.tm-tile:hover{transform:translateY(-1px);box-shadow:0 8px 20px #14213f1f}
+.tm-ic{flex:0 0 42px;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#f3efe2;color:#7a2a2b}
+.tm-tx{display:flex;flex-direction:column;gap:2px;min-width:0}.tm-tx b{font-size:15.5px}.tm-tx small{color:#5b6274;font-size:13px;line-height:1.35}
+.tm-tile em{margin-left:auto;font-style:normal;font-weight:700;color:#b07a0a}
+.tm-n{margin-left:auto;font-style:normal;font-weight:700;font-size:13px;min-width:26px;height:26px;padding:0 8px;border-radius:13px;display:grid;place-items:center;background:#7a2a2b;color:#fff}
+.tm-next{margin-top:22px}
+@media print{.tm-tile{box-shadow:none}}

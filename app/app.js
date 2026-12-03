@@ -206,7 +206,7 @@ function acctMenu(key) {
   const role = S.me?.is_admin ? 'Owner' : [...new Set((S.me?.roles || []).map(r => roleName(r.role)))].join(', ');
   return `<details class="acct"><summary title="My account">${av(S.me?.id, S.me?.full_name, 'sm')}<span class="acct-n">${esc(nick())}</span><span class="acct-car">▾</span></summary>
     <div class="acct-p"><div class="acct-h">${av(S.me?.id, S.me?.full_name, 'md')}<div><b>${esc(S.me?.full_name || '')}</b><small>${esc(role)}</small></div></div>
-      <a href="#/me"${key === 'me' ? ' class="on"' : ''}>My account</a>
+      <a href="#/me"${key === 'me' ? ' class="on"' : ''}>My account</a><a href="#/team"${key === 'team' ? ' class="on"' : ''}>Team &amp; HR</a>
       ${canDash() || canInbox() || hrCan() || isAdmin() || isMgr() ? '<div class="acct-g">Manage</div>' : ''}${canDash() ? `<a href="#/dash"${key === 'dash' ? ' class="on"' : ''}>Dashboard</a>` : ''}${canInbox() ? `<a href="#/approvals"${key === 'approvals' ? ' class="on"' : ''}>Approvals${INBOX.n ? ` <i class="acct-n2">${INBOX.n}</i>` : ''}</a>` : ''}
       ${hrCan() ? `<a href="#/hr"${key === 'hr' ? ' class="on"' : ''}>Payroll</a>` : ''}${isAdmin() ? `<a href="#/people"${key === 'people' ? ' class="on"' : ''}>People & roles</a>` : ''}${isAdmin() || isMgr() ? `<a href="#/activity"${key === 'activity' ? ' class="on"' : ''}>Activity</a>` : ''}
       <div class="acct-g"></div>${canInstall() ? '<button type="button" data-act="install">Get the app</button>' : ''}
@@ -214,10 +214,10 @@ function acctMenu(key) {
 }
 // Phones: one "☰ Menu" button opens a dropdown with every page and account action (pills and header links are hidden there).
 function mobileMenu(key, nav, inCat, inRes) {
-  const cur = nav.find(([k]) => navOf(key) === k)?.[1] || { events: 'Events board', activity: 'Activity', people: 'People', me: 'My account', pokes: 'Pokes', tasks: 'My tasks', dash: 'Dashboard', approvals: 'Approvals', reservations: 'Reservations', hr: 'Payroll', schedule: 'Schedule' }[key.split('/')[0]] || 'Home';
+  const cur = nav.find(([k]) => navOf(key) === k)?.[1] || { events: 'Events board', activity: 'Activity', people: 'People', me: 'My account', pokes: 'Pokes', tasks: 'My tasks', dash: 'Dashboard', approvals: 'Approvals', reservations: 'Reservations', hr: 'Payroll', schedule: 'Schedule', team: 'Team & HR' }[key.split('/')[0]] || 'Home';
   const a = (href, label, on) => `<a href="#/${href}"${on ? ' class="on"' : ''}>${label}</a>`;
   const sect = nav.length ? `${nav[0][0] === '|' ? '' : `<div class="mn-h">${inCat ? 'Catering' : 'Restaurant'}</div>`}<div class="mn-g">${nav.map(([k, l]) => k === '|' ? `<span class="mn-s">${l}</span>` : a(k, l, navOf(key) === k)).join('')}</div>` : '';
-  const go = [a('', 'Home', key === '' || key === 'home'), a('tasks', 'My tasks', key === 'tasks'), a('events', 'Events board', key === 'events'), a('schedule', 'Schedule', key === 'schedule'),
+  const go = [a('', 'Home', key === '' || key === 'home'), a('tasks', 'My tasks', key === 'tasks'), a('events', 'Events board', key === 'events'), a('schedule', 'Schedule', key === 'schedule'), a('team', 'Team & HR', key === 'team'),
     ...(runTeam() && !inCat ? [a('c/runs', 'Runs', key === 'c/runs')] : []), ...(canDash() ? [a('dash', 'Dashboard', key === 'dash')] : []), ...(canInbox() ? [a('approvals', 'Approvals' + (INBOX.n ? ` (${INBOX.n})` : ''), key === 'approvals')] : []),
     ...(inCat ? [a('r', 'Switch to Restaurant')] : inRes ? [a('c', 'Switch to Catering')] : []),
     ...(hrCan() ? [a('hr', 'Payroll', key === 'hr')] : []),
@@ -341,6 +341,7 @@ const DAILY_LINES = [
 const ICONS = {
   res: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v8a2 2 0 0 0 2 2v8"/><path d="M11 3v6a2 2 0 0 1-2 2"/><path d="M7 3v6"/><path d="M17 21V3c-2 1.5-3 4-3 7v3h3"/></svg>',
   cat: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18h18"/><path d="M4 18a8 8 0 0 1 16 0"/><path d="M12 10V8"/><path d="M10.5 8h3"/><path d="M2 21h20"/></svg>',
+  hr: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
   evs: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="M8 14h3v3H8z"/></svg>'
 };
 routes.home = async () => {
@@ -356,6 +357,7 @@ routes.home = async () => {
   if (member('restaurant')) cards.push(`<a class="hw-card res" href="#/r/${can('restaurant', 'cashier', 'staff') && !can('restaurant', 'manager', 'chef') ? 'pos' : 'kitchen'}"><span class="hw-ic">${ICONS.res}</span><div class="hw-tx"><b>Restaurant</b><span>POS, sales, kitchen stocks & the 86 list</span></div><em>→</em></a>`);
   if (member('catering')) cards.push(`<a class="hw-card cat" href="#/c/events"><span class="hw-ic">${ICONS.cat}</span><div class="hw-tx"><b>Catering</b><span>Events, menus, purchasing & recipes</span></div><em>→</em></a>`);
   cards.push(`<a class="hw-card evs" href="#/events"><span class="hw-ic">${ICONS.evs}</span><div class="hw-tx"><b>Events board</b><span>What's coming up for the whole team</span></div><em>→</em></a>`);
+  cards.push(`<a class="hw-card hrc" href="#/team"><span class="hw-ic">${ICONS.hr}</span><div class="hw-tx"><b>Team &amp; HR</b><span>Schedule, time clock${hrCan() ? ', payroll' : ''} and requests</span></div><em>→</em></a>`);
   return `<section class="hw-hero">
       <div class="hw-date">${esc(fmtLong(t))}</div>
       <h1>${fil}, ${first}!</h1>
@@ -5603,6 +5605,40 @@ function schRange() {
 }
 async function schLoad() { const r = schRange(); SCH.data = await db.rpc('sched_roster', { p_from: r.from, p_to: r.to }); SCH.range = r; return SCH.data; }
 const schCell = (id, d) => SCH.data?.days?.[id + '|' + d];
+
+// ---- Team & HR: one place for everything about people — my schedule, time clock, requests; payroll and staff for HR ----
+const teamTile = (href, title, sub, ic, n, ext) => `<a class="tm-tile" href="${href}"${ext ? ' target="_blank" rel="noopener"' : ''}><span class="tm-ic">${ic}</span><span class="tm-tx"><b>${esc(title)}</b><small>${esc(sub)}</small></span>${n ? `<i class="tm-n">${n}</i>` : '<em>→</em>'}</a>`;
+routes.team = async () => {
+  const hr = hrCan(), [sch, fixes, roster] = await Promise.all([
+    homeSched().catch(() => ''),
+    hr ? db.rpc('hr_punch_requests', { p_days: 1 }).catch(() => null) : null,
+    db.rpc('sched_roster', { p_from: today(), p_to: addDays(today(), 31) }).catch(() => null)]);
+  const pendFix = (fixes || []).filter(r => r.status === 'pending').length;
+  const sw = roster?.swaps || [], me = roster?.me;
+  const swIn = me ? sw.filter(w => w.to_emp === me && w.status === 'pending').length : 0;
+  const swAll = roster?.can_edit ? sw.filter(w => w.status === 'pending').length : 0;
+  if (canInbox() && INBOX.n == null) await inboxCount().catch(() => 0);
+  const mine = [
+    teamTile('#/schedule', 'My schedule', swIn ? `${swIn} swap request${swIn > 1 ? 's' : ''} waiting for your answer` : 'Your shifts and days off; ask to swap a day', IC.cal(20), swIn),
+    teamTile('/app/clock/', 'Time clock', 'Clock in and out, and file a missed punch', IC.clock(20), 0, true),
+    teamTile('#/tasks', 'My tasks', 'Your to-dos and reminders', IC.check(20)),
+    teamTile('#/me', 'My account', 'Your details, photo, roles and login', IC.note(20))];
+  const manage = hr || roster?.can_edit || canInbox() || isAdmin() ? [
+    ...(roster?.can_edit ? [teamTile('#/schedule', 'Team schedule', swAll ? `${swAll} swap request${swAll > 1 ? 's' : ''} pending` : 'Plan shifts and days off for everyone', IC.cal(20), swAll)] : []),
+    ...(hr ? [teamTile('#/hr', 'Payroll', 'This cut-off: check, approve, print payslips', IC.bag(20)),
+              teamTile('#/hr/fix', 'Punch corrections', pendFix ? `${pendFix} waiting for a decision` : 'Missed punches filed on the time clock', IC.repeat(20), pendFix),
+              teamTile('#/hr/staff', 'Staff pay', 'Rates, positions and time-clock links', IC.users ? IC.users(20) : IC.note(20)),
+              teamTile('#/hr/ded', 'Cash advances', 'Loans and deductions', IC.note(20)),
+              teamTile('#/hr/settings', 'Payroll settings', 'Wage order, shift hours, grace and overtime rules', IC.note(20))] : []),
+    ...(canInbox() ? [teamTile('#/approvals', 'Approvals', 'Everything waiting for a manager', IC.bell(20), INBOX.n || 0)] : []),
+    ...(isAdmin() ? [teamTile('#/people', 'People & roles', 'App accounts, roles and access', IC.users ? IC.users(20) : IC.note(20))] : [])] : [];
+  return `<div class="row"><h1>Team &amp; HR</h1></div>
+    <p class="mut">Everything about your work schedule, time and requests in one place.</p>
+    ${sch || ''}
+    <h2 class="tm-h">For me</h2><div class="tm-grid">${mine.join('')}</div>
+    ${manage.length ? `<h2 class="tm-h">Manage the team</h2><div class="tm-grid">${manage.join('')}</div>` : ''}
+    <p class="small mut tm-next">Coming next here: leave requests, payslips in the app and 13th-month pay.</p>`;
+};
 routes.schedule = async arg => {
   if (arg && /^\d{4}-\d\d-\d\d$/.test(arg)) SCH.at = arg;
   let D; try { D = await schLoad(); } catch (e) { if (/sched_roster|function/i.test(e.message)) return '<div class="card"><h2>Schedule</h2><p>The schedule needs the latest database update (SQL 38).</p></div>'; throw e; }
