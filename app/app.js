@@ -4393,7 +4393,12 @@ async function evAssist(ev, client, ctx) {
   if (!plan) body = `<p class="as-warn">Add the serving time (Edit details) and the assistant will work out the send-off.</p>`;
   else if (!plan.out) body = `<div class="as-line">${row('Ready for pick-up by', plan.ready, true, '15 minutes before the pick-up time')}${row('Client picks up', plan.serve)}</div>`;
   else {
-    const src = plan.mins == null ? '' : plan.source === 'google' ? `Google Maps, with expected traffic · updated ${ago(plan.at)}` : 'Rough estimate (straight-line distance). Connect Google Maps for traffic.';
+    // Google Maps (traffic) when it has worked it out; the app's own estimate shown next to it to compare
+    const est = plan.source === 'google' && K?.lat != null && pinned ? roughDrive(K, { lat: ev.venue_lat, lng: ev.venue_lng }, plan.leave || plan.serve) : null;
+    const gErr = tr?.google_error && !(plan.source === 'google' && new Date(tr.computed_at) >= new Date(tr.tried_at || 0)) ? tr.google_error : '';
+    const src = plan.mins == null ? '' : plan.source === 'google'
+      ? `Google Maps, with expected traffic · updated ${ago(plan.at)}${est ? ` · app estimate ${est.mins} min` : ''}`
+      : gErr ? `App estimate (straight-line distance). Google Maps couldn't work it out: ${gErr}` : cfg.gmaps ? 'App estimate (straight-line distance). Google Maps will update this by itself.' : 'App estimate (straight-line distance). Connect Google Maps for traffic.';
     body = `<div class="as-drive">${plan.badPin
         ? `<div><b class="bad-t">The pin looks wrong</b><small>It is ${plan.badPin} km from the kitchen${ev.venue_place ? `, placed on "${esc(ev.venue_place)}"` : ''}, not at the venue. Tap Change pin and pick the exact place, so the send-off times can be worked out.</small></div>`
         : pinned
@@ -4403,7 +4408,7 @@ async function evAssist(ev, client, ctx) {
       ${kits.length > 1 ? `<div class="as-kit">Leaving from ${canPin ? `<select data-evkitchen="${ev.id}">${kits.map(k => opt(k.id, k.name || 'Kitchen', k.id === K?.id)).join('')}</select>` : `<b>${esc(K?.name || '')}</b>`}</div>` : ''}
       <div class="as-place">${IC.pin(14)} ${pinned ? `<a target="_blank" rel="noopener" href="${gmapsLink(ev.venue_lat, ev.venue_lng)}">${esc(ev.venue || ev.venue_place || 'Pinned location')}</a>${ev.venue && ev.venue_place && ev.venue_place !== ev.venue ? ` <span class="small mut">· pinned at ${esc(ev.venue_place)}</span>` : ''}` : `<span class="mut">${esc(ev.venue || 'No address yet')}</span>`}
         ${canPin ? `<button class="lnk" data-act="evPin" data-id="${ev.id}">${pinned ? 'Change pin' : 'Pin on the map'}</button>` : ''}</div>
-      ${plan.leave ? `<div class="as-line">${row('Pack & load by', plan.load, false, `${cfg.load} min to load the van`)}${row('Leave the kitchen by', plan.leave, true, 'send-off')}${row('Arrive by', plan.arrive, false, `${cfg.setup} min to set up`)}${row(ev.kind === 'buffet' ? 'Serve at' : 'Hand over at', plan.serve)}</div>
+      ${plan.leave ? `<div class="as-line">${row('Pack & load by', plan.load, false, `${cfg.load} min to load the van`)}${row('Jump-off by', plan.leave, true, `leave the kitchen · ${plan.mins} min drive${plan.source === 'google' ? ' (Google Maps)' : ' (app estimate)'}`)}${row('Arrive by', plan.arrive, false, `${cfg.setup} min to set up`)}${row(ev.kind === 'buffet' ? 'Serve at' : 'Hand over at', plan.serve)}</div>
         <div class="as-btns mt"><button class="ghost" data-act="evSendTask" data-id="${ev.id}" data-at="${plan.leave.toISOString()}" data-name="${esc(evClient(ev, client))}">Add send-off to my tasks</button><button class="ghost" data-act="evSendPoke" data-at="${plan.leave.toISOString()}" data-load="${plan.load.toISOString()}" data-name="${esc(evClient(ev, client))}" data-venue="${esc(ev.venue || '')}">Poke the team</button></div>`
         : `<div class="as-line">${row('Arrive by', plan.arrive, true, `${cfg.setup} min before serving, to set up`)}${row(ev.kind === 'buffet' ? 'Serve at' : 'Hand over at', plan.serve)}</div>`}`;
   }

@@ -15,6 +15,56 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
+// Drive time kitchen → event with Google Maps traffic, saved to event_travel. On failure the reason is saved too.
+async function computeRoute(db: any, gkey: string, ev: any): Promise<any> {
+  const fail = async (error: string) => {
+    const { data: old } = await db.from("event_travel").select("event_id").eq("event_id", ev.id).maybeSingle();
+    if (old) await db.from("event_travel").update({ google_error: error, tried_at: new Date().toISOString() }).eq("event_id", ev.id);
+    else await db.from("event_travel").insert({ event_id: ev.id, mins: null, source: "error", google_error: error, tried_at: new Date().toISOString() });
+    return { ok: false, error };
+  };
+  if (ev.venue_lat == null || ev.venue_lng == null) return { ok: false, error: "Pin the location first" };
+  const { data: cfgRows } = await db.from("app_config").select("key, value").in("key", ["origin", "kitchens", "setup_mins"]);
+  const cfg = Object.fromEntries((cfgRows ?? []).map((r: any) => [r.key, r.value]));
+  let kitchens: any[] = []; try { kitchens = JSON.parse(cfg.kitchens || "[]"); } catch (_) { kitchens = []; }
+  if (!kitchens.length) { try { const o = JSON.parse(cfg.origin || "null"); if (o?.lat) kitchens = [{ id: "k1", ...o }]; } catch (_) { /* none */ } }
+  const origin: any = kitchens.find((k) => k.id === ev.kitchen) || kitchens[0];
+  if (!origin?.lat) return { ok: false, error: "The owner hasn't pinned the kitchen location yet" };
+  // a pin over 150 km away is a wrong pin: don't ask Google
+  const rad = (x: number) => x * Math.PI / 180, dLa = rad(ev.venue_lat - origin.lat), dLo = rad(ev.venue_lng - origin.lng);
+  const far = 2 * 6371 * Math.asin(Math.sqrt(Math.sin(dLa / 2) ** 2 + Math.cos(rad(origin.lat)) * Math.cos(rad(ev.venue_lat)) * Math.sin(dLo / 2) ** 2));
+  if (far > 150) return await fail("The pin is " + Math.round(far) + " km from the kitchen. Fix the pin first.");
+  const setup = Number(cfg.setup_mins || 30);
+  const serve = new Date(`${ev.event_date}T${String(ev.serve_time || "12:00").slice(0, 5)}:00+08:00`).getTime();
+  const soon = Date.now() + 2 * 60 * 1000;
+  const drive = async (depart: number) => {
+    const r = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Goog-Api-Key": gkey, "X-Goog-FieldMask": "routes.duration,routes.distanceMeters" },
+      body: JSON.stringify({
+        origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
+        destination: { location: { latLng: { latitude: ev.venue_lat, longitude: ev.venue_lng } } },
+        travelMode: "DRIVE", routingPreference: "TRAFFIC_AWARE_OPTIMAL", departureTime: new Date(Math.max(depart, soon)).toISOString(),
+      }),
+    });
+    const j = await r.json();
+    if (!r.ok || !j.routes?.length) throw new Error(j.error?.message || "Google Maps found no route");
+    return { mins: Math.ceil(parseInt(String(j.routes[0].duration), 10) / 60), km: Math.round(j.routes[0].distanceMeters / 100) / 10 };
+  };
+  try {
+    // 1st guess: leaving 2 hours before serving; 2nd: at the send-off time that guess gives. Keep the longer of the two.
+    const a = await drive(serve - 120 * 60000);
+    const leave = serve - (setup + a.mins) * 60000;
+    const b = await drive(leave);
+    const best = b.mins >= a.mins ? b : a;
+    const now = new Date().toISOString();
+    const row = { event_id: ev.id, mins: best.mins, km: best.km, depart_for: new Date(Math.max(leave, soon)).toISOString(), source: "google", computed_at: now, tried_at: now, google_error: null };
+    const { error: upErr } = await db.from("event_travel").upsert(row, { onConflict: "event_id" });
+    if (upErr) return { ok: false, error: upErr.message };
+    return { ok: true, ...row };
+  } catch (e: any) { return await fail(String(e?.message || e)); }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -42,16 +92,25 @@ Deno.serve(async (req) => {
     for (const k of (pend ?? []) as any[]) {
       const to = (k.to ?? []) as string[]; if (!to.length) continue;
       const { data: ps } = await db.from("push_subs").select("endpoint, p256dh, auth").in("user_id", to);
-      const payload = JSON.stringify({ title: (k.from ? k.from + " · " : "") + (String(k.body).startsWith("Confirmed") ? "Booking confirmed" : "New poke"),
+      const payload = JSON.stringify({ title: (k.from ? k.from + " · " : "") + (String(k.body).startsWith("Confirmed") ? "Booking confirmed" : /^(Tomorrow|Today): /.test(String(k.body)) ? "Event reminder" : String(k.body).startsWith("Reservation") ? "Reservation reminder" : "New poke"),
         body: String(k.body).slice(0, 220), tag: "poke-" + k.id, url: "./#/pokes" });
       await Promise.all((ps ?? []).map(async (s: any) => {
         try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 60 * 60 * 12, urgency: "high" }); teamSent++; }
         catch (e: any) { if (e?.statusCode === 404 || e?.statusCode === 410) await db.from("push_subs").delete().eq("endpoint", s.endpoint); }
       }));
     }
+    // Drive times for the next 2 days, by themselves (3 events a minute at most)
+    let routed = 0; const gk = Deno.env.get("GOOGLE_MAPS_KEY") ?? "";
+    if (gk) {
+      const { data: ids } = await db.rpc("routes_due");
+      for (const id of ((ids ?? []) as any[]).map((x) => typeof x === "string" ? x : x.routes_due ?? x.id)) {
+        const { data: ev } = await db.from("events").select("id, event_date, serve_time, venue_lat, venue_lng, kitchen").eq("id", id).maybeSingle();
+        if (ev && (await computeRoute(db, gk, ev)).ok) routed++;
+      }
+    }
     const { data: due, error: dErr } = await db.rpc("tasks_due_reminders");
     if (dErr) return json({ error: dErr.message }, 500);
-    if (!due?.length) return json({ ok: true, sent: 0, team: teamSent });
+    if (!due?.length) return json({ ok: true, sent: 0, team: teamSent, routed });
     const { data: subs } = await db.from("push_subs").select("endpoint, user_id, p256dh, auth").in("user_id", [...new Set(due.map((t: any) => t.user_id))]);
     let sent = 0;
     await Promise.all(due.flatMap((t: any) => (subs ?? []).filter((s: any) => s.user_id === t.user_id).map(async (s: any) => {
@@ -60,7 +119,7 @@ Deno.serve(async (req) => {
       try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 60 * 60, urgency: "high" }); sent++; }
       catch (e: any) { if (e?.statusCode === 404 || e?.statusCode === 410) await db.from("push_subs").delete().eq("endpoint", s.endpoint); }
     })));
-    return json({ ok: true, reminders: due.length, sent, team: teamSent });
+    return json({ ok: true, reminders: due.length, sent, team: teamSent, routed });
   }
 
   // Event assistant: drive time from the kitchen to the event, with Google's traffic for that time of day.
@@ -75,42 +134,8 @@ Deno.serve(async (req) => {
     const asUser = createClient(url, Deno.env.get("SUPABASE_ANON_KEY") ?? "", { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false } });
     const { data: ev } = await asUser.from("events").select("id, event_date, serve_time, venue_lat, venue_lng, kitchen").eq("id", body.event_id).maybeSingle();
     if (!ev) return json({ error: "Event not found" }, 404);
-    if (ev.venue_lat == null || ev.venue_lng == null) return json({ ok: false, error: "Pin the location first" });
-    const { data: cfgRows } = await db.from("app_config").select("key, value").in("key", ["origin", "kitchens", "setup_mins"]);
-    const cfg = Object.fromEntries((cfgRows ?? []).map((r: any) => [r.key, r.value]));
-    // which kitchen the food leaves from: the event's choice, else the first kitchen
-    let kitchens: any[] = []; try { kitchens = JSON.parse(cfg.kitchens || "[]"); } catch (_) { kitchens = []; }
-    if (!kitchens.length) { try { const o = JSON.parse(cfg.origin || "null"); if (o?.lat) kitchens = [{ id: "k1", ...o }]; } catch (_) { /* none */ } }
-    const origin: any = kitchens.find((k) => k.id === ev.kitchen) || kitchens[0];
-    if (!origin?.lat) return json({ ok: false, error: "The owner hasn't pinned the kitchen location yet" });
-    const setup = Number(cfg.setup_mins || 30);
-    const serve = new Date(`${ev.event_date}T${String(ev.serve_time || "12:00").slice(0, 5)}:00+08:00`).getTime();
-    const soon = Date.now() + 2 * 60 * 1000;
-    const drive = async (depart: number) => {
-      const r = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Goog-Api-Key": gkey, "X-Goog-FieldMask": "routes.duration,routes.distanceMeters" },
-        body: JSON.stringify({
-          origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
-          destination: { location: { latLng: { latitude: ev.venue_lat, longitude: ev.venue_lng } } },
-          travelMode: "DRIVE", routingPreference: "TRAFFIC_AWARE_OPTIMAL", departureTime: new Date(Math.max(depart, soon)).toISOString(),
-        }),
-      });
-      const j = await r.json();
-      if (!r.ok || !j.routes?.length) throw new Error(j.error?.message || "Google Maps found no route");
-      return { mins: Math.ceil(parseInt(String(j.routes[0].duration), 10) / 60), km: Math.round(j.routes[0].distanceMeters / 100) / 10 };
-    };
-    try {
-      // 1st guess: leaving 2 hours before serving; 2nd: at the send-off time that guess gives. Keep the longer of the two.
-      const a = await drive(serve - 120 * 60000);
-      const leave = serve - (setup + a.mins) * 60000;
-      const b = await drive(leave);
-      const best = b.mins >= a.mins ? b : a;
-      const row = { event_id: ev.id, mins: best.mins, km: best.km, depart_for: new Date(Math.max(leave, soon)).toISOString(), source: "google", computed_at: new Date().toISOString() };
-      const { error: upErr } = await db.from("event_travel").upsert(row, { onConflict: "event_id" });
-      if (upErr) return json({ error: upErr.message }, 500);
-      return json({ ok: true, ...row });
-    } catch (e: any) { return json({ ok: false, error: String(e?.message || e) }); }
+    const res = await computeRoute(db, gkey, ev);
+    return res.ok ? json(res) : json({ ok: false, error: res.error });
   }
 
   if (!pushReady) return noPush();
