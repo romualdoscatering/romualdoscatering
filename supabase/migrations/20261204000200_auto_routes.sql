@@ -2,7 +2,7 @@
 --  · The every-minute job asks Google Maps (with traffic) for the drive of events in the next 2 days that go out
 --    (buffets and deliveries): first time, every 6 hours, and every 20 minutes in the 3 hours before the jump-off.
 --  · If Google can't do it, the reason is saved so the event page can show it.
---  · The day-before reminder now says the jump-off time.
+--  · The day-before reminder (to everyone) now says when the food must be ready, the jump-off and the drive.
 -- Run AFTER SQL 61. Safe to run more than once.
 
 alter table event_travel alter column mins drop not null;
@@ -19,6 +19,39 @@ create or replace function event_jumpoff_txt(p_event uuid) returns text language
   select to_char(event_jumpoff(p_event) at time zone 'Asia/Manila', 'FMHH12:MI AM') $$;
 revoke all on function event_jumpoff(uuid), event_jumpoff_txt(uuid) from public, anon;
 grant execute on function event_jumpoff(uuid), event_jumpoff_txt(uuid) to authenticated;
+
+-- The day's timeline for an event: drive (Google Maps, else the app's estimate), jump-off, and when the food must be ready.
+-- Pick-ups: food ready 15 minutes before the pick-up time, no jump-off.
+create or replace function event_plan(p_event uuid, out mins int, out src text, out jump timestamptz, out ready timestamptz, out goes_out boolean)
+language plpgsql stable security definer set search_path = public as $$
+declare e events; serve timestamptz; setup int; loadm int; kit jsonb; km numeric;
+begin
+  select * into e from events where id = p_event;
+  if e.id is null or e.serve_time is null then return; end if;
+  serve := (e.event_date + e.serve_time) at time zone 'Asia/Manila';
+  goes_out := e.kind = 'buffet' or coalesce(e.sheet->>'fulfil', '') = 'Delivery';
+  if not goes_out then ready := serve - interval '15 minutes'; return; end if;
+  setup := coalesce((select nullif(value, '')::int from app_config where key = 'setup_mins'), 30);
+  loadm := coalesce((select nullif(value, '')::int from app_config where key = 'load_mins'), 15);
+  select t.mins into mins from event_travel t where t.event_id = e.id and t.mins is not null and t.source = 'google';
+  if mins is not null then src := 'Google Maps';
+  elsif e.venue_lat is not null then
+    begin
+      select x into kit from jsonb_array_elements(coalesce((select nullif(value, '')::jsonb from app_config where key = 'kitchens'), '[]')) x
+      order by (x->>'id' = e.kitchen) desc nulls last limit 1;
+    exception when others then kit := null; end;
+    if kit is not null and kit->>'lat' is not null then
+      km := 2 * 6371 * asin(sqrt(power(sin(radians(e.venue_lat - (kit->>'lat')::numeric) / 2), 2)
+            + cos(radians((kit->>'lat')::numeric)) * cos(radians(e.venue_lat)) * power(sin(radians(e.venue_lng - (kit->>'lng')::numeric) / 2), 2)));
+      if km <= 150 then mins := ceil((km * 1.4 / 28 * 60 + 5) / 5) * 5; src := 'app estimate'; end if;
+    end if;
+  end if;
+  if mins is null then mins := 30; src := 'about 30 min, location not pinned'; end if;
+  jump := serve - make_interval(mins => setup + mins);
+  ready := jump - make_interval(mins => loadm);
+end $$;
+revoke all on function event_plan(uuid) from public, anon;
+grant execute on function event_plan(uuid) to authenticated;
 
 -- Events whose drive time is due for a Google Maps check (read by the every-minute job, 3 at a time)
 create or replace function routes_due() returns setof uuid language sql stable security definer set search_path = public as $$
@@ -38,7 +71,7 @@ grant execute on function routes_due() to service_role;
 
 create or replace function upcoming_reminders() returns int
 language plpgsql security definer set search_path = public as $$
-declare e record; r record; k uuid; owner uuid; n int := 0; nowm timestamptz := now();
+declare e record; r record; k uuid; owner uuid; n int := 0; pl record; nowm timestamptz := now();
         tday date := (now() at time zone 'Asia/Manila')::date; starts timestamptz; due timestamptz;
 begin
   select id into owner from profiles where is_admin and active order by created_at limit 1;
@@ -52,14 +85,15 @@ begin
     starts := (e.event_date + coalesce(e.serve_time, time '08:00')) at time zone 'Asia/Manila';
     due := ((e.event_date - 1) + time '09:00') at time zone 'Asia/Manila';
     continue when nowm < due or nowm >= starts;
+    pl := event_plan(e.id);
     insert into pokes(from_user, body, to_label, push_pending, event_id)
     values (owner, left(case when e.event_date = tday then 'Today: ' else 'Tomorrow: ' end || e.client_name
-        || coalesce(' · ' || nullif(btrim(e.event_type), ''), '')
-        || coalesce(' · ' || e.pax || ' guests', '')
-        || coalesce(' · serve ' || to_char(e.serve_time, 'FMHH12:MI AM'), '')
-        || coalesce(' · ' || nullif(btrim(e.venue), ''), '')
-        || coalesce(' · jump-off ' || event_jumpoff_txt(e.id), '')
-        || ' (' || e.ref || '). Check your tasks, the menu and the send-off time in the app.', 500), 'Whole team', true, e.id)
+        || coalesce(' · ' || nullif(btrim(e.event_type), ''), '') || coalesce(' · ' || e.pax || ' guests', '')
+        || coalesce(' · ' || nullif(btrim(e.venue), ''), '') || ' (' || e.ref || '). '
+        || coalesce('Food cooked, plated and ready by ' || to_char(pl.ready at time zone 'Asia/Manila', 'FMHH12:MI AM'), '')
+        || case when pl.goes_out then coalesce(' · jump-off ' || to_char(pl.jump at time zone 'Asia/Manila', 'FMHH12:MI AM')
+             || ' (' || pl.mins || ' min drive, ' || pl.src || ')', '') else ' · client pick-up' end
+        || coalesce(' · serve ' || to_char(e.serve_time, 'FMHH12:MI AM'), '') || '. Check your tasks and the menu in the app.', 500), 'Whole team', true, e.id)
     returning id into k;
     insert into poke_to(poke_id, user_id) select k, p.id from profiles p where p.active on conflict do nothing;
     update events set dayb4_poked_at = nowm where id = e.id; n := n + 1;
