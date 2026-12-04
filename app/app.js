@@ -1132,6 +1132,7 @@ ACT.decideReport = async el => {
 ACT.withdrawReport = async el => { if (!confirm('Withdraw this purchase report? You can fix it and submit it again.')) return;
   try { await db.rpc('withdraw_purchase_report', { p_report: el.dataset.id }); toast('Withdrawn'); refresh(); } catch (err) { toast(err.message, true); } };
 routes['c/pr'] = async id => {
+  if (!id) { location.hash = '#/c/requests'; return ''; }
   const [p] = await db.select('pr_overview', { eq: { id } }); if (!p) return '<div class="card">Request not found.</div>';
   const [lines, orders] = await Promise.all([db.select('pr_lines', { eq: { pr_id: id } }), db.select('po_overview', { eq: { pr_id: id }, order: [['ordered_at']] })]);
   const mine = p.requested_by === S.user.id;
@@ -1351,6 +1352,7 @@ routes['c/orders'] = async arg => {
    ${rows.length ? `<div class="list">${rows.map(o => `<a class="li" href="#/${P()}/po/${o.id}"><div class="li-main"><b>${esc(o.po_no)}</b><span class="mut small">${esc(o.supplier || '')} · ${esc(o.pr_no || '')}${o.event_title ? ' · ' + esc(o.event_title) : ''}</span><span class="mut small">${o.line_count} items · bought by ${esc(o.buyer_name || '')} · ${esc(fmtT(o.ordered_at))}${num(o.received_value) ? ' · received ' + peso(o.received_value) : ''}</span></div>${chip(PO_STATUS[o.status], statusTone(o.status))}</a>`).join('')}</div>` : '<div class="empty">Nothing here.</div>'}`;
 };
 routes['c/po'] = async id => {
+  if (!id) { location.hash = '#/c/orders'; return ''; }
   const [o] = await db.select('po_overview', { eq: { id } }); if (!o) return '<div class="card">Order not found.</div>';
   const [lines, receipts] = await Promise.all([db.select('po_line_progress', { eq: { po_id: id } }), db.select('receipts', { eq: { po_id: id }, order: [['received_at', false]] })]);
   const canRecv = ['open', 'partly_received'].includes(o.status) && can(o.ws, 'storekeeper', 'manager', 'chef');

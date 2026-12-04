@@ -1855,3 +1855,17 @@ html.night .sch-dept,html.night .sch-t td:first-child{background:var(--card)}htm
 .pk-ln span:first-child{font-weight:700}
 .pk-ref{font-size:12px;color:#8a91a3;letter-spacing:.03em}
 html.night .pk-hd{color:#7a5a20}
+/* Layout pass, Dec 5: payroll tabs in one swipeable row on phones; cut-off bar never wraps its arrows; overtime rows stack */
+@media (max-width:700px){
+  .hr-head{flex-direction:column;align-items:stretch}
+  .hr-tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 -14px;padding:0 14px 4px}
+  .hr-tabs::-webkit-scrollbar{display:none}
+  .hr-tabs a{flex:none;white-space:nowrap}
+  .ot-li{flex-direction:column;align-items:stretch}
+  .ot-act{justify-content:flex-start}
+  #my-ot .li{flex-wrap:wrap}#my-ot .li-main{flex-basis:100%}
+}
+.hr-cut{flex-wrap:nowrap}.hr-cut>div{flex:1;min-width:0}.hr-cut>.btn{flex:none}
+.hr-cut select{flex:none}
+@media (max-width:700px){.hr-cut{flex-wrap:wrap}.hr-cut>div{flex:1 1 0}.hr-cut select{flex-basis:100%;max-width:none;margin-left:0}}
+@media (max-width:700px){.hr-cut>:not(.btn):not(div:nth-child(2)):not(select){order:9}.hr-cut>.tm-k,.hr-cut>.chip,.hr-cut>span{flex-basis:100%}}
