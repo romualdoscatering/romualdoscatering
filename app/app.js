@@ -5855,9 +5855,10 @@ ACT.hrReopen = async () => {
 // Staff pay details
 async function hrStaffPage() {
   const [staff, profs] = await Promise.all([db.rpc('hr_staff'), db.select('hr_pay_profiles')]); const P = Object.fromEntries(profs.map(p => [p.employee_id, p]));
-  const list = staff.filter(e => e.active || P[e.id]);
-  HR.staffList = list; HR.depts = [...new Set(profs.map(p => p.department).filter(Boolean))].sort();
-  return `${hrTabs('staff')}<div class="row"><p class="small mut" style="margin:0">Pay details for everyone on the time clock. Leave shift start empty for a flexible ${'9'}-hour shift.</p><span class="sp"></span><button type="button" class="pri sm" data-act="hrStaffEdit">＋ Add staff</button></div>
+  // people who left are hidden; "Show former staff" brings them back (their records are kept for past payroll)
+  const gone = staff.filter(e => !e.active), list = staff.filter(e => e.active || (HR.showGone && P[e.id]));
+  HR.staffList = staff; HR.depts = [...new Set(profs.map(p => p.department).filter(Boolean))].sort();
+  return `${hrTabs('staff')}<div class="row"><p class="small mut" style="margin:0">Pay details for everyone on the time clock. Leave shift start empty for a flexible ${'9'}-hour shift.</p><span class="sp"></span>${gone.length ? `<button type="button" class="ghost sm" data-act="hrShowGone">${HR.showGone ? 'Hide' : 'Show'} former staff (${gone.length})</button>` : ''}<button type="button" class="pri sm" data-act="hrStaffEdit">＋ Add staff</button></div>
     <section class="card"><div class="tw"><table class="hr-t hr-staff"><thead><tr><th>Code</th><th>Name</th><th>Pay</th><th class="n">Daily rate</th><th class="n">Monthly</th><th>Shift start</th><th>Rest day</th><th>Department</th><th>Hired</th><th>SSS</th><th>PhilHealth</th><th>Pag-IBIG</th><th>Tax</th><th></th></tr></thead><tbody>
     ${list.map(e => { const p = P[e.id] || { pay_basis: 'daily', rest_days: [], sss: true, philhealth: true, pagibig: true, tax: true }; return `<tr data-hrstaff="${e.id}" class="${e.active ? '' : 'inact'}">
       <td>${esc(e.code)}</td><td><b>${esc(e.full_name)}</b> <button type="button" class="lnk small" data-act="hrStaffEdit" data-id="${e.id}">Edit</button><div class="small mut">${esc(e.position || '')}${e.active ? '' : ' · inactive'}${e.pin_set ? '' : ' · no PIN'}</div><button type="button" class="lnk small" data-act="schLink" data-id="${e.id}" data-name="${esc(e.full_name)}" data-cur="${e.profile_id || ''}">${e.account ? 'App: ' + esc(e.account) : 'Link app account'}</button></td>
@@ -5872,6 +5873,7 @@ async function hrStaffPage() {
     </tbody></table></div></section>`;
 }
 // Add a new person (gets the next staff code and shows on the time clock's PIN list) or edit name, position, code, department, active
+ACT.hrShowGone = () => { HR.showGone = !HR.showGone; refresh(); };
 ACT.hrStaffEdit = el => {
   const e = el.dataset.id ? (HR.staffList || []).find(x => x.id === el.dataset.id) : null, tr = e && document.querySelector(`tr[data-hrstaff="${e.id}"]`);
   const dep = tr?.querySelector('[name=department]')?.value || '', hired = tr?.querySelector('[name=hired_on]')?.value || '';
