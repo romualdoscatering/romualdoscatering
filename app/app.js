@@ -6455,6 +6455,21 @@ const pokeDue = d => {
   return day(t) === day(now) ? `by ${clock} today` : day(t) === day(tm) ? `by ${clock} tomorrow` : `by ${t.toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' })}, ${clock}`;
 };
 const pokeLate = p => p.due_at && !p.done_at && new Date(p.due_at) < new Date();
+// Message layout for quick reading: "Headline: part · part · part (EV-…)" → bold headline, one detail per line, times in bold, ref small
+const POKE_GO = [[/^(You are past your shift end|Past your shift end)/, '#/team/time', 'Add overtime reason'], [/^Missed punch:/, '#/hr/fix', 'Open Corrections', () => hrCan()],
+  [/^Leave request:/, '#/team/leaves', 'Open leave requests', () => hrCan()], [/^(Time-in change:|Swap request:)/, '#/schedule', 'Open schedule'],
+  [/^(After-event check|After-event check due|After-event check overdue|Still no after-event)/, '#/c/after', 'Open after-event checks'], [/^Time clock:/, '#/hr/act', 'Open Activity', () => hrCan()],
+  [/^Overtime (approved|not approved)/, '#/team/time', 'My attendance'], [/^(Leave approved|Leave not approved)/, '#/team/leave', 'My leave']];
+const pokeGo = p => { const g = POKE_GO.find(([re, , , ok]) => re.test(p.body || '') && (!ok || ok())); return g ? `<a class="btn pri" href="${g[1]}">${g[2]}</a>` : ''; };
+function pokeBody(body) {
+  const b = String(body || ''), ref = (b.match(/\s*\(((?:EV|RS)-\d{4}-\d{3,5})\)\s*$/) || [])[1], core = ref ? b.replace(/\s*\((?:EV|RS)-\d{4}-\d{3,5}\)\s*$/, '') : b;
+  const ci = core.indexOf(': '), parts = core.split(' · ');
+  // plain messages from people (no "Headline:" and no " · " parts) stay as written
+  if (parts.length < 2 || ci < 0 || ci > 40) return `<div class="pk-b">${esc(b)}</div>`;
+  const head = core.slice(0, ci), rest = core.slice(ci + 2).split(' · ');
+  const hi = t => esc(t).replace(/\b(\d{1,2}(?::\d{2})? ?(?:AM|PM))\b/g, '<b>$1</b>');
+  return `<div class="pk-b pk-fmt"><div class="pk-hd">${esc(head)}</div><div class="pk-ln">${rest.map(x => `<span>${hi(x)}</span>`).join('')}</div>${ref ? `<div class="pk-ref">${esc(ref)}</div>` : ''}</div>`;
+}
 function pokeCard(p, mode) {
   // mode: 'in' (for me), 'sent' (I sent it), 'all' (overseer view)
   const head = mode === 'in' ? `<b>${esc(p.from_name)}</b>${p.others > 0 ? ` <span class="mut small">to you + ${p.others} other${p.others > 1 ? 's' : ''}</span>` : ''}`
@@ -6475,13 +6490,13 @@ function pokeCard(p, mode) {
   const allDone = p.recipients && p.recipients.every(r => r.done_at);
   const acts = p.cancelled_at ? `<span class="chip mut">Taken back</span>`
     : mode === 'in' ? (p.done_at ? `<span class="chip ok">Done ${ago(p.done_at)}</span>${p.reply ? ` <span class="small mut">“${esc(p.reply)}”</span>` : ''} <button class="lnk" data-act="pokeUndo" data-id="${p.id}">Undo</button>`
-        : `${/^You are past your shift end/.test(p.body || '') ? `<a class="btn pri" href="#/team/time">Add overtime reason</a>` : ''}<button class="pri" data-act="pokeDone" data-id="${p.id}">✓ Done</button><button class="ghost" data-act="pokeReply" data-id="${p.id}">Reply</button><button class="lnk" data-act="pokeToTask" data-poke="${esc(JSON.stringify({ id: p.id, body: p.body, due: p.due_at }))}">＋ My tasks</button>`)
+        : `${pokeGo(p)}<button class="pri" data-act="pokeDone" data-id="${p.id}">✓ Done</button><button class="ghost" data-act="pokeReply" data-id="${p.id}">Reply</button><button class="lnk" data-act="pokeToTask" data-poke="${esc(JSON.stringify({ id: p.id, body: p.body, due: p.due_at }))}">＋ My tasks</button>`)
     : (allDone ? '<span class="chip ok">All done</span>' : '') + (p.event_id && member('catering') ? `<a class="small" href="#/c/event/${p.event_id}">Open event →</a>` : '')
       + ((mode === 'sent' || isAdmin()) && !allDone ? `<button class="lnk pk-back" data-act="pokeCancel" data-id="${p.id}">Take back</button>` : '');
   const face = av(mode === 'sent' ? S.me.id : p.from_user, mode === 'sent' ? S.me.full_name : p.from_full || p.from_name, 'sm');
   return `<div class="poke${p.urgent ? ' urgent' : ''}${p.event_id ? ' auto' : ''}${(mode === 'in' && p.done_at) || p.cancelled_at ? ' done' : ''}">
     <div class="pk-h"><span class="pk-who">${face}<span>${head}</span></span><span class="mut small">${ago(p.created_at)}</span></div>
-    <div class="pk-b">${esc(p.body)}</div>
+    ${pokeBody(p.body)}
     ${p.urgent || p.due_at ? `<div class="pk-tags">${p.urgent ? '<span class="chip bad">Urgent</span>' : ''}${p.due_at ? `<span class="chip ${pokeLate(p) ? 'bad' : 'warn'}">${esc(pokeDue(p.due_at))}${pokeLate(p) ? ' · late' : ''}</span>` : ''}</div>` : ''}
     ${rec}<div class="pk-a">${acts}</div></div>`;
 }
@@ -6606,7 +6621,7 @@ FORMS.sendPoke = async (f, form) => {
 };
 // Automatic notices (booking confirmed, event/kitchen/reservation reminders, after-event checks, HR and schedule answers)
 const POKE_AUTO_TO = new Set(['Kitchen', 'Restaurant team', 'Schedule', 'You', 'HR', 'On-call + managers']);
-const pokeIsAuto = p => POKE_AUTO_TO.has(p.to_label) || /^(You are past your shift end|Your overtime|Confirmed|Event \d|Food ready by|Reservation |Today: |Tomorrow: |After-event check|Still no after-event|Your (leave|time-in|schedule)|Schedule swap)/.test(String(p.body || ''));
+const pokeIsAuto = p => POKE_AUTO_TO.has(p.to_label) || /^(Past your shift end|Overtime (approved|not approved)|Missed punch:|Leave (request|approved|not approved):|Time-in change|Swap (request|accepted):|After-event check|Time clock:|You are past your shift end|Your overtime|Confirmed|Event \d|Food ready|Reservation |Today: |Tomorrow: |After-event check|Still no after-event|Your (leave|time-in|schedule)|Schedule swap)/.test(String(p.body || ''));
 // Mark every open poke for me done at once (no phone notice to the senders for each one; they see it in the app)
 ACT.pokeAllDone = async el => {
   const d = await db.rpc('my_pokes'), auto = el.dataset.auto === '1', open = d.inbox.filter(p => !p.done_at && !p.cancelled_at && pokeIsAuto(p) === auto);

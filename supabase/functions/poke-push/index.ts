@@ -65,6 +65,12 @@ async function computeRoute(db: any, gkey: string, ev: any): Promise<any> {
   } catch (e: any) { return await fail(String(e?.message || e)); }
 }
 
+// Phone notification title: the message's own headline ("Missed punch", "Food ready 1:22 PM", "Event 2:30 PM"...), else "New poke"
+function pokeTitle(b: string): string {
+  const i = b.indexOf(": ");
+  return i > 0 && i <= 40 && !b.slice(0, i).includes(" · ") ? b.slice(0, i) : "New poke";
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -92,7 +98,7 @@ Deno.serve(async (req) => {
     for (const k of (pend ?? []) as any[]) {
       const to = (k.to ?? []) as string[]; if (!to.length) continue;
       const { data: ps } = await db.from("push_subs").select("endpoint, p256dh, auth").in("user_id", to);
-      const payload = JSON.stringify({ title: (k.from ? k.from + " · " : "") + (String(k.body).startsWith("Confirmed") ? "Booking confirmed" : /^(Tomorrow|Today): |^Event \d/.test(String(k.body)) ? "Event reminder" : String(k.body).startsWith("Food ready by") ? "Kitchen reminder" : String(k.body).startsWith("Reservation") ? "Reservation reminder" : "New poke"),
+      const payload = JSON.stringify({ title: (k.from ? k.from + " · " : "") + pokeTitle(String(k.body)),
         body: String(k.body).slice(0, 220), tag: "poke-" + k.id, url: "./#/pokes" });
       await Promise.all((ps ?? []).map(async (s: any) => {
         try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 60 * 60 * 12, urgency: "high" }); teamSent++; }
