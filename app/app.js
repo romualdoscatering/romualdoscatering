@@ -6397,19 +6397,21 @@ async function homePokes() {
       : `<div class="hp-empty"><div><b>All clear</b><small>No endorsements waiting for you.</small></div></div>`}</section>`;
 }
 routes.pokes = async arg => {
-  const tab = arg === 'sent' || arg === 'all' ? arg : 'in', compose = (arg || '').startsWith('new'), preTo = (arg || '').split('~')[1] || '';
+  const tab = arg === 'sent' || arg === 'all' || arg === 'done' ? arg : 'in', compose = (arg || '').startsWith('new'), preTo = (arg || '').split('~')[1] || '';
   const [d, people] = await Promise.all([db.rpc('my_pokes'), compose ? db.rpc('poke_people') : null]);
-  const lists = { in: d.inbox, sent: d.sent, all: d.all || [] }, nOpen = d.inbox.filter(p => !p.done_at).length;
+  // For me = still open; Done = ones I've finished (or that were taken back), newest first
+  const doneL = d.inbox.filter(p => p.done_at || p.cancelled_at).sort((a, b) => String(b.done_at || b.cancelled_at).localeCompare(String(a.done_at || a.cancelled_at)));
+  const lists = { in: d.inbox.filter(p => !p.done_at && !p.cancelled_at), done: doneL, sent: d.sent, all: d.all || [] }, nOpen = lists.in.length;
   if (tab === 'in' && !compose) setTimeout(() => pokesSeen(d.inbox), 800);
   if (compose) setTimeout(() => { const f = $('form[data-form="sendPoke"]'); if (f) pkSummary(f); }, 0);
   const nNews = pokeNews(d.sent).length;
   if (tab === 'sent' && nNews) setTimeout(() => db.rpc('poke_sent_seen').then(pokePoll).catch(() => {}), 1500);
-  const tabs = [['in', `For me${nOpen ? ' (' + nOpen + ')' : ''}`], ['sent', `Sent${nNews ? ' (' + nNews + ' new)' : ''}`], ...(d.overseer ? [['all', 'All pokes']] : [])];
+  const tabs = [['in', `For me${nOpen ? ' (' + nOpen + ')' : ''}`], ['done', 'Done'], ['sent', `Sent${nNews ? ' (' + nNews + ' new)' : ''}`], ...(d.overseer ? [['all', 'All pokes']] : [])];
   return `<div class="row"><h1>Pokes</h1><span class="sp"></span>${compose ? '' : '<a class="btn pri" href="#/pokes/new">＋ New poke</a>'}</div>
   <p class="mut small" style="margin-top:-4px">Quick notes to a person or a team. They pop up on their home screen and phone.</p>
   ${compose ? pokeForm(people, preTo) : ''}
   ${compose ? '' : `<div class="row pk-tabs"><div class="seg">${tabs.map(([k, l]) => `<a href="#/pokes${k === 'in' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><span class="sp"></span>${tab === 'in' && nOpen > 1 ? `<button type="button" class="ghost sm" data-act="pokeAllDone">✓ Mark all ${nOpen} done</button>` : ''}</div>
-  <div class="pk-list mt">${lists[tab].length ? lists[tab].map(p => pokeCard(p, tab)).join('') : `<div class="card mut">${tab === 'in' ? 'No pokes for you.' : tab === 'sent' ? "You haven't sent any pokes in the last 14 days." : 'No pokes in the last 7 days.'}</div>`}</div>
+  <div class="pk-list mt">${lists[tab].length ? lists[tab].map(p => pokeCard(p, tab === 'done' ? 'in' : tab)).join('') : `<div class="card mut">${tab === 'in' ? 'All caught up. Finished pokes are under Done.' : tab === 'done' ? 'Nothing marked done in the last 14 days.' : tab === 'sent' ? "You haven't sent any pokes in the last 14 days." : 'No pokes in the last 7 days.'}</div>`}</div>
   ${await pushCard(d)}`}`;
 };
 function pokeTeams(people) {
@@ -6494,7 +6496,7 @@ ACT.pokeAllDone = async el => {
   let n = 0; for (const p of open) { try { await db.rpc('poke_done', { p_poke: p.id, p_reply: '' }); n++; } catch (e) {} }
   toast(`${n} poke${n === 1 ? '' : 's'} marked done`); pokePoll(); refresh();
 };
-ACT.pokeDone = async el => { await db.rpc('poke_done', { p_poke: el.dataset.id, p_reply: '' }); db.edge(PUSH_FN, { poke_id: el.dataset.id, event: 'done' }); toast('Marked done — the sender is told'); pokePoll(); refresh(); };
+ACT.pokeDone = async el => { await db.rpc('poke_done', { p_poke: el.dataset.id, p_reply: '' }); db.edge(PUSH_FN, { poke_id: el.dataset.id, event: 'done' }); toast('Moved to Done. The sender is told.'); pokePoll(); refresh(); };
 ACT.pokeReply = async el => { const r = prompt('Reply (it also marks the poke done):'); if (r == null) return; await db.rpc('poke_done', { p_poke: el.dataset.id, p_reply: r }); db.edge(PUSH_FN, { poke_id: el.dataset.id, event: 'done' }); toast('Reply sent'); pokePoll(); refresh(); };
 ACT.pokeUndo = async el => { await db.rpc('poke_undo', { p_poke: el.dataset.id }); pokePoll(); refresh(); };
 ACT.pokeCancel = async el => { if (!confirm('Take back this poke? It disappears from their home screen.')) return; await db.rpc('poke_cancel', { p_poke: el.dataset.id }); toast('Taken back'); refresh(); };
