@@ -778,7 +778,7 @@ routes['c/event'] = async id => {
     </div><div class="row end">${can('catering', 'manager', 'finance') && ev.status === 'done' ? `<button type="button" class="ghost" data-act="closeEvent" data-id="${ev.id}">Close event (releases leftover stock)</button>` : ''}<button class="pri">Save</button></div></form></details>` : ''}
 
   ${canEdit ? sheetForm(ev, client) : ''}
-  ${ev.ops_id ? `<p class="small mut" style="margin:0 0 8px">Moved from /ops${ev.sheet?.ops_ref ? ' (' + esc(ev.sheet.ops_ref) + ')' : ''} on Nov 28. Its billing and payments stay in /ops Billing.</p>` : ''}
+  ${ev.ops_id ? `<p class="small mut" style="margin:0 0 8px">Moved from /ops${ev.sheet?.ops_ref ? ' (' + esc(ev.sheet.ops_ref) + ')' : ''} from /ops. Billing and payments are kept here in the app.</p>` : ''}
   ${ev.booking_id || ev.sheet?.website_ref ? `<div class="alert info"><b>From a website inquiry</b>${ev.sheet?.website_ref ? ' (' + esc(ev.sheet.website_ref) + ')' : ''} · <a href="#/c/inquiry/${ev.booking_id}">see what the client sent</a>${ev.sheet?.date_missing ? '<br><b>The client gave no date</b> — a date two weeks ahead was used; set the real one under Edit details.' : ''}${ev.sheet?.notes ? `<br>Client notes: ${esc(ev.sheet.notes)}` : ''}${num(ev.sheet?.estimate?.total) ? `<br>Estimate shown to the client: ${peso(ev.sheet.estimate.total)}` : ''}</div>` : ''}
   ${afterCard(ev, check)}
   ${xfers.length ? `<section class="card"><div class="row"><h2>Food from the restaurant kitchen</h2><span class="sp"></span>${canSeeCost() ? `<b>${peso(xfers.reduce((a, m) => a + (m.kind === 'from_catering' ? -1 : 1) * kmVal(m), 0))}</b>` : ''}</div>
@@ -5571,7 +5571,94 @@ async function hrLoad(c) {
   return { S, staff, prof, hol, cas, caPaid, others, runs, run, lines, fixes: fBy, punches: pBy, ctx };
 }
 const hrTotals = lines => ['gross', 'sss', 'ph', 'pagibig', 'tax', 'caAmt', 'otherAmt', 'ded', 'net', 'regPay', 'otPay', 'nightPay', 'holPay'].reduce((o, k) => (o[k] = r2(lines.reduce((t, l) => t + num(l[k]), 0)), o), {});
-const hrTabs = on => `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['', 'Cut-off'], ['fix', 'Corrections'], ['ot', 'Overtime'], ['act', 'Activity'], ['staff', 'Staff pay'], ['ded', 'Cash advances'], ['settings', 'Settings']].map(([k, l]) => `<a class="${on === k ? 'on' : ''}" href="#/hr${k ? '/' + k : ''}">${l}</a>`).join('')}</div></div>`;
+const hrTabs = on => `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['', 'Cut-off'], ['fix', 'Corrections'], ['ot', 'Overtime'], ['act', 'Activity'], ['sc', 'Service charge'], ['staff', 'Staff pay'], ['ded', 'Cash advances'], ['settings', 'Settings']].map(([k, l]) => `<a class="${on === k ? 'on' : ''}" href="#/hr${k ? '/' + k : ''}">${l}</a>`).join('')}</div></div>`;
+// ================= Payroll → Service charge: daily SC from the BIR POS Z-reading (typed in), split by share among those who worked =================
+const SC = {};
+function scCalc(D, c) {
+  const days = D.days.map(x => x.day), clock = {}, present = (s, d) => s.set[d] != null ? !!s.set[d] : (clock[s.id] ||= new Set(s.clock)).has(d);
+  const staff = D.staff.filter(s => num(s.share) > 0 || s.clock.length || Object.keys(s.set).length);
+  const shares = {}; days.forEach(d => shares[d] = staff.reduce((t, s) => t + (present(s, d) ? num(s.share) : 0), 0));
+  const amt = Object.fromEntries(D.days.map(x => [x.day, num(x.amount)])), per = Object.fromEntries(days.map(d => [d, shares[d] ? amt[d] / shares[d] : 0]));
+  // centavos: round down, then hand the leftover centavos to the largest remainders, so the shares add up to the service charge exactly
+  const raw = staff.map(s => { const pd = days.filter(d => present(s, d)); return { s, pd, c: pd.reduce((t, d) => t + per[d] * num(s.share), 0) * 100 }; });
+  const pool = Math.round(days.reduce((t, d) => t + (shares[d] ? amt[d] : 0), 0) * 100); let left = pool - raw.reduce((t, r) => t + Math.floor(r.c + 1e-6), 0);
+  raw.map((r, i) => [r.c - Math.floor(r.c + 1e-6), i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { raw[i].cents = Math.floor(raw[i].c + 1e-6) + (left > 0 && raw[i].c > 0 ? (left--, 1) : 0); });
+  const rows = raw.map(({ s, pd, cents }) => { const earned = cents / 100, ded = num(s.line?.deduction), adv = num(s.line?.advance);
+    return { ...s, pd, days: pd.length, earned, ded, adv, net: Math.round((earned - ded - adv) * 100) / 100 }; });
+  const total = days.reduce((t, d) => t + amt[d], 0), unshared = days.filter(d => amt[d] > 0 && !shares[d]);
+  return { days, staff: rows, present, shares, amt, per, total, given: rows.reduce((t, r) => t + r.earned, 0), unshared };
+}
+async function hrScPage(at) {
+  const c = cutoffOf(/^\d{4}-\d\d-\d\d$/.test(at || '') ? at : today()), prev = cutoffShift(c, -1), next = cutoffShift(c, 1);
+  let D; try { D = await db.rpc('hr_sc', { p_from: c.start, p_to: c.end }); }
+  catch (e) { if (/hr_sc|function/i.test(e.message)) return `${hrTabs('sc')}<div class="card"><p>Service charge needs the latest database update (SQL 68).</p></div>`; throw e; }
+  const X = scCalc(D, c), locked = !!D.run?.released_at; SC.D = D; SC.c = c; SC.X = X;
+  const dl = d => `${DAYN[dow(d)][0]}<br>${+d.slice(8)}`;
+  const cell = (s, d) => { const on = X.present(s, d), set = s.set[d] != null, clk = s.clock.includes(d);
+    return `<td class="sc-c${on ? ' on' : ''}${set ? ' set' : ''}"${locked ? '' : ` data-scday="${s.id}|${d}|${on ? 0 : 1}|${clk ? 1 : 0}" role="button" tabindex="0"`} title="${esc(s.name)} · ${fmtD(d)}: ${on ? 'worked' : 'did not work'}${set ? ' (set by HR)' : clk ? ' (time clock)' : ''}">${on ? '✓' : ''}</td>`; };
+  return `${hrTabs('sc')}<div class="row hr-cut"><a class="btn ghost" href="#/hr/sc/${prev.end}">‹</a><div><b>${cutoffName(c)}</b><div class="small mut">${locked ? `Released ${esc(fmtD(D.run.release_date))}${D.run.by ? ' by ' + esc(D.run.by) : ''}` : 'Not released yet'}</div></div><a class="btn ghost" href="#/hr/sc/${next.start}">›</a></div>
+    <div class="tm-k sc-k"><div><b>${peso(X.total)}</b><span>service charge in this cut-off</span></div><div><b>${X.staff.filter(r => r.days).length}</b><span>people who worked</span></div><div class="${X.unshared.length ? 'bad' : ''}"><b>${X.unshared.length}</b><span>days with SC but no one present</span></div><div><b>${peso(X.staff.reduce((t, r) => t + r.net, 0))}</b><span>net to release</span></div></div>
+    ${locked ? `<p class="alert small">This cut-off is released and locked.${isAdmin() ? ' <button type="button" class="lnk" data-act="scReopen">Reopen</button>' : ''}</p>` : ''}
+    <section class="card"><h2>1. Daily service charge</h2><p class="small mut">Type each day's <b>Service charge</b> from the BIR-registered POS Z-reading. Days already entered on Sales → Registered POS Z-reading show here.</p>
+      <div class="sc-days">${D.days.map(x => `<label class="${dow(x.day) === 0 ? 'sun' : ''}"><span>${esc(fmtD(x.day).split(',')[0])} ${+x.day.slice(8)}</span><input type="number" step="0.01" min="0" inputmode="decimal" value="${x.amount != null && num(x.amount) ? num(x.amount) : ''}" placeholder="0" data-scamt="${x.day}"${locked ? ' disabled' : ''}></label>`).join('')}</div></section>
+    <section class="card"><h2>2. Who worked</h2><p class="small mut">✓ comes from the time clock. Tap a box to change it (blue = changed by HR; tap again to put it back). Share: 1 = full, 0.5 = half, 0 = not in the service charge.</p>
+      <div class="tw"><table class="sc-t"><thead><tr><th>Name</th><th class="n">Share</th>${X.days.map(d => `<th class="${dow(d) === 0 ? 'sun' : ''}">${dl(d)}</th>`).join('')}<th class="n">Days</th><th class="n">SC</th></tr></thead><tbody>
+      ${X.staff.map(s => `<tr class="${s.active ? '' : 'mut'}"><td><b>${esc(s.name)}</b><div class="small mut">${esc([s.code, s.dept].filter(Boolean).join(' · '))}</div></td>
+        <td class="n"><input class="sc-sh" type="number" step="0.25" min="0" max="3" value="${num(s.share)}" data-scshare="${s.id}"${locked ? ' disabled' : ''}></td>${X.days.map(d => cell(s, d)).join('')}<td class="n">${s.days}</td><td class="n"><b>${peso(s.earned)}</b></td></tr>`).join('')}
+      </tbody><tfoot><tr><td>Shares present</td><td></td>${X.days.map(d => `<td class="n small">${X.shares[d] ? +X.shares[d].toFixed(2) : ''}</td>`).join('')}<td></td><td></td></tr>
+        <tr><td>Per full share</td><td></td>${X.days.map(d => `<td class="n small${X.amt[d] && !X.shares[d] ? ' bad-t' : ''}">${X.amt[d] ? (X.shares[d] ? Math.round(X.per[d]).toLocaleString('en-PH') : '!') : ''}</td>`).join('')}<td></td><td class="n">${peso(X.given)}</td></tr></tfoot></table></div>
+      ${X.unshared.length ? `<p class="alert warn small">${X.unshared.map(d => esc(fmtD(d))).join(', ')}: service charge entered but nobody is marked as working, so it isn't shared yet.</p>` : ''}</section>
+    <section class="card"><h2>3. Release</h2><p class="small mut">Less breakage or other deductions and any advance already given. Then print the release sheet for signatures.</p>
+      <div class="tw"><table class="sc-r"><thead><tr><th>Name</th><th class="n">Days</th><th class="n">SC earned</th><th class="n">Deductions</th><th class="n">Advance given</th><th class="n">Net to receive</th><th>Remarks</th></tr></thead><tbody>
+      ${X.staff.filter(r => r.days || r.earned || r.ded || r.adv).map(r => `<tr data-scline="${r.id}"><td><b>${esc(r.name)}</b></td><td class="n">${r.days}</td><td class="n">${peso(r.earned)}</td>
+        <td class="n"><input type="number" step="0.01" min="0" name="ded" value="${r.ded || ''}" placeholder="0"${locked ? ' disabled' : ''}></td><td class="n"><input type="number" step="0.01" min="0" name="adv" value="${r.adv || ''}" placeholder="0"${locked ? ' disabled' : ''}></td>
+        <td class="n"><b>${peso(r.net)}</b></td><td><input name="rem" maxlength="120" value="${esc(r.line?.remarks || '')}"${locked ? ' disabled' : ''}></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td>Total</td><td></td><td class="n">${peso(X.given)}</td><td class="n">${peso(X.staff.reduce((t, r) => t + r.ded, 0))}</td><td class="n">${peso(X.staff.reduce((t, r) => t + r.adv, 0))}</td><td class="n"><b>${peso(X.staff.reduce((t, r) => t + r.net, 0))}</b></td><td></td></tr></tfoot></table></div>
+      <div class="row hr-acts"><button type="button" data-act="scPrint" data-what="release">Release sheet (signatures)</button><button type="button" data-act="scPrint" data-what="daily">Daily SC &amp; attendance</button>
+        <span class="sp"></span>${locked ? '' : `<label class="inline small">Release date <input type="date" id="sc-rel" value="${today()}"></label><button type="button" class="pri" data-act="scRelease">Release and lock</button>`}</div></section>`;
+}
+async function scSaveLine(tr) {
+  const v = n => tr.querySelector(`[name=${n}]`)?.value;
+  await db.rpc('hr_sc_line_set', { p_cutoff_end: SC.c.end, p_emp: tr.dataset.scline, p_deduction: num(v('ded')), p_advance: num(v('adv')), p_remarks: v('rem') || '' });
+}
+document.addEventListener('change', async e => {
+  if (current !== 'hr' || !SC.c) return;
+  try {
+    const a = e.target.closest('[data-scamt]'); if (a) { await db.rpc('hr_sc_day_set', { p_day: a.dataset.scamt, p_amount: a.value === '' ? 0 : num(a.value) }); toast('Saved'); return refresh(); }
+    const sh = e.target.closest('[data-scshare]'); if (sh) { await db.rpc('hr_sc_share_set', { p_emp: sh.dataset.scshare, p_share: num(sh.value) }); toast('Share saved'); return refresh(); }
+    const tr = e.target.closest('[data-scline]'); if (tr) { await scSaveLine(tr); toast('Saved'); return refresh(); }
+  } catch (err) { toast(err.message, true); }
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-scday]'); if (!b || current !== 'hr') return;
+  const [emp, d, want, clk] = b.dataset.scday.split('|');
+  // back to what the time clock says → remove HR's change; otherwise set it
+  const val = (want === '1') === (clk === '1') ? null : want === '1';
+  try { await db.rpc('hr_sc_attend_set', { p_emp: emp, p_day: d, p_present: val }); refresh(); } catch (err) { toast(err.message, true); }
+});
+ACT.scRelease = async () => {
+  const X = SC.X, c = SC.c, rel = document.getElementById('sc-rel')?.value || today();
+  if (X.unshared.length && !confirm('Some days have service charge but nobody marked as working. Release anyway?')) return;
+  if (!confirm(`Release ${peso(X.staff.reduce((t, r) => t + r.net, 0))} for ${cutoffName(c)} and lock it?`)) return;
+  const snap = { total: X.total, per: X.per, staff: X.staff.map(r => ({ id: r.id, name: r.name, share: r.share, days: r.days, earned: r.earned, ded: r.ded, adv: r.adv, net: r.net })) };
+  await db.rpc('hr_sc_release', { p_from: c.start, p_to: c.end, p_release: rel, p_snapshot: snap }); toast('Released and locked'); refresh();
+};
+ACT.scReopen = async () => { if (!confirm('Reopen this cut-off so it can be changed?')) return; await db.rpc('hr_sc_reopen', { p_to: SC.c.end }); toast('Reopened'); refresh(); };
+ACT.scPrint = async el => {
+  const X = SC.X, c = SC.c, D = SC.D; if (!X) return;
+  const [S0] = await db.select('hr_settings', { limit: 1 }).catch(() => [{}]); const S = S0?.s || {};
+  const head = what => `<div class="hd"><div><b>${esc(S.company || "ROMUALDO'S")}</b><small>${esc(S.branch || '')}</small></div><div style="text-align:right"><b>${what}</b><small>Cut-off ${cutoffName(c)}${D.run?.release_date ? ' · Release ' + fmtD(D.run.release_date) : ''}</small></div></div>`;
+  const draft = D.run?.released_at ? '' : '<p style="color:#b42318;font-weight:700;margin:0 0 6px">DRAFT: not yet released</p>';
+  const R = X.staff.filter(r => r.days || r.earned);
+  if (el.dataset.what === 'release') hrPrintDoc('Service charge release ' + cutoffName(c), `${head('SERVICE CHARGE RELEASE')}${draft}<table><thead><tr><th style="width:5%">No.</th><th>Full name</th><th class="n">Share</th><th class="n">Days</th><th class="n">SC earned</th><th class="n">Less: deductions</th><th class="n">Less: advance</th><th class="n">Net to receive</th><th style="width:20%">Signature</th><th style="width:11%">Date received</th></tr></thead><tbody>
+      ${R.map((r, i) => `<tr style="height:11mm"><td>${i + 1}</td><td>${esc(r.name)}${r.line?.remarks ? `<div class="small">${esc(r.line.remarks)}</div>` : ''}</td><td class="n">${num(r.share)}</td><td class="n">${r.days}</td><td class="n">${peso(r.earned)}</td><td class="n">${r.ded ? peso(r.ded) : ''}</td><td class="n">${r.adv ? peso(r.adv) : ''}</td><td class="n"><b>${peso(r.net)}</b></td><td></td><td></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="4">Total (${R.length})</td><td class="n">${peso(X.given)}</td><td class="n">${peso(R.reduce((t, r) => t + r.ded, 0))}</td><td class="n">${peso(R.reduce((t, r) => t + r.adv, 0))}</td><td class="n">${peso(R.reduce((t, r) => t + r.net, 0))}</td><td colspan="2"></td></tr></tfoot></table>
+      <p class="small">Service charge for the cut-off: ${peso(X.total)}, from the BIR-registered POS Z-readings. Shared each day among those who worked, by share.</p>${hrSigs(S)}`, true);
+  else hrPrintDoc('Daily service charge and attendance ' + cutoffName(c), `${head('DAILY SERVICE CHARGE & ATTENDANCE')}${draft}<table style="font-size:8pt"><thead><tr><th>Name</th><th class="n">Share</th>${X.days.map(d => `<th class="n">${DAYN[dow(d)][0]} ${+d.slice(8)}</th>`).join('')}<th class="n">Days</th><th class="n">SC</th></tr>
+      <tr><th>Service charge</th><th></th>${X.days.map(d => `<th class="n">${X.amt[d] ? Math.round(X.amt[d]).toLocaleString('en-PH') : ''}</th>`).join('')}<th></th><th class="n">${peso(X.total)}</th></tr></thead><tbody>
+      ${R.map(r => `<tr><td>${esc(r.name)}</td><td class="n">${num(r.share)}</td>${X.days.map(d => `<td class="n">${X.present(r, d) ? '✓' : ''}</td>`).join('')}<td class="n">${r.days}</td><td class="n">${peso(r.earned)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td>Per full share</td><td></td>${X.days.map(d => `<td class="n">${X.per[d] ? Math.round(X.per[d]).toLocaleString('en-PH') : ''}</td>`).join('')}<td></td><td class="n">${peso(X.given)}</td></tr></tfoot></table>${hrSigs(S)}`, true);
+};
 // Overtime to approve: reasons from staff; approving pays it (hr_days.ot_approved_min), declining keeps it unpaid
 async function hrOtPage(at) {
   const c = cutoffOf(/^\d{4}-\d\d-\d\d$/.test(at || '') ? at : today()), prev = cutoffShift(c, -1), next = cutoffShift(c, 1);
@@ -5642,6 +5729,7 @@ routes.hr = async arg => {
   if (tab === 'fix') return hrReqPage();
   if (tab === 'ot') return hrOtPage(a1);
   if (tab === 'act') return hrActPage(a1, a2);
+  if (tab === 'sc') return hrScPage(a1);
   if (tab === 'ded') return hrDedPage(a1);
   if (tab === 'settings') return hrSettingsPage();
   if (tab === 'p') return hrPersonPage(a1, a2);
