@@ -13,13 +13,10 @@ alter table hr_activity_reviews enable row level security;
 drop policy if exists "hr reads" on hr_activity_reviews;
 create policy "hr reads" on hr_activity_reviews for select using (hr_can());
 
--- Does this punch have a usable photo? (adjusted to the live photo storage in SQL 67)
-create or replace function punch_photo_ref(p_punch bigint) returns text language plpgsql stable security definer set search_path = public as $$
-declare r text;
-begin
-  select to_jsonb(t) ->> 'photo_path' into r from time_punches t where t.id = p_punch;
-  return nullif(r, '');
-end $$;
+-- A punch's photo (a data:image/jpeg URL in punch_photos), or null. Tiny images (under ~1.5 KB) count as no photo:
+-- they are almost always a blank or black frame.
+create or replace function punch_photo_ref(p_punch bigint) returns text language sql stable security definer set search_path = public as $$
+  select jpeg from punch_photos where punch_id = p_punch and length(jpeg) > 2000 $$;
 revoke all on function punch_photo_ref(bigint) from public, anon, authenticated;
 
 create or replace function hr_activity(p_from date, p_to date) returns jsonb
@@ -39,7 +36,7 @@ begin
   drop table if exists _p;
   create temp table _p on commit drop as
   select t.id, t.employee_id emp, t.kind, t.punched_at at_, (t.punched_at at time zone 'Asia/Manila') loc, (t.punched_at at time zone 'Asia/Manila')::date d,
-         to_jsonb(t) ->> 'device_id' dev, e.active, e.full_name,
+         to_jsonb(t) ->> 'device_id' dev, to_jsonb(t) ->> 'no_photo_reason' npr, e.active, e.full_name,
          x.kind sk, coalesce(x.start_at, case when x.kind is null then pp.shift_start end) st, pp.rest_days
   from time_punches t join employees e on e.id = t.employee_id
   left join sched x on x.employee_id = t.employee_id and x.day = (t.punched_at at time zone 'Asia/Manila')::date
@@ -50,7 +47,8 @@ begin
   insert into _qa select 'nophoto:' || p.emp || ':' || p.d, p.d, p.emp, 'photo', 'warn',
     case when count(*) = 1 then 'Punch with no photo: ' else count(*) || ' punches with no photo: ' end
       || string_agg(case p.kind when 'in' then 'time-in' when 'out' then 'time-out' when 'break_out' then 'break out' when 'break_in' then 'back from break'
-                    when 'lunch_out' then 'lunch out' when 'lunch_in' then 'back from lunch' else p.kind end || ' ' || to_char(p.loc, 'FMHH12:MI AM'), ', ' order by p.at_),
+                    when 'lunch_out' then 'lunch out' when 'lunch_in' then 'back from lunch' else p.kind end || ' ' || to_char(p.loc, 'FMHH12:MI AM'), ', ' order by p.at_)
+      || coalesce(' (device said: ' || string_agg(distinct nullif(p.npr, 'no photo'), '; ') || ')', ''),
     min(p.id), null
   from _p p where punch_photo_ref(p.id) is null
     and (p.dev is null or exists (select 1 from _p q where q.dev = p.dev and punch_photo_ref(q.id) is not null))
