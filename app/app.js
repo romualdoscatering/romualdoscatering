@@ -5703,10 +5703,11 @@ ACT.hrReopen = async () => {
 async function hrStaffPage() {
   const [staff, profs] = await Promise.all([db.rpc('hr_staff'), db.select('hr_pay_profiles')]); const P = Object.fromEntries(profs.map(p => [p.employee_id, p]));
   const list = staff.filter(e => e.active || P[e.id]);
-  return `${hrTabs('staff')}<p class="small mut">Pay details for everyone on the time clock. Names, codes and active status come from the clock (its Owner / HR tab). Leave shift start empty for a flexible ${'9'}-hour shift.</p>
+  HR.staffList = list; HR.depts = [...new Set(profs.map(p => p.department).filter(Boolean))].sort();
+  return `${hrTabs('staff')}<div class="row"><p class="small mut" style="margin:0">Pay details for everyone on the time clock. Leave shift start empty for a flexible ${'9'}-hour shift.</p><span class="sp"></span><button type="button" class="pri sm" data-act="hrStaffEdit">＋ Add staff</button></div>
     <section class="card"><div class="tw"><table class="hr-t hr-staff"><thead><tr><th>Code</th><th>Name</th><th>Pay</th><th class="n">Daily rate</th><th class="n">Monthly</th><th>Shift start</th><th>Rest day</th><th>Department</th><th>Hired</th><th>SSS</th><th>PhilHealth</th><th>Pag-IBIG</th><th>Tax</th><th></th></tr></thead><tbody>
     ${list.map(e => { const p = P[e.id] || { pay_basis: 'daily', rest_days: [], sss: true, philhealth: true, pagibig: true, tax: true }; return `<tr data-hrstaff="${e.id}" class="${e.active ? '' : 'inact'}">
-      <td>${esc(e.code)}</td><td><b>${esc(e.full_name)}</b><div class="small mut">${esc(e.position || '')}${e.active ? '' : ' · inactive'}${e.pin_set ? '' : ' · no PIN'}</div><button type="button" class="lnk small" data-act="schLink" data-id="${e.id}" data-name="${esc(e.full_name)}" data-cur="${e.profile_id || ''}">${e.account ? 'App: ' + esc(e.account) : 'Link app account'}</button></td>
+      <td>${esc(e.code)}</td><td><b>${esc(e.full_name)}</b> <button type="button" class="lnk small" data-act="hrStaffEdit" data-id="${e.id}">Edit</button><div class="small mut">${esc(e.position || '')}${e.active ? '' : ' · inactive'}${e.pin_set ? '' : ' · no PIN'}</div><button type="button" class="lnk small" data-act="schLink" data-id="${e.id}" data-name="${esc(e.full_name)}" data-cur="${e.profile_id || ''}">${e.account ? 'App: ' + esc(e.account) : 'Link app account'}</button></td>
       <td><select name="pay_basis">${opt('daily', 'Daily', p.pay_basis !== 'monthly')}${opt('monthly', 'Monthly', p.pay_basis === 'monthly')}</select></td>
       <td class="n"><input name="daily_rate" type="number" min="0" step="0.01" inputmode="decimal" value="${p.daily_rate ?? ''}" class="${p.daily_rate || p.monthly_rate ? '' : 'need'}"></td>
       <td class="n"><input name="monthly_rate" type="number" min="0" step="0.01" inputmode="decimal" value="${p.monthly_rate ?? ''}"></td>
@@ -5717,6 +5718,30 @@ async function hrStaffPage() {
       <td><button type="button" class="ghost sm" data-act="hrStaffSave" data-id="${e.id}">Save</button></td></tr>`; }).join('')}
     </tbody></table></div></section>`;
 }
+// Add a new person (gets the next staff code and shows on the time clock's PIN list) or edit name, position, code, department, active
+ACT.hrStaffEdit = el => {
+  const e = el.dataset.id ? (HR.staffList || []).find(x => x.id === el.dataset.id) : null, tr = e && document.querySelector(`tr[data-hrstaff="${e.id}"]`);
+  const dep = tr?.querySelector('[name=department]')?.value || '', hired = tr?.querySelector('[name=hired_on]')?.value || '';
+  const box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<form class="card" data-form="hrStaffSave"><div class="row"><h2>${e ? 'Edit staff' : 'Add staff'}</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <input type="hidden" name="id" value="${e?.id || ''}">
+    <label>Full name (surname, first name)<input name="name" required maxlength="80" value="${esc(e?.full_name || '')}" placeholder="e.g. Dela Cruz, Rena"></label>
+    <div class="g2"><label>Position<input name="position" maxlength="60" value="${esc(e?.position || '')}" placeholder="e.g. Cashier"></label>
+      <label>Department<input name="department" maxlength="40" list="hr-depts" value="${esc(dep)}" placeholder="e.g. Restaurant"><datalist id="hr-depts">${(HR.depts || []).map(d => `<option value="${esc(d)}">`).join('')}</datalist></label></div>
+    <div class="g2"><label>Staff code (for the time clock)<input name="code" inputmode="numeric" maxlength="6" pattern="\\d{3,6}" value="${esc(e?.code || '')}" placeholder="${e ? '' : 'Leave empty for the next free code'}"></label>
+      <label>Hired on<input name="hired" type="date" value="${hired}"></label></div>
+    ${e ? `<label class="chk"><input type="checkbox" name="active"${e.active ? ' checked' : ''}> Active (on the time clock and schedule)</label>` : ''}
+    <p class="small mut">${e ? 'Pay rate, shift and rest days stay in the table.' : 'After saving, set their PIN on the time clock (Owner / HR tab) and their pay rate in this table.'}</p>
+    <div class="row end mt"><button class="pri">${e ? 'Save' : 'Add to staff'}</button></div></form>`;
+  document.body.appendChild(box); box.addEventListener('click', ev => { if (ev.target.closest('[data-close]') || ev.target === box) box.remove(); });
+  box.querySelector('[name=name]').focus();
+};
+FORMS.hrStaffSave = async (fd, form) => {
+  const r = await db.rpc('hr_staff_save', { p_id: fd.id || null, p_name: fd.name, p_position: fd.position || '', p_department: fd.department || '', p_code: fd.code || '', p_hired: fd.hired || null,
+    p_active: fd.id ? !!form.querySelector('[name=active]')?.checked : null });
+  form.closest('.modal')?.remove(); HR.data = null;
+  toast(fd.id ? 'Saved' : `${r.name} added with staff code ${r.code}. Set their PIN on the time clock.`); refresh();
+};
 ACT.hrStaffSave = async el => {
   const tr = el.closest('tr'), v = n => tr.querySelector(`[name="${n}"]`), id = el.dataset.id;
   const row = { employee_id: id, pay_basis: v('pay_basis').value, daily_rate: v('daily_rate').value === '' ? null : num(v('daily_rate').value), monthly_rate: v('monthly_rate').value === '' ? null : num(v('monthly_rate').value),
