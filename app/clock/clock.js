@@ -252,7 +252,11 @@ async function keyPress(k) {
 function feedback(type, r) {
   const list = todayList(r.punches), now = minsOf(r.at), name = firstName(r.name);
   const lastOf = k => [...list].reverse().find(p => p.type === k && new Date(p.at) <= new Date(r.at) && p.at !== r.at);
-  if (type === 'IN') return { kind: 'ok', text: name + ': ' + t('flexStart', { t: fmt12(now + SHIFT_MIN) }) };
+  if (type === 'IN') {
+    if (r.late_min > 0) return r.in_grace ? { kind: 'warn', text: name + ': ' + t('grace', { n: r.late_min, g: r.grace_min }) }
+                                          : { kind: 'bad', text: name + ': ' + t('lateIn', { n: r.late_min, s: r.start }) };
+    return { kind: 'ok', text: name + ': ' + t('flexStart', { t: fmt12(now + SHIFT_MIN) }) };
+  }
   if (type === 'BRK_IN' || type === 'LUNCH_IN') {
     const what = type === 'BRK_IN' ? 'break' : 'lunch', start = lastOf(type === 'BRK_IN' ? 'BRK_OUT' : 'LUNCH_OUT');
     if (!start) return { kind: '', text: name + ': ' + t('recorded') };
