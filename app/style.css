@@ -1840,3 +1840,10 @@ html.night .sch-dept,html.night .sch-t td:first-child{background:var(--card)}htm
 @media print{.menu-tg{display:none}}
 .pk-tabs{gap:8px;flex-wrap:wrap}.pk-tabs .seg{margin:0}
 .ot-act{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}.ot-act label{margin:0;width:110px}.ot-act input{padding:8px}
+/* Payroll → Activity */
+.qa-i{display:flex;gap:14px;padding:12px 0;border-top:1px solid var(--line)}.qa-i:first-of-type{border-top:0}
+.qa-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.qa-ph{width:84px;height:84px;flex:none;border-radius:10px;overflow:hidden;background:#eef0f4;display:flex;align-items:center;justify-content:center;text-align:center;font-size:11.5px;color:#6b7385;cursor:zoom-in}
+.qa-ph.sm{width:56px;height:56px}.qa-ph img{width:100%;height:100%;object-fit:cover}
+.qa-btn{gap:6px;flex-wrap:wrap;margin-top:4px}.qa-i.rev{opacity:.75}
+.hr-cut select{margin-left:auto;max-width:260px}

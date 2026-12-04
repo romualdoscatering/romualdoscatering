@@ -5569,7 +5569,7 @@ async function hrLoad(c) {
   return { S, staff, prof, hol, cas, caPaid, others, runs, run, lines, fixes: fBy, punches: pBy, ctx };
 }
 const hrTotals = lines => ['gross', 'sss', 'ph', 'pagibig', 'tax', 'caAmt', 'otherAmt', 'ded', 'net', 'regPay', 'otPay', 'nightPay', 'holPay'].reduce((o, k) => (o[k] = r2(lines.reduce((t, l) => t + num(l[k]), 0)), o), {});
-const hrTabs = on => `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['', 'Cut-off'], ['fix', 'Corrections'], ['ot', 'Overtime'], ['staff', 'Staff pay'], ['ded', 'Cash advances'], ['settings', 'Settings']].map(([k, l]) => `<a class="${on === k ? 'on' : ''}" href="#/hr${k ? '/' + k : ''}">${l}</a>`).join('')}</div></div>`;
+const hrTabs = on => `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['', 'Cut-off'], ['fix', 'Corrections'], ['ot', 'Overtime'], ['act', 'Activity'], ['staff', 'Staff pay'], ['ded', 'Cash advances'], ['settings', 'Settings']].map(([k, l]) => `<a class="${on === k ? 'on' : ''}" href="#/hr${k ? '/' + k : ''}">${l}</a>`).join('')}</div></div>`;
 // Overtime to approve: reasons from staff; approving pays it (hr_days.ot_approved_min), declining keeps it unpaid
 async function hrOtPage(at) {
   const c = cutoffOf(/^\d{4}-\d\d-\d\d$/.test(at || '') ? at : today()), prev = cutoffShift(c, -1), next = cutoffShift(c, 1);
@@ -5586,6 +5586,44 @@ async function hrOtPage(at) {
       ${pend.length ? `<div class="list">${pend.map(item).join('')}</div>` : '<p class="small mut">Nothing waiting.</p>'}</section>
     ${done.length ? `<section class="card"><h2>Decided</h2><div class="list">${done.map(item).join('')}</div></section>` : ''}`;
 }
+// Questionable activity on the time clock: owner + HR review each item (Looks fine / Note), photos to check faces
+const QA_KIND = { photo: 'No photo', buddy: 'Same device, two people', pin: 'Wrong PIN', dayoff: 'In on a day off', leave: 'In while on leave', inactive: 'Inactive staff',
+  early: 'Very early time-in', night: 'Late-night punch', noout: 'No time-out', late: 'Late 3+ times', break: 'Break / lunch', requests: 'Many missed-punch requests', ot: 'Overtime, no reason' };
+async function hrActPage(at, kindF) {
+  const c = cutoffOf(/^\d{4}-\d\d-\d\d$/.test(at || '') ? at : today()), prev = cutoffShift(c, -1), next = cutoffShift(c, 1);
+  let L; try { L = await db.rpc('hr_activity', { p_from: c.start, p_to: c.end }); }
+  catch (e) { if (/hr_activity|function/i.test(e.message)) return `${hrTabs('act')}<div class="card"><p>Activity needs the latest database update (SQL 66).</p></div>`; throw e; }
+  const kinds = [...new Set(L.map(i => i.kind))], show = L.filter(i => !kindF || i.kind === kindF), open = show.filter(i => !i.review), seen = show.filter(i => i.review);
+  const byDay = {}; open.forEach(i => (byDay[i.day] ||= []).push(i));
+  const card = i => `<div class="qa-i ${i.level}${i.review ? ' rev' : ''}">${i.punch ? `<div class="qa-ph" data-qaphoto="${i.punch}">${i.has_photo ? '<span>Loading photo…</span>' : '<span>No photo</span>'}</div>` : ''}
+      <div class="qa-b"><div><b>${esc(i.name)}</b> <span class="small mut">${esc(i.code || '')}</span> ${chip(QA_KIND[i.kind] || i.kind, i.level === 'bad' ? 'bad' : 'warn')}</div>
+        <div>${esc(i.text)}</div>${i.extra?.other_punch ? `<div class="qa-ph sm" data-qaphoto="${i.extra.other_punch}"><span>…</span></div>` : ''}
+        ${i.review ? `<div class="small mut">${i.review.status === 'ok' ? 'Looks fine' : 'Note: ' + esc(i.review.note || '')} · ${esc(i.review.by || '')}, ${esc(ago(i.review.at))} <button type="button" class="lnk small" data-act="qaRev" data-key="${esc(i.key)}" data-st="clear">Undo</button></div>`
+          : `<div class="row qa-btn"><button type="button" class="ghost sm" data-act="qaRev" data-key="${esc(i.key)}" data-st="ok">Looks fine</button><button type="button" class="ghost sm" data-act="qaRev" data-key="${esc(i.key)}" data-st="note">Note / incident</button></div>`}</div></div>`;
+  setTimeout(qaPhotos, 50);
+  return `${hrTabs('act')}<div class="row hr-cut"><a class="btn ghost" href="#/hr/act/${prev.end}">‹</a><div><b>${cutoffName(c)}</b><div class="small mut">${open.length} to look at · ${seen.length} reviewed</div></div><a class="btn ghost" href="#/hr/act/${next.start}">›</a>
+      <select data-qakind="${c.end}"><option value="">All kinds (${L.length})</option>${kinds.map(k => opt(k, `${QA_KIND[k] || k} (${L.filter(i => i.kind === k).length})`, k === kindF)).join('')}</select></div>
+    <p class="small mut">Things on the time clock worth a second look. Check each one and mark it <b>Looks fine</b>, or write a note for an incident report. HR gets a poke at 9 AM when there are new ones.</p>
+    ${open.length ? Object.entries(byDay).map(([d, l]) => `<section class="card"><h2>${esc(fmtD(d))}</h2>${l.map(card).join('')}</section>`).join('') : '<div class="card mut">Nothing new to look at.</div>'}
+    ${seen.length ? `<details class="card"><summary><b>Reviewed (${seen.length})</b></summary>${seen.map(card).join('')}</details>` : ''}`;
+}
+async function qaPhotos() {
+  for (const el of document.querySelectorAll('[data-qaphoto]')) {
+    if (el.dataset.done) continue; el.dataset.done = 1;
+    try {
+      const src = await db.rpc('hr_punch_photo', { p_punch: +el.dataset.qaphoto });
+      if (src) { const u = /^(data:|https?:)/.test(src) ? src : 'data:image/jpeg;base64,' + src; el.innerHTML = `<img src="${esc(u)}" alt="Punch photo" loading="lazy">`; el.onclick = () => window.open(u, '_blank'); }
+      else el.innerHTML = '<span>No photo</span>';
+    } catch (e) { el.innerHTML = '<span>Photo not available</span>'; }
+  }
+}
+ACT.qaRev = async el => {
+  let note = '';
+  if (el.dataset.st === 'note') { note = prompt('What happened? (saved with your name and the time)'); if (!note) return; }
+  await db.rpc('hr_activity_review', { p_key: el.dataset.key, p_status: el.dataset.st, p_note: note });
+  toast(el.dataset.st === 'clear' ? 'Back on the list' : 'Saved'); refresh();
+};
+document.addEventListener('change', e => { const s = e.target.closest('[data-qakind]'); if (s) location.hash = `#/hr/act/${s.dataset.qakind}${s.value ? '/' + s.value : ''}`; });
 ACT.hrOt = async el => {
   const ok = !!el.dataset.ok, hrs = num(document.querySelector(`[data-othrs="${el.dataset.id}"]`)?.value);
   const note = ok ? '' : (prompt('Reason for declining (optional, the staff member sees it):') ?? null);
@@ -5601,6 +5639,7 @@ routes.hr = async arg => {
   if (tab === 'staff') return hrStaffPage();
   if (tab === 'fix') return hrReqPage();
   if (tab === 'ot') return hrOtPage(a1);
+  if (tab === 'act') return hrActPage(a1, a2);
   if (tab === 'ded') return hrDedPage(a1);
   if (tab === 'settings') return hrSettingsPage();
   if (tab === 'p') return hrPersonPage(a1, a2);
