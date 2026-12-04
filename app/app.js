@@ -778,7 +778,7 @@ routes['c/event'] = async id => {
     </div><div class="row end">${can('catering', 'manager', 'finance') && ev.status === 'done' ? `<button type="button" class="ghost" data-act="closeEvent" data-id="${ev.id}">Close event (releases leftover stock)</button>` : ''}<button class="pri">Save</button></div></form></details>` : ''}
 
   ${canEdit ? sheetForm(ev, client) : ''}
-  ${ev.ops_id ? `<p class="small mut" style="margin:0 0 8px">Moved from /ops${ev.sheet?.ops_ref ? ' (' + esc(ev.sheet.ops_ref) + ')' : ''} from /ops. Billing and payments are kept here in the app.</p>` : ''}
+  ${ev.ops_id ? `<p class="small mut" style="margin:0 0 8px">Moved from /ops${ev.sheet?.ops_ref ? ' (' + esc(ev.sheet.ops_ref) + ')' : ''}. Billing and payments are kept here in the app.</p>` : ''}
   ${ev.booking_id || ev.sheet?.website_ref ? `<div class="alert info"><b>From a website inquiry</b>${ev.sheet?.website_ref ? ' (' + esc(ev.sheet.website_ref) + ')' : ''} · <a href="#/c/inquiry/${ev.booking_id}">see what the client sent</a>${ev.sheet?.date_missing ? '<br><b>The client gave no date</b> — a date two weeks ahead was used; set the real one under Edit details.' : ''}${ev.sheet?.notes ? `<br>Client notes: ${esc(ev.sheet.notes)}` : ''}${num(ev.sheet?.estimate?.total) ? `<br>Estimate shown to the client: ${peso(ev.sheet.estimate.total)}` : ''}</div>` : ''}
   ${afterCard(ev, check)}
   ${xfers.length ? `<section class="card"><div class="row"><h2>Food from the restaurant kitchen</h2><span class="sp"></span>${canSeeCost() ? `<b>${peso(xfers.reduce((a, m) => a + (m.kind === 'from_catering' ? -1 : 1) * kmVal(m), 0))}</b>` : ''}</div>
