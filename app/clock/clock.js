@@ -385,12 +385,15 @@ async function route(v) {
   if (VIEW === 'hr' && v !== 'hr') await hrSignOut();
   VIEW = v;
   document.querySelectorAll('section.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
-  document.querySelectorAll('nav.tabs a').forEach(a => a.setAttribute('aria-current', a.dataset.view === v ? 'page' : 'false'));
+  document.querySelectorAll('nav.tabs a[data-view]').forEach(a => a.setAttribute('aria-current', a.dataset.view === v ? 'page' : 'false'));
   window.scrollTo(0, 0);
   if (v === 'hr') { if (OWNER) hrHome(); else hrLogin(); }
   if (v === 'kiosk') resetKiosk();
+  toAppLink();
 }
-document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); location.hash = '#' + a.dataset.view; }));
+document.querySelectorAll('nav.tabs a[data-view]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); location.hash = '#' + a.dataset.view; }));
+// Back to the staff app: always on the Owner / HR tab and on devices that aren't a registered clock; hidden on the clock screen of the reception tablet so staff stay on it
+function toAppLink() { const l = $('toApp'); if (l) l.hidden = VIEW === 'kiosk' && K.registered; }
 window.addEventListener('hashchange', () => route(location.hash.slice(1)));
 function applyLang() {
   document.documentElement.lang = LANG === 'tl' ? 'fil' : 'en';
@@ -404,7 +407,7 @@ document.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => { LANG =
 $('versenext').onclick = newVerse;
 
 async function boot() {
-  try { const s = await rpc('kiosk_status'); K.registered = !!s.registered; K.device = s.name || ''; }
+  try { const s = await rpc('kiosk_status'); K.registered = !!s.registered; K.device = s.name || ''; toAppLink(); }
   catch (e) { K.registered = !!store.get(DEV_KEY); if (e.net) K.offline = true; }   // offline at start: trust the saved key; punches queue
   renderPad(); updateNet();
 }

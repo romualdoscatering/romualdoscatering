@@ -51,6 +51,7 @@ header.top{padding-top:max(10px,env(safe-area-inset-top)) !important;display:fle
 .brand h1{font-size:20px;font-style:italic;font-weight:500;color:#1A2C54;padding-left:12px;border-left:1px solid #E4DFC8}
 .brand span{font-size:12px;color:#5B6478;letter-spacing:.12em;text-transform:uppercase;font-weight:600}
 nav.tabs{display:flex;gap:6px;flex-wrap:wrap}
+nav.tabs a.toapp{border-color:#d9cfb8;color:#5b6474}
 nav.tabs a{padding:8px 14px;border-radius:999px;color:#1A2C54;text-decoration:none;font-weight:600;font-size:15px;border:1px solid transparent}
 nav.tabs a[aria-current="page"]{background:#1A2C54;color:#ffffff}
 nav.tabs a:not([aria-current="page"]){border-color:#D9D2B8}
@@ -208,6 +209,7 @@ table.list th{font-weight:600;color:var(--muted)}
       <a href="#kiosk" data-view="kiosk" data-i18n="tabClock">Clock-in</a>
       <a href="#hr" data-view="hr">Owner / HR</a>
       <a href="#guide" data-view="guide" data-i18n="tabGuide">Staff Guide</a>
+      <a href="/app/" id="toApp" class="toapp" hidden>‹ Staff app</a>
     </nav>
     <div class="lang" role="group" aria-label="Language"><button data-lang="en" aria-pressed="true">English</button><button data-lang="tl" aria-pressed="false">Tagalog</button></div>
   </div>
@@ -235,7 +237,7 @@ table.list th{font-weight:600;color:var(--muted)}
 </main>
 <div class="toast" id="toast" role="status"></div>
 <script src="../config.js?v=1796100100"></script>
-<script src="strings.js?v=1796500100"></script>
-<script type="module" src="clock.js?v=1796500100"></script>
+<script src="strings.js?v=1796500200"></script>
+<script type="module" src="clock.js?v=1796500200"></script>
 </body>
 </html>
