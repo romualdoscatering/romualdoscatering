@@ -92,7 +92,7 @@ Deno.serve(async (req) => {
     for (const k of (pend ?? []) as any[]) {
       const to = (k.to ?? []) as string[]; if (!to.length) continue;
       const { data: ps } = await db.from("push_subs").select("endpoint, p256dh, auth").in("user_id", to);
-      const payload = JSON.stringify({ title: (k.from ? k.from + " · " : "") + (String(k.body).startsWith("Confirmed") ? "Booking confirmed" : /^(Tomorrow|Today): /.test(String(k.body)) ? "Event reminder" : String(k.body).startsWith("Reservation") ? "Reservation reminder" : "New poke"),
+      const payload = JSON.stringify({ title: (k.from ? k.from + " · " : "") + (String(k.body).startsWith("Confirmed") ? "Booking confirmed" : /^(Tomorrow|Today): |^Event \d/.test(String(k.body)) ? "Event reminder" : String(k.body).startsWith("Food ready by") ? "Kitchen reminder" : String(k.body).startsWith("Reservation") ? "Reservation reminder" : "New poke"),
         body: String(k.body).slice(0, 220), tag: "poke-" + k.id, url: "./#/pokes" });
       await Promise.all((ps ?? []).map(async (s: any) => {
         try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 60 * 60 * 12, urgency: "high" }); teamSent++; }
