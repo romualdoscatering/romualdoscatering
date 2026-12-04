@@ -6408,7 +6408,7 @@ routes.pokes = async arg => {
   return `<div class="row"><h1>Pokes</h1><span class="sp"></span>${compose ? '' : '<a class="btn pri" href="#/pokes/new">＋ New poke</a>'}</div>
   <p class="mut small" style="margin-top:-4px">Quick notes to a person or a team. They pop up on their home screen and phone.</p>
   ${compose ? pokeForm(people, preTo) : ''}
-  ${compose ? '' : `<div class="seg">${tabs.map(([k, l]) => `<a href="#/pokes${k === 'in' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
+  ${compose ? '' : `<div class="row pk-tabs"><div class="seg">${tabs.map(([k, l]) => `<a href="#/pokes${k === 'in' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><span class="sp"></span>${tab === 'in' && nOpen > 1 ? `<button type="button" class="ghost sm" data-act="pokeAllDone">✓ Mark all ${nOpen} done</button>` : ''}</div>
   <div class="pk-list mt">${lists[tab].length ? lists[tab].map(p => pokeCard(p, tab)).join('') : `<div class="card mut">${tab === 'in' ? 'No pokes for you.' : tab === 'sent' ? "You haven't sent any pokes in the last 14 days." : 'No pokes in the last 7 days.'}</div>`}</div>
   ${await pushCard(d)}`}`;
 };
@@ -6484,6 +6484,15 @@ FORMS.sendPoke = async (f, form) => {
   const id = await db.rpc('send_poke', { p_to: to, p_teams: teams.length ? teams : null, p_body: f.body, p_due: f.due ? new Date(f.due).toISOString() : null, p_urgent: !!f.urgent, p_label: label });
   db.edge(PUSH_FN, { poke_id: id });   // phone notifications; the poke is already saved even if this fails
   toast('Poke sent to ' + label); go('#/pokes/sent');
+};
+// Mark every open poke for me done at once (no phone notice to the senders for each one; they see it in the app)
+ACT.pokeAllDone = async el => {
+  const d = await db.rpc('my_pokes'), open = d.inbox.filter(p => !p.done_at && !p.cancelled_at);
+  if (!open.length) return refresh();
+  if (!confirm(`Mark all ${open.length} pokes as done?`)) return;
+  el.disabled = true; el.textContent = 'Working…';
+  let n = 0; for (const p of open) { try { await db.rpc('poke_done', { p_poke: p.id, p_reply: '' }); n++; } catch (e) {} }
+  toast(`${n} poke${n === 1 ? '' : 's'} marked done`); pokePoll(); refresh();
 };
 ACT.pokeDone = async el => { await db.rpc('poke_done', { p_poke: el.dataset.id, p_reply: '' }); db.edge(PUSH_FN, { poke_id: el.dataset.id, event: 'done' }); toast('Marked done — the sender is told'); pokePoll(); refresh(); };
 ACT.pokeReply = async el => { const r = prompt('Reply (it also marks the poke done):'); if (r == null) return; await db.rpc('poke_done', { p_poke: el.dataset.id, p_reply: r }); db.edge(PUSH_FN, { poke_id: el.dataset.id, event: 'done' }); toast('Reply sent'); pokePoll(); refresh(); };

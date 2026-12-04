@@ -1838,3 +1838,4 @@ html.night .sch-dept,html.night .sch-t td:first-child{background:var(--card)}htm
 .menu-sum i{font-style:normal;color:var(--mut)}
 @media (max-width:560px){.menu-sum>div{grid-template-columns:1fr;gap:2px}}
 @media print{.menu-tg{display:none}}
+.pk-tabs{gap:8px;flex-wrap:wrap}.pk-tabs .seg{margin:0}
