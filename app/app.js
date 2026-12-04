@@ -6422,21 +6422,23 @@ async function homePokes() {
       : `<div class="hp-empty"><div><b>All clear</b><small>No endorsements waiting for you.</small></div></div>`}</section>`;
 }
 routes.pokes = async arg => {
-  const tab = arg === 'sent' || arg === 'all' || arg === 'done' ? arg : 'in', compose = (arg || '').startsWith('new'), preTo = (arg || '').split('~')[1] || '';
+  const tab = ['sent', 'all', 'done', 'auto'].includes(arg) ? arg : 'in', compose = (arg || '').startsWith('new'), preTo = (arg || '').split('~')[1] || '';
   const [d, people] = await Promise.all([db.rpc('my_pokes'), compose ? db.rpc('poke_people') : null]);
   // For me = still open; Done = ones I've finished (or that were taken back), newest first
   const doneL = d.inbox.filter(p => p.done_at || p.cancelled_at).sort((a, b) => String(b.done_at || b.cancelled_at).localeCompare(String(a.done_at || a.cancelled_at)));
-  const lists = { in: d.inbox.filter(p => !p.done_at && !p.cancelled_at), done: doneL, sent: d.sent, all: d.all || [] }, nOpen = lists.in.length;
-  if (tab === 'in' && !compose) setTimeout(() => pokesSeen(d.inbox), 800);
+  // Messages = notes from a person; Updates = bookings, reminders and other automatic notices
+  const open = d.inbox.filter(p => !p.done_at && !p.cancelled_at);
+  const lists = { in: open.filter(p => !pokeIsAuto(p)), auto: open.filter(pokeIsAuto), done: doneL, sent: d.sent, all: d.all || [] }, nOpen = lists[tab === 'auto' ? 'auto' : 'in'].length;
+  if ((tab === 'in' || tab === 'auto') && !compose) setTimeout(() => pokesSeen(lists[tab]), 800);
   if (compose) setTimeout(() => { const f = $('form[data-form="sendPoke"]'); if (f) pkSummary(f); }, 0);
   const nNews = pokeNews(d.sent).length;
   if (tab === 'sent' && nNews) setTimeout(() => db.rpc('poke_sent_seen').then(pokePoll).catch(() => {}), 1500);
-  const tabs = [['in', `For me${nOpen ? ' (' + nOpen + ')' : ''}`], ['done', 'Done'], ['sent', `Sent${nNews ? ' (' + nNews + ' new)' : ''}`], ...(d.overseer ? [['all', 'All pokes']] : [])];
+  const tabs = [['in', `Messages${lists.in.length ? ' (' + lists.in.length + ')' : ''}`], ['auto', `Updates${lists.auto.length ? ' (' + lists.auto.length + ')' : ''}`], ['done', 'Done'], ['sent', `Sent${nNews ? ' (' + nNews + ' new)' : ''}`], ...(d.overseer ? [['all', 'All pokes']] : [])];
   return `<div class="row"><h1>Pokes</h1><span class="sp"></span>${compose ? '' : '<a class="btn pri" href="#/pokes/new">＋ New poke</a>'}</div>
   <p class="mut small" style="margin-top:-4px">Quick notes to a person or a team. They pop up on their home screen and phone.</p>
   ${compose ? pokeForm(people, preTo) : ''}
-  ${compose ? '' : `<div class="row pk-tabs"><div class="seg">${tabs.map(([k, l]) => `<a href="#/pokes${k === 'in' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><span class="sp"></span>${tab === 'in' && nOpen > 1 ? `<button type="button" class="ghost sm" data-act="pokeAllDone">✓ Mark all ${nOpen} done</button>` : ''}</div>
-  <div class="pk-list mt">${lists[tab].length ? lists[tab].map(p => pokeCard(p, tab === 'done' ? 'in' : tab)).join('') : `<div class="card mut">${tab === 'in' ? 'All caught up. Finished pokes are under Done.' : tab === 'done' ? 'Nothing marked done in the last 14 days.' : tab === 'sent' ? "You haven't sent any pokes in the last 14 days." : 'No pokes in the last 7 days.'}</div>`}</div>
+  ${compose ? '' : `<div class="row pk-tabs"><div class="seg">${tabs.map(([k, l]) => `<a href="#/pokes${k === 'in' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><span class="sp"></span>${(tab === 'in' || tab === 'auto') && nOpen > 1 ? `<button type="button" class="ghost sm" data-act="pokeAllDone" data-auto="${tab === 'auto' ? 1 : 0}">✓ Mark all ${nOpen} done</button>` : ''}</div>
+  <div class="pk-list mt">${lists[tab].length ? lists[tab].map(p => pokeCard(p, tab === 'done' || tab === 'auto' ? 'in' : tab)).join('') : `<div class="card mut">${tab === 'in' ? 'No messages waiting. Finished pokes are under Done.' : tab === 'auto' ? 'No updates waiting. Booking and reminder notices show up here.' : tab === 'done' ? 'Nothing marked done in the last 14 days.' : tab === 'sent' ? "You haven't sent any pokes in the last 14 days." : 'No pokes in the last 7 days.'}</div>`}</div>
   ${await pushCard(d)}`}`;
 };
 function pokeTeams(people) {
@@ -6512,9 +6514,12 @@ FORMS.sendPoke = async (f, form) => {
   db.edge(PUSH_FN, { poke_id: id });   // phone notifications; the poke is already saved even if this fails
   toast('Poke sent to ' + label); go('#/pokes/sent');
 };
+// Automatic notices (booking confirmed, event/kitchen/reservation reminders, after-event checks, HR and schedule answers)
+const POKE_AUTO_TO = new Set(['Kitchen', 'Restaurant team', 'Schedule', 'You', 'HR', 'On-call + managers']);
+const pokeIsAuto = p => POKE_AUTO_TO.has(p.to_label) || /^(Confirmed|Event \d|Food ready by|Reservation |Today: |Tomorrow: |After-event check|Still no after-event|Your (leave|time-in|schedule)|Schedule swap)/.test(String(p.body || ''));
 // Mark every open poke for me done at once (no phone notice to the senders for each one; they see it in the app)
 ACT.pokeAllDone = async el => {
-  const d = await db.rpc('my_pokes'), open = d.inbox.filter(p => !p.done_at && !p.cancelled_at);
+  const d = await db.rpc('my_pokes'), auto = el.dataset.auto === '1', open = d.inbox.filter(p => !p.done_at && !p.cancelled_at && pokeIsAuto(p) === auto);
   if (!open.length) return refresh();
   if (!confirm(`Mark all ${open.length} pokes as done?`)) return;
   el.disabled = true; el.textContent = 'Working…';
