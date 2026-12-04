@@ -1839,3 +1839,4 @@ html.night .sch-dept,html.night .sch-t td:first-child{background:var(--card)}htm
 @media (max-width:560px){.menu-sum>div{grid-template-columns:1fr;gap:2px}}
 @media print{.menu-tg{display:none}}
 .pk-tabs{gap:8px;flex-wrap:wrap}.pk-tabs .seg{margin:0}
+.ot-act{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}.ot-act label{margin:0;width:110px}.ot-act input{padding:8px}

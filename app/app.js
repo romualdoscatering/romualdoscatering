@@ -5569,7 +5569,30 @@ async function hrLoad(c) {
   return { S, staff, prof, hol, cas, caPaid, others, runs, run, lines, fixes: fBy, punches: pBy, ctx };
 }
 const hrTotals = lines => ['gross', 'sss', 'ph', 'pagibig', 'tax', 'caAmt', 'otherAmt', 'ded', 'net', 'regPay', 'otPay', 'nightPay', 'holPay'].reduce((o, k) => (o[k] = r2(lines.reduce((t, l) => t + num(l[k]), 0)), o), {});
-const hrTabs = on => `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['', 'Cut-off'], ['fix', 'Corrections'], ['staff', 'Staff pay'], ['ded', 'Cash advances'], ['settings', 'Settings']].map(([k, l]) => `<a class="${on === k ? 'on' : ''}" href="#/hr${k ? '/' + k : ''}">${l}</a>`).join('')}</div></div>`;
+const hrTabs = on => `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['', 'Cut-off'], ['fix', 'Corrections'], ['ot', 'Overtime'], ['staff', 'Staff pay'], ['ded', 'Cash advances'], ['settings', 'Settings']].map(([k, l]) => `<a class="${on === k ? 'on' : ''}" href="#/hr${k ? '/' + k : ''}">${l}</a>`).join('')}</div></div>`;
+// Overtime to approve: reasons from staff; approving pays it (hr_days.ot_approved_min), declining keeps it unpaid
+async function hrOtPage(at) {
+  const c = cutoffOf(/^\d{4}-\d\d-\d\d$/.test(at || '') ? at : today()), prev = cutoffShift(c, -1), next = cutoffShift(c, 1);
+  let L; try { L = await db.rpc('hr_ot_requests', { p_from: c.start, p_to: c.end }); }
+  catch (e) { if (/hr_ot_requests|function/i.test(e.message)) return `${hrTabs('ot')}<div class="card"><p>Overtime needs the latest database update (SQL 65).</p></div>`; throw e; }
+  const pend = L.filter(o => o.status === 'pending'), done = L.filter(o => o.status !== 'pending');
+  const item = o => `<div class="li ot-li"><div class="li-main"><div><b>${esc(o.name)}</b> <span class="small mut">${esc(o.code || '')}</span> · ${esc(fmtD(o.day))} · <b>${hrsTxt(o.minutes)} h</b> past the shift</div>
+      <div class="small">${o.reason ? 'Reason: ' + esc(o.reason) + (o.asked_by ? ' · asked by ' + esc(o.asked_by) : '') : '<span class="bad-t">No reason given yet</span>'}</div>
+      ${o.status === 'pending' ? '' : `<div class="small mut">${o.status === 'approved' ? 'Approved ' + hrsTxt(o.approved_min) + ' h' : 'Not approved'}${o.decided_by ? ' by ' + esc(o.decided_by) : ''}${o.hr_note ? ' · ' + esc(o.hr_note) : ''}</div>`}</div>
+    ${o.status === 'pending' ? `<div class="ot-act"><label class="small">Hours to pay<input type="number" step="0.5" min="0" value="${hrsTxt(o.minutes) || 0}" data-othrs="${o.id}"></label>
+      <button type="button" class="pri sm" data-act="hrOt" data-id="${o.id}" data-ok="1">Approve</button><button type="button" class="ghost sm" data-act="hrOt" data-id="${o.id}">Decline</button></div>` : chip(o.status === 'approved' ? 'Approved' : 'Not approved', o.status === 'approved' ? 'ok' : 'bad')}</div>`;
+  return `${hrTabs('ot')}<div class="row hr-cut"><a class="btn ghost" href="#/hr/ot/${prev.end}">‹</a><div><b>${cutoffName(c)}</b><div class="small mut">Pay day ${fmtD(c.pay)}</div></div><a class="btn ghost" href="#/hr/ot/${next.start}">›</a></div>
+    <section class="card"><h2>Overtime to approve</h2><p class="small mut">Staff get an alert when they stay one overtime block past their shift, and give a reason here. Overtime with no decision is not paid.</p>
+      ${pend.length ? `<div class="list">${pend.map(item).join('')}</div>` : '<p class="small mut">Nothing waiting.</p>'}</section>
+    ${done.length ? `<section class="card"><h2>Decided</h2><div class="list">${done.map(item).join('')}</div></section>` : ''}`;
+}
+ACT.hrOt = async el => {
+  const ok = !!el.dataset.ok, hrs = num(document.querySelector(`[data-othrs="${el.dataset.id}"]`)?.value);
+  const note = ok ? '' : (prompt('Reason for declining (optional, the staff member sees it):') ?? null);
+  if (note === null) return;
+  await db.rpc('hr_ot_decide', { p_id: +el.dataset.id, p_ok: ok, p_minutes: ok ? Math.round(hrs * 60) : 0, p_note: note || '' });
+  toast(ok ? 'Approved. It is now in the payroll.' : 'Declined. The overtime stays unpaid.'); HR.data = null; refresh();
+};
 const flagCls = l => l === 'bad' ? 'bad-t' : l === 'info' ? 'mut' : 'warn-t';
 routes.hr = async arg => {
   if (!hrCan()) return '<div class="card">Payroll is for the owner and the Finance role.</div>';
@@ -5577,6 +5600,7 @@ routes.hr = async arg => {
   try { await db.select('hr_settings', { limit: 1 }); } catch (e) { return `${hrTabs('')}<div class="card"><p>Payroll needs the latest database update (SQL 35).</p></div>`; }
   if (tab === 'staff') return hrStaffPage();
   if (tab === 'fix') return hrReqPage();
+  if (tab === 'ot') return hrOtPage(a1);
   if (tab === 'ded') return hrDedPage(a1);
   if (tab === 'settings') return hrSettingsPage();
   if (tab === 'p') return hrPersonPage(a1, a2);
@@ -5895,7 +5919,7 @@ const PUNCH_L = { in: 'Time in', out: 'Time out', break_out: 'Break start', brea
 const clkOf = x => x ? schT(mnlParts(x)[1]) : '';
 async function teamTime(arg) {
   const c = /^\d{4}-\d\d-\d\d$/.test(arg || '') ? cutoffOf(arg) : cutoffOf(today());
-  let D; try { D = await db.rpc('my_attendance', { p_from: c.start, p_to: c.end }); }
+  let D, OT = []; try { [D, OT] = await Promise.all([db.rpc('my_attendance', { p_from: c.start, p_to: c.end }), db.rpc('my_ot').catch(() => null)]); }
   catch (e) { if (/my_attendance|function/i.test(e.message)) return '<div class="card"><h2>My attendance</h2><p>This needs the latest database update (SQL 56).</p></div>'; throw e; }
   const back = '<a class="lnk" href="#/team">‹ Team &amp; HR</a>';
   if (!D.linked) return `${back}<h1>My attendance</h1><div class="card"><p>Your app account isn't linked to your name on the time clock yet, so your attendance can't show here. Ask HR to link it (Payroll → Staff pay).</p></div>`;
@@ -5907,6 +5931,16 @@ async function teamTime(arg) {
   const missing = days.filter(r => (r.in && !r.out) || (!r.in && r.out) || /On hold|Paid by schedule/.test(r.status || ''));
   const reqs = D.requests || [], pend = reqs.filter(r => r.status === 'pending');
   const prev = cutoffShift(c, -1), next = cutoffShift(c, 1);
+  // Overtime: days worked past the shift (from the punches) plus any alert or reason on file
+  const otBy = Object.fromEntries((OT || []).map(o => [o.day, o]));
+  const otDays = [...new Set([...days.filter(r => r.otExtra > 0).map(r => r.d), ...(OT || []).filter(o => o.day >= c.start && o.day <= c.end).map(o => o.day)])].sort().reverse();
+  const otMin = d => otBy[d]?.minutes ?? (days.find(r => r.d === d)?.otExtra || 0);
+  const otCard = OT === null ? '' : otDays.length ? `<section class="card" id="my-ot"><h2>Overtime</h2><p class="small mut">Overtime is paid only after HR approves it. Give a short reason for each day, and who asked you to stay if someone did.</p>
+      <div class="list">${otDays.map(d => { const o = otBy[d], stt = o?.status || 'none';
+        return `<div class="li"><div class="li-main"><b>${esc(fmtD(d))} · ${hrsTxt(otMin(d))} h past your shift</b>
+          <div class="small">${o?.reason ? 'Reason: ' + esc(o.reason) + (o.asked_by ? ' · asked by ' + esc(o.asked_by) : '') : '<span class="warn-t">No reason yet</span>'}${o?.hr_note ? ` · HR: ${esc(o.hr_note)}` : ''}</div></div>
+          ${chip(stt === 'approved' ? `Approved ${hrsTxt(o.approved_min)} h` : stt === 'declined' ? 'Not approved' : o?.reason ? 'Waiting for HR' : 'Needs a reason', stt === 'approved' ? 'ok' : stt === 'declined' ? 'bad' : o?.reason ? 'warn' : 'bad')}
+          ${stt === 'approved' || stt === 'declined' ? '' : `<button type="button" class="${o?.reason ? 'ghost' : 'pri'} sm" data-act="myOtReason" data-day="${d}">${o?.reason ? 'Edit' : 'Add reason'}</button>`}</div>`; }).join('')}</div></section>` : '';
   const st = r => r.status === 'Absent' ? ['Absent', 'bad'] : r.status === 'Rest day' ? ['Day off', 'mut'] : (r.in && !r.out) ? ['No time out', 'bad'] : (!r.in && r.out) ? ['No time in', 'bad']
     : r.status === 'Paid by schedule' || r.status === 'On hold' ? ['Missing punch', 'bad'] : r.late ? [`${r.late} min late`, 'warn'] : r.in ? ['On time', 'ok'] : [r.status || '', 'mut'];
   const row = r => { const [t, cls] = st(r), sc = sched[D.emp.id]?.[r.d], shift = sc?.kind === 'off' ? 'Off' : (sc?.start_at || D.prof?.shift_start) ? schT((sc?.start_at || D.prof.shift_start).slice(0, 5)) : '';
@@ -5920,12 +5954,29 @@ async function teamTime(arg) {
     <div class="tm-k at-k"><div><b>${L.daysWorked}</b><span>days worked</span></div><div class="${L.lateCount ? 'warn' : ''}"><b>${L.lateCount}</b><span>late (${L.late} min)</span></div>
       <div class="${L.absent ? 'bad' : ''}"><b>${L.absent}</b><span>absent</span></div><div class="${missing.length ? 'bad' : ''}"><b>${missing.length}</b><span>missing punch</span></div><div><b>${pend.length}</b><span>reports waiting</span></div></div>
     ${missing.length ? `<p class="alert warn small">Missing punches can hold up or reduce your pay. Tap <b>Report</b> on the day so HR can fix it.</p>` : ''}
+    ${otCard}
     <section class="card"><h2>Day by day</h2>${days.length ? `<div class="at-list">${days.slice().reverse().map(row).join('')}</div>` : '<p class="small mut">Nothing yet in this cut-off.</p>'}</section>
     ${reqs.length ? `<section class="card"><h2>My missed-punch reports</h2><div class="list">${reqs.map(q => `<div class="li"><div class="li-main"><b>${esc(PUNCH_L[q.kind] || q.kind)} · ${esc(fmtD(q.work_date))} · ${esc(schT(String(q.at_time).slice(0, 5)))}</b><span class="mut small">${esc(q.reason)}${q.decision_note ? ' · HR: ' + esc(q.decision_note) : ''}</span></div>
         ${chip({ pending: 'Waiting for HR', approved: 'Approved', rejected: 'Not approved', declined: 'Not approved', cancelled: 'Cancelled' }[q.status] || q.status, { pending: 'warn', approved: 'ok', rejected: 'bad', declined: 'bad', cancelled: 'mut' }[q.status])}
         ${q.status === 'pending' ? `<button type="button" class="ghost sm" data-act="myPunchCancel" data-id="${q.id}">Cancel</button>` : ''}</div>`).join('')}</div></section>` : ''}
     <p class="small mut">Late minutes count from your shift start after the ${num(S.grace_min) || 0}-minute grace period. Pay amounts are on your payslip.</p>`;
 }
+ACT.myOtReason = async el => {
+  const day = el.dataset.day, o = ((await db.rpc('my_ot').catch(() => [])) || []).find(x => x.day === day) || {};
+  const box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<form class="card" data-form="myOtReason"><div class="row"><h2>Overtime reason</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <p class="small mut">${esc(fmtD(day))}. HR reads this before approving the overtime. You can change it until HR decides.</p>
+    <input type="hidden" name="day" value="${day}">
+    <label>Why did you work past your shift?<textarea name="reason" rows="3" minlength="10" maxlength="300" required placeholder="e.g. Stayed to finish plating for the 7 PM event">${esc(o.reason || '')}</textarea></label>
+    <label>Who asked you to stay (optional)<input name="asked_by" maxlength="80" value="${esc(o.asked_by || '')}" placeholder="e.g. Chef JP"></label>
+    <div class="row end mt"><button class="pri">Send to HR</button></div></form>`;
+  document.body.appendChild(box); box.addEventListener('click', ev => { if (ev.target.closest('[data-close]') || ev.target === box) box.remove(); });
+  box.querySelector('[name=reason]').focus();
+};
+FORMS.myOtReason = async (fd, form) => {
+  await db.rpc('my_ot_save', { p_day: fd.day, p_reason: fd.reason, p_asked_by: fd.asked_by || '' });
+  form.closest('.modal')?.remove(); toast('Sent to HR. You\'ll get a poke with the answer.'); refresh();
+};
 ACT.myPunchReq = el => {
   const day = el.dataset.day || today(), kind = el.dataset.kind || 'out';
   const box = document.createElement('div'); box.className = 'modal';
@@ -6385,7 +6436,7 @@ function pokeCard(p, mode) {
   const allDone = p.recipients && p.recipients.every(r => r.done_at);
   const acts = p.cancelled_at ? `<span class="chip mut">Taken back</span>`
     : mode === 'in' ? (p.done_at ? `<span class="chip ok">Done ${ago(p.done_at)}</span>${p.reply ? ` <span class="small mut">“${esc(p.reply)}”</span>` : ''} <button class="lnk" data-act="pokeUndo" data-id="${p.id}">Undo</button>`
-        : `<button class="pri" data-act="pokeDone" data-id="${p.id}">✓ Done</button><button class="ghost" data-act="pokeReply" data-id="${p.id}">Reply</button><button class="lnk" data-act="pokeToTask" data-poke="${esc(JSON.stringify({ id: p.id, body: p.body, due: p.due_at }))}">＋ My tasks</button>`)
+        : `${/^You are past your shift end/.test(p.body || '') ? `<a class="btn pri" href="#/team/time">Add overtime reason</a>` : ''}<button class="pri" data-act="pokeDone" data-id="${p.id}">✓ Done</button><button class="ghost" data-act="pokeReply" data-id="${p.id}">Reply</button><button class="lnk" data-act="pokeToTask" data-poke="${esc(JSON.stringify({ id: p.id, body: p.body, due: p.due_at }))}">＋ My tasks</button>`)
     : (allDone ? '<span class="chip ok">All done</span>' : '') + (p.event_id && member('catering') ? `<a class="small" href="#/c/event/${p.event_id}">Open event →</a>` : '')
       + ((mode === 'sent' || isAdmin()) && !allDone ? `<button class="lnk pk-back" data-act="pokeCancel" data-id="${p.id}">Take back</button>` : '');
   const face = av(mode === 'sent' ? S.me.id : p.from_user, mode === 'sent' ? S.me.full_name : p.from_full || p.from_name, 'sm');
@@ -6516,7 +6567,7 @@ FORMS.sendPoke = async (f, form) => {
 };
 // Automatic notices (booking confirmed, event/kitchen/reservation reminders, after-event checks, HR and schedule answers)
 const POKE_AUTO_TO = new Set(['Kitchen', 'Restaurant team', 'Schedule', 'You', 'HR', 'On-call + managers']);
-const pokeIsAuto = p => POKE_AUTO_TO.has(p.to_label) || /^(Confirmed|Event \d|Food ready by|Reservation |Today: |Tomorrow: |After-event check|Still no after-event|Your (leave|time-in|schedule)|Schedule swap)/.test(String(p.body || ''));
+const pokeIsAuto = p => POKE_AUTO_TO.has(p.to_label) || /^(You are past your shift end|Your overtime|Confirmed|Event \d|Food ready by|Reservation |Today: |Tomorrow: |After-event check|Still no after-event|Your (leave|time-in|schedule)|Schedule swap)/.test(String(p.body || ''));
 // Mark every open poke for me done at once (no phone notice to the senders for each one; they see it in the app)
 ACT.pokeAllDone = async el => {
   const d = await db.rpc('my_pokes'), auto = el.dataset.auto === '1', open = d.inbox.filter(p => !p.done_at && !p.cancelled_at && pokeIsAuto(p) === auto);
