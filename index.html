@@ -1335,6 +1335,7 @@ function customSummary(){
     <div class="line"><span>Guests</span><span>${paxVal()} pax</span></div>
     <div class="line"><span>Dishes selected</span><span>${e.items.length}</span></div>
     <ol>${e.items.map(i=>`<li>${esc(i.dish)} <small>· ${esc(COURSES[i.cat])}${i.tier==="premium"?" · Premium":""}${i.tier==="request"?" · <b style=\"color:var(--custard)\">special request</b> · est.":""} · ${peso(i.perHead)}</small> <button class="chip" style="padding:0 6px;font-size:11px;background:transparent;color:#fff;border-color:rgba(255,255,255,.3)" data-ck="${esc(i.tier+"|"+i.cat+"|"+i.dish)}" aria-label="Remove ${esc(i.dish)}">✕</button></li>`).join("")||"<li style='list-style:none;margin-left:-18px;opacity:.7'>Tap dishes to add them</li>"}</ol>
+    ${e.items.length>1?`<button type="button" class="chip" data-clear-custom style="background:transparent;color:#fff;border-color:rgba(255,255,255,.35);font-size:12.5px;padding:4px 12px;margin:2px 0 4px">↺ Start over</button>`:""}
     <div class="total">
       <div class="line"><span>Rice & softdrinks</span><span>${e.items.length?peso(e.base):"—"}/head</span></div>
       <div class="line"><span>Your dishes</span><span>${peso(e.dishes)}/head</span></div>
@@ -2965,6 +2966,7 @@ function bind(){
   const cp=$("#chefPick",v); if(cp) cp.onchange=()=>{state.chefPick=cp.checked;keepScroll(render)};
   v.querySelectorAll("[data-tier]").forEach(b=>b.onclick=()=>{state.customTier=b.dataset.tier;keepScroll(render)});
   v.querySelectorAll("[data-ck]").forEach(b=>b.onclick=()=>{const k=b.dataset.ck;state.custom.has(k)?state.custom.delete(k):state.custom.add(k);keepScroll(render)});
+  bindSummaryRemove();
   const addReq=cat=>{const el=v.querySelector(`[data-rq="${cat}"]`);const d=String(el?.value||"").replace(/[|<>]/g," ").replace(/\s+/g," ").trim().slice(0,80);if(!d)return el?.focus();
     const mine=[...state.custom].filter(k=>k.startsWith("request|"+cat+"|"));if(mine.length>=REQ_MAX){toast(`Up to ${REQ_MAX} requests per course — tell us more in the notes.`);return}
     const onList=["standard","premium"].map(t=>(MENU[t][cat]||[]).find(x=>x.toLowerCase()===d.toLowerCase())&&t).find(Boolean);
@@ -3000,7 +3002,8 @@ function refreshEstimates(){
   const eb=document.querySelector(".est-bar");if(eb)eb.outerHTML=estBar();
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-tosum]")){const s=document.querySelector(".summary");if(s)s.scrollIntoView({behavior:"smooth",block:"start"})}});
-function bindSummaryRemove(){document.querySelectorAll(".summary [data-ck]").forEach(b=>b.onclick=()=>{state.custom.delete(b.dataset.ck);keepScroll(render)})}
+function bindSummaryRemove(){document.querySelectorAll(".summary [data-ck]").forEach(b=>b.onclick=()=>{state.custom.delete(b.dataset.ck);keepScroll(render)});
+  document.querySelectorAll(".summary [data-clear-custom]").forEach(b=>b.onclick=()=>{const n=state.custom.size;if(!n)return;if(!confirm(`Remove all ${n} dishes and start over? Your guest count and details stay.`))return;state.custom=new Set();keepScroll(render);toast("Cleared. Pick your dishes again.")})}
 
 /* ============ SUBMIT ============ */
 function buildInquiry(){
