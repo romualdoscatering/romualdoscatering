@@ -543,7 +543,7 @@ routes['c/events'] = async arg => {
    ${ev.length ? (tab === 'upcoming' ? [['Today', ev.filter(e => e.event_date === t)], ['Tomorrow', ev.filter(e => e.event_date === addDays(t, 1))], ['Upcoming', ev.filter(e => e.event_date > addDays(t, 1))]] : [['', ev]])
       .filter(([h, g]) => g.length || h === 'Today').map(([h, g]) => `${h ? `<h2 class="ev-grp">${h} <span class="evb-n">${g.length}</span></h2>` : ''}${g.length ? `<div class="list">${g.map(e => `<a class="li" href="#/c/event/${e.id}"><div class="li-date"><b>${esc(fmtD(e.event_date).split(',')[0])}</b><span>${esc(fmtD(e.event_date).split(',').slice(1).join(','))}</span></div>
       <div class="li-main"><b>${esc(evClient(e, cl[e.client_id]))}</b><span class="mut small">${evSub(e, cl[e.client_id]) ? esc(evSub(e, cl[e.client_id])) + ' · ' : ''}${esc(e.ref)} · ${KIND[e.kind]}${e.pax ? ' · ' + e.pax + ' guests' : ''}${e.serve_time ? ' · ' + fmtClock(e.serve_time) : ''}${e.venue ? ' · ' + esc(e.venue) : ''}</span></div>
-      <span class="li-act"><span class="li-st">${['partial', 'paid', 'over'].includes(MM[e.id]?.status) ? payChip(MM[e.id]) : ''}${chip(EVENT_STATUS[e.status], statusTone(e.status))}</span><button class="pdf sm" data-act="evPdf" data-id="${e.id}" title="Print the event sheet">PDF</button>${delEvBtn({ ...e, _name: evClient(e, cl[e.client_id]) }, '') || '<span class="x-ph"></span>'}</span></a>`).join('')}</div>` : '<div class="empty small">No events today.</div>'}`).join('') : '<div class="empty">No events here.</div>'}`;
+      <span class="li-act"><span class="li-st">${['partial', 'paid', 'over'].includes(MM[e.id]?.status) ? payChip(MM[e.id]) : ''}${chip(EVENT_STATUS[e.status], statusTone(e.status))}</span><button class="pdf sm" data-act="evPdf" data-id="${e.id}" title="Print the event sheet">PDF</button>${member('catering') ? `<button class="pdf sm" data-act="kitchenPdf" data-id="${e.id}" title="Kitchen sheet: what to cook, times and reminders">Kitchen</button>` : ''}${delEvBtn({ ...e, _name: evClient(e, cl[e.client_id]) }, '') || '<span class="x-ph"></span>'}</span></a>`).join('')}</div>` : '<div class="empty small">No events today.</div>'}`).join('') : '<div class="empty">No events here.</div>'}`;
 };
 
 
@@ -757,7 +757,7 @@ routes['c/event'] = async id => {
   const margin = cost && ev.contract_price ? num(ev.contract_price) - num(cost.total_cost) : null;
   return `${evBar(ev, client)}<div class="row"><a href="#/c/events" class="back">‹ Events</a></div>
   <div id="evlive"></div>
-  <div class="row" id="evhead"><h1>${esc(evClient(ev, client))}</h1>${canEdit && ev.status !== 'closed' ? `<label class="st-pick tone-${statusTone(ev.status) || 'plain'}" title="Change the status"><span class="sr">Status</span><select data-evstatus="${ev.id}">${Object.entries(EVENT_STATUS).filter(([k]) => k !== 'closed').map(([k, l]) => opt(k, l, ev.status === k)).join('')}</select></label>` : chip(EVENT_STATUS[ev.status], statusTone(ev.status))}<span class="sp"></span>${doneBtn(ev, 'lg')}<button class="pdf lg" data-act="evPdf" data-id="${ev.id}" title="Print the one-page event sheet: works at any status, for the team's hard copy">Print event sheet (PDF)</button>${member('catering') ? `<button class="pdf lg" data-act="kitchenPdf" data-id="${ev.id}" title="Internal sheet for the kitchen: times, checks, what to prepare, borrowing and ingredients">Kitchen sheet</button>` : ''}</div>
+  <div class="row" id="evhead"><h1>${esc(evClient(ev, client))}</h1>${canEdit && ev.status !== 'closed' ? `<label class="st-pick tone-${statusTone(ev.status) || 'plain'}" title="Change the status"><span class="sr">Status</span><select data-evstatus="${ev.id}">${Object.entries(EVENT_STATUS).filter(([k]) => k !== 'closed').map(([k, l]) => opt(k, l, ev.status === k)).join('')}</select></label>` : chip(EVENT_STATUS[ev.status], statusTone(ev.status))}<span class="sp"></span>${doneBtn(ev, 'lg')}<button class="pdf lg" data-act="evPdf" data-id="${ev.id}" title="Print the one-page event sheet: works at any status, for the team's hard copy">Print event sheet (PDF)</button>${member('catering') ? `<button class="pdf lg" data-act="kitchenPdf" data-id="${ev.id}" title="Internal sheet for the kitchen: what to cook, times and reminders">Kitchen sheet (PDF)</button>` : ''}</div>
   ${evHero(ev, client)}
   ${await evAssist(ev, client, { menu, prs, run: runTeam() && goesOut(ev) ? (await db.rpc('runs_for', { p_date: ev.event_date }).catch(() => [])).find(r => r.id === ev.id) : null })}
   ${changedLine(ev, names)}
@@ -1053,89 +1053,104 @@ async function kitchenData(id) {
   const [menu, client, kl, req, bd, bw, cfg, tr, same] = await Promise.all([
     db.select('event_menu', { eq: { event_id: id }, order: [['sort'], ['course']] }),
     ev.client_id ? db.select('clients', { eq: { id: ev.client_id } }).then(r => r[0]).catch(() => null) : null,
-    db.rpc('event_kitchen_lines', { p_event: id }).catch(e => { if (/event_kitchen_lines/.test(e.message)) return null; throw e; }),
+    db.select('course_rules').catch(() => []),
     db.rpc('event_requirements', { p_event: id }).catch(() => null),
     db.rpc('borrow_dishes', { p_event: id }).catch(() => []),
     db.select('dish_borrows', { eq: { event_id: id }, order: [['id']] }).catch(() => []),
     appCfg(), db.select('event_travel', { eq: { event_id: id } }).then(r => r[0]).catch(() => null),
     db.select('events', { cols: 'id,ref,pax,kind,kitchen,status', eq: { event_date: ev.event_date } }).catch(() => [])]);
-  return { ev, menu, client, kl, req, bd, bw, cfg, tr, same: same.filter(x => x.id !== id && x.status !== 'cancelled') };
+  // portions per menu line, the same rule purchasing uses (menu_line_servings), and the recipe's batch size
+  const ids = [...new Set(menu.map(m => m.dish_id).filter(Boolean))];
+  const recs = ids.length ? await db.select('recipes', { cols: 'dish_id,batch_serves,status', in: { dish_id: ids } }).catch(() => []) : [];
+  const rec = Object.fromEntries(recs.map(r => [r.dish_id, r])), share = Object.fromEntries((kl || []).map(c => [c.course, num(c.share)]));
+  const lines = menu.map(m => {
+    const serv = m.servings != null ? num(m.servings) : m.qty != null && m.dish_id ? num(m.qty) * num(S.dishById[m.dish_id]?.tray_serves || 10)
+      : m.qty != null && m.pack_id ? num(m.qty) : num(ev.pax) * (share[m.course] ?? 1);
+    const r = rec[m.dish_id];
+    return { line_id: m.id, servings: serv, recipe_status: m.pack_id ? 'pack' : !m.dish_id ? 'typed' : r ? r.status : 'none', batch_serves: r ? num(r.batch_serves) : null };
+  });
+  return { ev, menu, client, kl: lines, req, bd, bw, cfg, tr, same: same.filter(x => x.id !== id && x.status !== 'cancelled') };
 }
 function kitchenSheetHtml(D) {
   const { ev, menu, client, req, bd, bw, cfg, tr } = D, d = ev.sheet || {}, k = ev.kind;
   const KL = Object.fromEntries((D.kl || []).map(x => [x.line_id, x]));
   const name = m => m.dish_id ? S.dishById[m.dish_id]?.name : m.pack_id ? (S.packs.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : m.custom_name;
-  const who = client?.name || d.client || ev.title || 'Event', plan = sendOff(ev, tr, cfg), out = goesOut(ev);
-  const fT = x => x ? clk(x) : '—', today0 = today();
-  // ---- reminders: facts and options for the team to weigh (not orders). Order: allergy, timing, borrowing, stock, menu, other ----
-  const rem = [], add = (grp, t, hi) => { if (!rem.some(r => r.t === t)) rem.push({ grp, t, hi }); };
+  const who = client?.name || d.client || ev.title || 'Event', plan = sendOff(ev, tr, cfg), out = goesOut(ev), today0 = today();
+  const fulfil = d.fulfil || (k === 'buffet' ? 'Buffet' : 'Pick-up');
+  const ago = dt => { const n = Math.round((new Date(today0) - new Date(dt)) / 864e5); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; };
+  // ---- reminders: one bold word, then a short plain sentence. Facts and options; the team decides. ----
+  const rem = [], add = (grp, key, t, hi) => { if (!rem.some(r => r.key === key && r.t === t)) rem.push({ grp, key, t, hi }); };
   const G = { allergy: 0, time: 1, borrow: 2, stock: 3, menu: 4, other: 5 };
-  if (d.allergy) add('allergy', `Allergy / dietary: ${d.allergy}`, true);
-  if (plan?.leave) add('time', `Jump-off ${clk(plan.leave)}${plan.mins ? ` (${plan.mins} min drive${plan.source === 'google' ? ', Google Maps' : ', estimate'})` : ''}. Food ready and loading by ${clk(plan.load)}.`);
-  if (plan?.leave && +mnlParts(plan.leave)[1].slice(0, 2) < 5) add('time', 'Early start: the crew, the van and whoever opens the kitchen should know.');
-  if (plan?.mins >= 120) add('time', 'Out of town: no time clock there, so HR flags the crew\'s days in Payroll (Out of town). Spare fuel, ice, serving tools and a few extra portions may help.');
+  if (d.allergy) add('allergy', 'Allergy', d.allergy, true);
+  if (plan?.leave) add('time', 'Leave', `${clk(plan.leave)}.${plan.mins ? ` The drive is ${plan.mins} minutes.` : ''} Food ready and loading by ${clk(plan.load)}.`);
+  if (plan?.leave && +mnlParts(plan.leave)[1].slice(0, 2) < 5) add('time', 'Early start', 'Tell the crew and the driver. Someone must open the kitchen.');
+  if (plan?.mins >= 120) add('time', 'Out of town', 'No time clock there. HR records the crew\'s days. Bring spare fuel, ice, serving tools and a few extra servings.');
   const readyAt = plan?.load || plan?.ready, gapH = readyAt && plan?.serve ? (plan.serve - readyAt) / 36e5 : 0;
-  if (gapH > 4) add('time', `Food is ready ${gapH.toFixed(1)} hours before serving: hot holding or reheating at the venue may be needed.`);
-  if (!ev.serve_time) add('time', `No ${k === 'buffet' ? 'serving' : out ? 'delivery' : 'pick-up'} time set yet.`);
-  if (out && plan?.badPin) add('time', `The venue pin is ${plan.badPin} km away, so the times above may be off.`);
-  else if (out && plan && !plan.pinned) add('time', 'Venue not pinned on the map: the drive time is an estimate.');
+  if (gapH > 4) add('time', `Food waits ${Math.round(gapH)} hours`, 'Keep it hot, or reheat at the venue.');
+  if (!ev.serve_time) add('time', 'No time yet', 'Ask the event specialist for the serving time.');
+  if (out && plan?.badPin) add('time', 'Check the pin', 'The venue pin on the map looks wrong. The times above may be off.');
+  else if (out && plan && !plan.pinned) add('time', 'No map pin', 'The drive time is a guess.');
   const bwBy = {}; bw.forEach(b => bwBy[b.dish_id] = b);
   bd.forEach(x => {
-    const age = x.counted_on ? Math.round((new Date(today0) - new Date(x.counted_on)) / 864e5) : null, b = bwBy[x.dish_id], cnt = x.counted_on ? ` (counted ${fmtD(x.counted_on)}${age > 1 ? `, ${age} days ago` : ''})` : '';
-    if (b?.status === 'handed_over') add('borrow', `${x.name}: ${fq(b.handed_qty || b.qty)} received from the restaurant.`);
-    else if (b?.status === 'set_aside') add('borrow', `${x.name}: the restaurant set aside ${fq(b.qty)}.`);
-    else if (b?.status === 'asked') add('borrow', `${x.name}: borrow request for ${fq(b.qty)} sent, waiting for the restaurant.`);
-    else if (b?.status === 'declined') add('borrow', `${x.name}: the restaurant can't lend it this time.`);
-    else if (!x.counted_on) add('borrow', `${x.name}: the restaurant makes it too, but hasn't counted it yet.`);
-    else if (num(x.has) <= 0) add('borrow', `${x.name}: the restaurant has none${cnt}.`);
-    else add('borrow', `Can borrow ${x.name} from the restaurant: they had ${fq(x.has)}${cnt}${num(x.has) < num(x.min_level) ? ', already running low' : ''}.`);
+    const b = bwBy[x.dish_id], when = x.counted_on ? ` (counted ${ago(x.counted_on)})` : '';
+    if (b?.status === 'handed_over') add('borrow', 'Received', `${fq(b.handed_qty || b.qty)} ${x.name} from the resto.`);
+    else if (b?.status === 'set_aside') add('borrow', 'Set aside', `The resto kept ${fq(b.qty)} ${x.name} for you.`);
+    else if (b?.status === 'asked') add('borrow', 'Waiting', `The resto has not answered about ${fq(b.qty)} ${x.name}.`);
+    else if (b?.status === 'declined') add('borrow', 'Resto said no', `${x.name}. Cook it.`);
+    else if (!x.counted_on) add('borrow', 'Ask the resto', `${x.name}: they have not counted it yet.`);
+    else if (num(x.has) <= 0) add('borrow', 'Resto has none', `${x.name}${when}. Cook it.`);
+    else add('borrow', `Resto has ${fq(x.has)}`, `${x.name}${when}. You can ask to borrow.`);
   });
   const short = (req || []).filter(r => num(r.to_buy) > 0).sort((a, b) => num(b.to_buy) - num(a.to_buy));
-  if (short.length) add('stock', `Running low in the store: ${short.slice(0, 6).map(r => `${r.item} (need ${fq(r.needed)} ${r.unit || ''}, have ${fq(r.free_stock)})`).join(', ')}${short.length > 6 ? ` and ${short.length - 6} more` : ''}.`);
-  if (!['confirmed', 'in_prep', 'done', 'closed'].includes(ev.status)) add('other', `Not confirmed by the client yet (${EVENT_STATUS[ev.status] || ev.status}).`);
-  if (k === 'buffet' && !ev.pax) add('menu', 'No guest count yet, so the portions are a guess.');
-  const noQty = menu.filter(m => k !== 'buffet' && !num(m.qty)); if (noQty.length) add('menu', `No quantity yet for ${noQty.map(name).join(', ')}.`);
+  if (short.length) add('stock', 'Low stock', `${short.slice(0, 6).map(r => `${r.item} (need ${fq(r.needed)} ${r.unit || ''}, have ${fq(r.free_stock)})`).join(', ')}${short.length > 6 ? `, and ${short.length - 6} more` : ''}.`);
+  if (!['confirmed', 'in_prep', 'done', 'closed'].includes(ev.status)) add('other', 'Not confirmed', 'The client has not confirmed yet.');
+  if (k === 'buffet' && !ev.pax) add('menu', 'No guest count', 'The batches are a guess.');
+  const noQty = menu.filter(m => k !== 'buffet' && !num(m.qty)); if (noQty.length) add('menu', 'No quantity', [...new Set(noQty.map(name))].join(', ') + '.');
   const seen = {}, dup = []; menu.forEach(m => { const n = (name(m) || '').toLowerCase().replace(/[^a-z0-9]/g, ''); if (n && seen[n]) dup.push(name(m)); seen[n] = 1; });
-  if (dup.length) add('menu', `Listed twice on the menu: ${[...new Set(dup)].join(', ')}.`);
-  const typed = menu.filter(m => !m.dish_id && !m.pack_id);
-  if (typed.length) add('menu', `Typed by hand, not linked to a recipe: ${[...new Set(typed.map(m => m.custom_name))].join(', ')}.`);
-  const noRec = menu.filter(m => m.dish_id && ['none', 'draft'].includes(KL[m.id]?.recipe_status));
-  if (noRec.length) add('menu', `No verified recipe yet: ${[...new Set(noRec.map(name))].join(', ')}.`);
-  if (D.same.length) add('other', `Same day: ${D.same.map(x => x.ref).join(', ')}. The Production sheet shows the whole day.`);
+  [...new Set(dup)].forEach(n => add('menu', 'On the list 2 times', `${n}. Ask if it is a mistake.`));
+  const noRec = [...new Set(menu.filter(m => !m.pack_id && ['none', 'typed'].includes(KL[m.id]?.recipe_status)).map(name))];
+  if (noRec.length) add('menu', 'No recipe yet', `${noRec.join(', ')}. Ask the head chef for the amounts.`);
+  if (D.same.length) add('other', 'Also this day', `${D.same.map(x => x.ref).join(', ')}. See the Production sheet.`);
   rem.sort((a, b) => G[a.grp] - G[b.grp]);
-  // ---- times ----
-  const times = !plan ? [] : out ? [['Food ready, start loading', plan.load], ['Leave the kitchen', plan.leave], ...(k === 'buffet' ? [['Arrive, set up', plan.arrive]] : []), [k === 'buffet' ? 'Serving' : 'Hand over', plan.serve]]
-    : [['Food ready', plan.ready], ['Pick-up', plan.serve]];
-  // ---- menu to prepare ----
-  const recTxt = { verified: 'Recipe OK', draft: 'Draft recipe', none: 'No recipe', typed: 'Typed', pack: 'Pack set' };
-  const borrowTxt = m => { const x = bd.find(y => y.dish_id === m.dish_id || (y.typed_as && y.typed_as === m.custom_name)); if (!x) return 'Cook';
-    const b = bwBy[x.dish_id]; if (b) return { asked: `Borrow ${fq(b.qty)}: asked`, set_aside: `Borrow ${fq(b.qty)}: set aside`, handed_over: `Borrowed ${fq(b.handed_qty || b.qty)}: received`, declined: 'Cook (cannot borrow)', cancelled: 'Cook' }[b.status];
-    return x.counted_on && num(x.has) > 0 ? `Cook, or borrow (restaurant has ${fq(x.has)})` : 'Cook'; };
-  const qtyTxt = m => { const L = KL[m.id];
-    if (k === 'buffet') return L ? `${fq(L.servings)} portions` : `${ev.pax || '?'} pax`;
-    const u = k === 'packs' ? 'pack' : 'tray'; return `${plural(num(m.qty) || 0, u)}${L && k === 'trays' && L.tray_serves ? `<small>≈ ${fq(L.servings)} portions</small>` : ''}`; };
-  const batchTxt = m => { const L = KL[m.id]; return L && L.batch_serves && ['verified', 'draft'].includes(L.recipe_status) ? `${fq(Math.round(num(L.servings) / num(L.batch_serves) * 10) / 10)} × recipe<small>recipe makes ${fq(L.batch_serves)}</small>` : ''; };
+  // ---- times: the leave time stands out ----
+  const times = !plan ? [] : out ? [['Food ready', plan.load], ['Leave', plan.leave, true], ...(k === 'buffet' ? [['Arrive', plan.arrive]] : []), [k === 'buffet' ? 'Serve' : 'Hand over', plan.serve]]
+    : [['Food ready', plan.ready, true], ['Pick-up', plan.serve]];
+  // ---- what to cook ----
+  const half = x => { const v = Math.ceil(x * 2) / 2, w = Math.floor(v); return (w ? w : '') + (v % 1 ? '½' : '') || '0'; };
+  const batchTxt = m => { const L = KL[m.id];
+    if (m.pack_id) return '';
+    if (!L || !L.batch_serves || ['none', 'typed'].includes(L.recipe_status)) return '<span class="nr">No recipe yet</span>';
+    const v = Math.ceil(num(L.servings) / num(L.batch_serves) * 2) / 2;
+    return `<b class="bt">${half(num(L.servings) / num(L.batch_serves))}</b> ${v > 1 ? 'batches' : 'batch'}<small>1 batch = ${fq(L.batch_serves)} servings</small>`; };
+  const srcTxt = m => { const x = bd.find(y => y.dish_id === m.dish_id || (y.typed_as && y.typed_as === m.custom_name)); const b = x && bwBy[x.dish_id];
+    if (!b || b.status === 'cancelled' || b.status === 'declined') return 'Cook';
+    return { asked: `Borrow ${fq(b.qty)} from resto: waiting`, set_aside: `Borrow ${fq(b.qty)} from resto: set aside`, handed_over: `Got ${fq(b.handed_qty || b.qty)} from resto` }[b.status] || 'Cook'; };
+  const unit = k === 'packs' ? 'Packs' : 'Trays', showQty = k !== 'buffet';
+  const keyOf = m => (name(m) || '').toLowerCase().replace(/[^a-z0-9]/g, ''), twice = new Set(dup.map(n => (n || '').toLowerCase().replace(/[^a-z0-9]/g, '')));
+  const isBorrow = m => { const x = bd.find(y => y.dish_id === m.dish_id || (y.typed_as && y.typed_as === m.custom_name)); const b = x && bwBy[x.dish_id]; return !!b && ['asked', 'set_aside', 'handed_over'].includes(b.status); };
+  const noR = m => !m.pack_id && ['none', 'typed'].includes(KL[m.id]?.recipe_status);
+  const cnt = { dishes: menu.length, borrow: menu.filter(isBorrow).length, norec: menu.filter(noR).length, notes: menu.filter(m => m.note).length, twice: menu.filter(m => twice.has(keyOf(m))).length };
+  const summary = [[`${cnt.dishes} dish${cnt.dishes === 1 ? '' : 'es'}`, ''], cnt.borrow && [`${cnt.borrow} to borrow`, 'bw'], cnt.norec && [`${cnt.norec} without recipe`, 'nr'], cnt.notes && [`${cnt.notes} with notes`, 'nt'], cnt.twice && [`${cnt.twice} listed twice`, 'nr']].filter(Boolean);
   const courses = COURSES.concat(['Other']).map(c => [c, sortMenu(menu.filter(m => c === 'Other' ? !COURSES.includes(m.course) : m.course === c))]).filter(([, l]) => l.length);
+  const cols = showQty ? 6 : 5;
   const reqRows = (req || []).slice().sort((a, b) => num(b.to_buy) - num(a.to_buy) || a.item.localeCompare(b.item));
-  const notCounted = [...new Set(menu.filter(m => !m.pack_id && (!m.dish_id || KL[m.id]?.recipe_status !== 'verified')).map(name))];
-  const fulfil = d.fulfil || (k === 'buffet' ? 'Buffet' : 'Pick-up');
   const logo = S.logoData || new URL('../assets/logo.png', location.href).href;
   const kindTxt = k === 'buffet' ? 'Buffet' : (k === 'packs' ? 'Food packs' : 'Food trays') + ' · ' + fulfil;
   return `<div class="page">
-<header><img src="${logo}" alt="Romualdo's"><div class="hd"><div class="tag">Internal · Not for the client</div><h1>Kitchen Sheet</h1><div class="who">${esc(who)}</div></div>
-<div class="meta">Ref. ${esc(ev.ref)}<br><span class="status">${esc(EVENT_STATUS[ev.status] || ev.status)}</span>${plan?.mins ? `<br>${plan.mins} min drive` : ''}</div></header>
-<div class="hero three"><div><span>Date</span><b>${esc(fmtLong(ev.event_date).replace(/, \d{4}$/, ''))}</b></div><div><span>${k === 'buffet' ? 'Guests' : 'Order'}</span><b>${k === 'buffet' ? (ev.pax ? ev.pax + ' pax' : 'Not set') : esc(kindTxt)}</b></div><div><span>${out ? 'Venue' : 'Pick-up'}</span><b class="sm">${esc(ev.venue || (out ? 'Not set' : 'Kitchen'))}</b></div></div>
-${times.length ? `<div class="times">${times.map(([l, t]) => `<div><span>${esc(l)}</span><b>${t ? fT(t) : '—'}</b></div>`).join('')}</div>` : ''}
-<section><h2>What to prepare<small>The kitchen</small></h2>
-<table class="items"><thead><tr><th class="ck"></th><th>Dish</th><th>How much</th><th>Batches</th><th>Source</th><th>Notes / specs</th></tr></thead><tbody>
-${courses.map(([c, l]) => `<tr><td class="gh" colspan="6">${esc(c)}</td></tr>${l.map(m => `<tr><td class="ck">☐</td><td><span class="d">${esc(name(m) || '')}</span><small>${esc(recTxt[KL[m.id]?.recipe_status] || '')}</small></td><td>${qtyTxt(m)}</td><td>${batchTxt(m)}</td><td>${esc(borrowTxt(m))}</td><td class="note">${esc(m.note || '')}</td></tr>`).join('')}`).join('')}
+<header><img src="${logo}" alt="Romualdo's"><div class="hd"><div class="tag">Internal · Not for the client</div><div class="kt">Kitchen Sheet</div><h1>${esc(who)}</h1></div>
+<div class="meta">Ref. ${esc(ev.ref)}<br><span class="status">${esc(EVENT_STATUS[ev.status] || ev.status)}</span></div></header>
+<div class="hero"><div><span>Date</span><b>${esc(fmtLong(ev.event_date).replace(/, \d{4}$/, ''))}</b></div><div><span>${k === 'buffet' ? 'Guests' : 'Order'}</span><b>${k === 'buffet' ? (ev.pax ? ev.pax + ' pax' : 'Not set') : esc(kindTxt)}</b></div><div><span>${out ? 'Venue' : 'Pick-up'}</span><b class="sm">${esc(ev.venue || (out ? 'Not set' : 'Kitchen'))}</b></div></div>
+${times.length ? `<div class="times">${times.map(([l, t, hi]) => `<div class="${hi ? 'hi' : ''}"><span>${esc(l)}</span><b>${t ? clk(t) : '—'}</b></div>`).join('')}</div>` : ''}
+<section><h2>What to cook<small>Tick when done</small></h2>
+<div class="sum">${summary.map(([t, c]) => `<span class="${c}">${esc(t)}</span>`).join('')}</div>
+<table class="items"><thead><tr><th class="ck"></th><th>Dish</th>${showQty ? `<th class="n">${unit}</th>` : ''}<th>Batches</th><th>From</th><th>Notes</th></tr></thead><tbody>
+${courses.map(([c, l]) => `<tr><td class="gh" colspan="${cols}">${esc(c)}</td></tr>${l.map(m => `<tr class="${[m.note ? 'has-note' : '', isBorrow(m) ? 'is-bw' : ''].join(' ')}"><td class="ck">☐</td><td><span class="d">${esc(name(m) || '')}</span>${twice.has(keyOf(m)) ? ' <span class="tg nr">2×</span>' : ''}${isBorrow(m) ? ' <span class="tg bw">Borrow</span>' : ''}</td>${showQty ? `<td class="n"><b class="bt">${fq(m.qty || 0)}</b></td>` : ''}<td>${batchTxt(m)}</td><td>${esc(srcTxt(m))}</td><td class="note">${esc(m.note || '')}</td></tr>`).join('')}`).join('')}
 </tbody></table></section>
-${rem.length ? `<section><h2>Reminders<small>For the team to decide</small></h2><ul class="rem">${rem.map(r => `<li class="${r.hi ? 'hi' : ''}">${esc(r.t)}</li>`).join('')}</ul></section>` : ''}
-${d.special || d.equip || d.staff || d.setup ? `<section><h2>For the team<small>On site</small></h2><table class="kv">${[['Special requests', d.special], ['Equipment', d.equip], ['Service staff', d.staff], ['Setup', d.setup]].filter(x => x[1]).map(([l, v]) => `<tr><th>${l}</th><td>${esc(v)}</td></tr>`).join('')}</table></section>` : ''}
-<section><h2>Ingredients<small>${req ? 'From verified recipes' : 'Not available for your role'}</small></h2>
-${req ? (reqRows.length ? `<table class="items ing"><thead><tr><th class="ck"></th><th>Ingredient</th><th class="n">Needed</th><th class="n">In the store</th><th class="n">To buy</th></tr></thead><tbody>
-${reqRows.map(r => `<tr class="${num(r.to_buy) > 0 ? 'short' : ''}"><td class="ck">☐</td><td>${esc(r.item)}</td><td class="n">${fq(r.needed)} ${esc(r.unit || '')}</td><td class="n">${fq(r.free_stock)}</td><td class="n">${num(r.to_buy) > 0 ? '<b>' + fq(r.to_buy) + '</b>' : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="mut">No ingredients worked out yet: none of the dishes has a verified recipe.</p>')
-  + (notCounted.length ? `<p class="mut">Not in this list yet (no verified recipe): ${esc(notCounted.join(', '))}. The list completes itself as recipes are encoded and verified.</p>` : '') : ''}</section>
+${rem.length ? `<section><h2>Reminders<small>Read before cooking</small></h2><ul class="rem">${rem.map(r => `<li class="${r.hi ? 'hi' : ''}"><b>${esc(r.key)}:</b> ${esc(r.t)}</li>`).join('')}</ul></section>` : ''}
+${d.special || d.equip || d.staff || d.setup ? `<section><h2>From the event team<small>On site</small></h2><table class="kv">${[['Special requests', d.special], ['Equipment', d.equip], ['Service staff', d.staff], ['Setup', d.setup]].filter(x => x[1]).map(([l, v]) => `<tr><th>${l}</th><td>${esc(v)}</td></tr>`).join('')}</table></section>` : ''}
+${req && reqRows.length ? `<section><h2>Ingredients<small>From the recipes</small></h2><table class="items ing"><thead><tr><th class="ck"></th><th>Ingredient</th><th class="n">Need</th><th class="n">In the store</th><th class="n">Buy</th></tr></thead><tbody>
+${reqRows.map(r => `<tr class="${num(r.to_buy) > 0 ? 'short' : ''}"><td class="ck">☐</td><td>${esc(r.item)}</td><td class="n">${fq(r.needed)} ${esc(r.unit || '')}</td><td class="n">${fq(r.free_stock)}</td><td class="n">${num(r.to_buy) > 0 ? '<b>' + fq(r.to_buy) + '</b>' : '—'}</td></tr>`).join('')}</tbody></table></section>`
+  : `<p class="mut">Ingredients will show here once the recipes are done.</p>`}
 <footer>Printed ${esc(new Date().toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' }))} · print again if the menu or time changes</footer>
 </div>`;
 }
@@ -1162,7 +1177,9 @@ h1{font-weight:400;font-style:italic;font-size:22pt;line-height:1.1;margin:.8mm 
 h2{font-weight:600;font-size:11.5pt;margin:0 0 1.5mm;letter-spacing:.02em;border-bottom:.8pt solid var(--rule);padding-bottom:1mm;color:var(--ink)}
 h2 small{font-family:Montserrat,Arial,sans-serif;font-weight:600;font-size:6.5pt;letter-spacing:.24em;text-transform:uppercase;color:var(--acc);margin-left:2mm}
 section{margin:0 0 4mm}
-.rem{margin:0;padding:0 0 0 4.5mm}.rem li{margin:0 0 1.3mm;padding-left:1mm;font-weight:500;break-inside:avoid}.rem li::marker{color:var(--acc)}.rem li.hi{color:var(--wine);font-weight:700}.warns{display:grid;gap:1.2mm}.w{display:flex;gap:3mm;align-items:baseline;padding:1.2mm 2.5mm;border-left:2.2pt solid var(--rule);background:#FBF9F2;break-inside:avoid}
+.kt{font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:12.5pt;color:var(--ink);margin-top:.6mm}.hd h1{font-size:23pt;margin-top:.2mm}.sum{display:flex;flex-wrap:wrap;gap:1.5mm;margin:0 0 2mm}.sum span{font-size:7.6pt;font-weight:600;border:.7pt solid var(--rule);border-radius:20px;padding:.4mm 2.6mm;color:var(--ink)}.sum .bw{border-color:var(--ink);background:var(--ink);color:#fff}.sum .nr{border-color:var(--wine);color:var(--wine)}.sum .nt{border-color:var(--acc);color:var(--acc);background:#FBF3E2}
+.items tr.has-note td{background:#FBF3E2}.items tr.is-bw td:first-child{box-shadow:inset 2pt 0 0 var(--ink)}.tg{display:inline-block;font-size:6.6pt;font-weight:700;letter-spacing:.08em;text-transform:uppercase;border-radius:3px;padding:.2mm 1.4mm;vertical-align:2px;margin-left:1mm}.tg.bw{background:var(--ink);color:#fff}.tg.nr{background:var(--wine);color:#fff}.items .d{font-size:12pt!important}.items td.n{padding-right:4mm}
+.times div.hi{background:var(--ink);border-color:var(--ink)}.times div.hi span,.times div.hi b{color:#fff}.bt{font-size:12pt;color:var(--ink)}.nr{font-size:8pt;color:var(--wine);font-weight:600}.rem li b{color:var(--ink);text-transform:uppercase;font-size:8.4pt;letter-spacing:.04em}.rem li.hi b{color:var(--wine)}.rem{margin:0;padding:0 0 0 4.5mm}.rem li{margin:0 0 1.3mm;padding-left:1mm;font-weight:500;break-inside:avoid}.rem li::marker{color:var(--acc)}.rem li.hi{color:var(--wine);font-weight:700}.warns{display:grid;gap:1.2mm}.w{display:flex;gap:3mm;align-items:baseline;padding:1.2mm 2.5mm;border-left:2.2pt solid var(--rule);background:#FBF9F2;break-inside:avoid}
 .w b{font-size:6.8pt;font-weight:700;letter-spacing:.18em;text-transform:uppercase;min-width:11mm;color:var(--lab)}.w span{font-weight:500}
 .w.bad{border-left-color:var(--wine);background:#F8EDEA}.w.bad b{color:var(--wine)}.w.warn{border-left-color:var(--acc)}.w.warn b{color:var(--acc)}.w.ok{border-left-color:#2F6B3A}.w.ok b{color:#2F6B3A}
 .items{width:100%;border-collapse:collapse;text-align:left}.items th{font-size:6.6pt;letter-spacing:.16em;text-transform:uppercase;color:var(--lab);font-weight:600;border-bottom:.8pt solid var(--rule);padding:1mm}
@@ -1176,7 +1193,7 @@ table.kv{width:100%;border-collapse:collapse}.kv th{width:31mm;text-align:left;v
 footer{margin-top:4mm;text-align:center;font-size:7pt;color:var(--lab);border-top:.8pt solid var(--rule);padding-top:2mm}
 footer{margin-top:auto}@media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{body{background:#fff}.bar{display:none}}
 </style></head><body><div class="bar"><button onclick="window.print()">Save as PDF / Print</button><button class="alt" onclick="window.close()">Close</button></div>${sheets.join('')}
-<script>function fit(){document.querySelectorAll('.page').forEach(function(p){var H=p.offsetWidth*297/210;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.5,(H-2)/h):1;p.style.zoom=z;p.style.minHeight=((H-2)/z)+'px';})}
+<script>function fit(){document.querySelectorAll('.page').forEach(function(p){var H=p.offsetWidth*297/210;p.style.zoom=1;p.style.minHeight='0';var L=H*.98,h=p.scrollHeight,z=h>L?Math.max(.5,L/h):1;p.style.zoom=z;p.style.minHeight=(L/z)+'px';})}
 window.addEventListener('beforeprint',fit);window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(function(){fit();setTimeout(function(){window.print()},400)})})<\/script></body></html>`;
 }
 async function kitchenOpen(label, ids) {
@@ -1185,7 +1202,6 @@ async function kitchenOpen(label, ids) {
   w.document.write('<!DOCTYPE html><title>Preparing…</title><body style="font:15px Arial,sans-serif;color:#1A2C54;display:grid;place-items:center;height:90vh;margin:0">Preparing the kitchen sheet…</body>');
   try {
     const [all] = await Promise.all([Promise.all(ids.map(kitchenData)), loadLogo()]);
-    if (all.some(x => !x.kl)) { w.close(); return toast('The kitchen sheet needs the latest database update (SQL 75).', true); }
     w.document.open(); w.document.write(kitchenDoc(label, all.map(kitchenSheetHtml))); w.document.close();
   } catch (e) { w.close(); throw e; }
 }
