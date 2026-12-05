@@ -2024,7 +2024,7 @@ ACT.csApply = async el => {
 };
 /* ---- Write-down sheets: blank ingredient sheets for the chefs to fill in by hand before encoding ---- */
 function writeSheetCard() {
-  return `<div class="card cs-card"><div class="row"><div><h3 style="margin:0">Write-down sheets</h3><p class="small mut" style="margin:2px 0 0">Print blank ingredient sheets, two dishes per page, for the chefs to fill in by hand before encoding. Catering is grouped from soups to desserts; restaurant follows the POS menu sections.</p></div><span class="sp"></span>
+  return `<div class="card cs-card"><div class="row"><div><h3 style="margin:0">Write-down sheets</h3><p class="small mut" style="margin:2px 0 0">Print blank ingredient sheets, four dishes per page, for the chefs to fill in by hand before encoding. Catering runs from soups to desserts; restaurant follows the POS menu sections.</p></div><span class="sp"></span>
     <button type="button" class="ghost" data-act="writeSheets" data-kind="catering">Catering, standard list</button><button type="button" class="ghost" data-act="writeSheets" data-kind="cateringAll">Catering, all dishes</button><button type="button" class="ghost" data-act="writeSheets" data-kind="restaurant">Restaurant menu</button></div></div>`;
 }
 ACT.writeSheets = async el => {
@@ -2045,24 +2045,21 @@ ACT.writeSheets = async el => {
     const n = groups.reduce((a, [, ds]) => a + ds.length, 0);
     if (!n) { w.close(); return toast(kind === 'restaurant' ? 'No dishes on the restaurant menu yet.' : 'No dishes to print.', true); }
     const tag = id => st[id] === 'verified' ? 'Recipe in the app: verified' : st[id] ? 'Recipe in the app: draft' : 'No recipe in the app yet';
-    const lines = Array.from({ length: 12 }, (_, i) => `<tr><td class="no">${i + 1}</td><td></td><td></td><td></td><td></td></tr>`).join('');
     const sheet = (d, head) => `<section class="dish"><div class="dh"><div><h2>${esc(d.name)}</h2><div class="m">${esc(head)}${d.course && !head.includes(d.course) ? ' · ' + esc(d.course) : ''} · ${tag(d.id)}</div></div><div class="cb">[ ] Encoded</div></div>
-      <div class="bt">${batch}</div>
-      <table><thead><tr><th class="no">#</th><th>Ingredient</th><th class="q">Quantity</th><th class="u">Unit</th><th>Notes (brand, cut, prep)</th></tr></thead><tbody>${lines}</tbody></table>
-      <div class="ft"><span>Written by ____________________</span><span>Date __________</span><span>Checked by ____________________</span></div></section>`;
+      <div class="bt">${batch}</div><div class="box"></div>
+      <div class="ft"><span>Written by ________________</span><span>Date ________</span></div></section>`;
     const body = groups.map(([head, ds]) => `<div class="grp"><h1 class="gh">${esc(head)} <small>${ds.length} dish${ds.length === 1 ? '' : 'es'}</small></h1>${ds.map(d => sheet(d, head)).join('')}</div>`).join('');
     w.document.open();
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Write-down sheets - ${esc(title)}</title><style>
      @page{size:A4;margin:12mm}*{box-sizing:border-box}body{font:10.5pt/1.35 Montserrat,Arial,sans-serif;color:#111;margin:0}
      .top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1.5pt solid #14213f;padding-bottom:6px;margin-bottom:10px}
      .top h1{font:italic 16pt 'Playfair Display',Georgia,serif;color:#14213f;margin:0}.top .m{font-size:9.5pt;color:#333}
-     .grp{break-before:page}.top+.grp{break-before:auto}
+     .grp{margin-top:8px}.gh{break-after:avoid}
      .gh{font-size:11pt;letter-spacing:.12em;text-transform:uppercase;color:#14213f;margin:0 0 6px}.gh small{letter-spacing:0;text-transform:none;font-weight:400;color:#333}
-     .dish{break-inside:avoid;border:1pt solid #14213f;border-radius:4px;padding:8px 10px;margin-bottom:8px;height:114mm;display:flex;flex-direction:column}
+     .dish{break-inside:avoid;padding:4px 0;margin-bottom:6px;height:54mm;display:flex;flex-direction:column}.box{flex:1;border:1pt solid #14213f;border-radius:3px}
      .dh{display:flex;justify-content:space-between;gap:10px}.dh h2{font-size:14pt;margin:0}.m{font-size:9pt;color:#333}.cb{font-size:9.5pt;white-space:nowrap}
-     .bt{font-size:9.5pt;margin:5px 0 4px}table{width:100%;border-collapse:collapse;flex:1}th{font-size:8.5pt;text-align:left;border-bottom:1pt solid #14213f;padding:2px 4px}
-     td{border-bottom:.7pt solid #555;height:6.6mm;padding:0 4px}td+td,th+th{border-left:.5pt solid #999}.no{width:7mm;text-align:center;font-size:8.5pt;color:#333}.q{width:24mm}.u{width:18mm}
-     .ft{display:flex;justify-content:space-between;font-size:9pt;margin-top:6px}
+     .dh h2{font-size:12pt}.bt{font-size:9pt;margin:2px 0 4px}
+     .ft{display:flex;gap:30px;font-size:8.5pt;margin-top:3px}
      .bar{margin:0 0 10px}@media print{.bar{display:none}}</style></head><body>
      <div class="bar"><button onclick="print()">Print</button></div>
      <div class="top"><h1>Write-down sheets: ${esc(title)}</h1><div class="m">Romualdo's · ${n} dishes · printed ${esc(new Date().toLocaleDateString('en-PH'))}</div></div>${body}</body></html>`);
