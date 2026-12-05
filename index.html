@@ -1511,7 +1511,7 @@ function viewMenu(){
   const rows=list.map((it,i)=>`<tr>
       <td style="width:36px;color:var(--muted)">${i+1}</td>
       <td><input data-mname="${i}" value="${esc(it.name)}" maxlength="100" style="width:100%;padding:7px 9px;border:1.5px solid var(--line);border-radius:6px">${formulaRate(c,it.name)?`<div style="font-size:12px;margin-top:3px;color:${formulaHeld(t,c,it.name)?"var(--wine)":"var(--muted)"}">Recipe price ${peso(formulaRate(c,it.name))}/head${formulaHeld(t,c,it.name)?" · held back, check the recipe card":""}</div>`:""}</td>
-      <td class="num"><input data-mprice="${i}" type="number" min="0" value="${esc(it.price)}" placeholder="${rate(t,c)}" style="width:96px;padding:7px 9px;border:1.5px solid var(--line);border-radius:6px;text-align:right"></td>
+      <td class="num"><input data-mprice="${i}" type="number" min="0" value="${esc(it.price)}" placeholder="${PRICE_OVERRIDE[t+"|"+c+"|"+it.name]!=null?rate(t,c):dishRate(t,c,it.name)}" style="width:96px;padding:7px 9px;border:1.5px solid var(--line);border-radius:6px;text-align:right"></td>
       <td style="white-space:nowrap"><button class="btn small ghost" data-mup="${i}" ${i===0?"disabled":""} aria-label="Move up">↑</button> <button class="btn small ghost" data-mdown="${i}" ${i===list.length-1?"disabled":""} aria-label="Move down">↓</button> <button class="btn small danger" data-mdel="${i}">Remove</button></td>
     </tr>`).join("");
   const used=PACKAGES.filter(p=>p.list===t&&p.slots.some(sl=>sl.cats.includes(c))).map(p=>p.name[0]+p.name.slice(1).toLowerCase());
@@ -1524,7 +1524,7 @@ function viewMenu(){
     <p class="hint" style="margin:4px 0 10px">${t==="standard"?"Standard":"Premium"} dishes appear in the ${used.join(" & ")} packages and in Build Your Own Menu.</p>
     <div class="chips" style="margin-bottom:16px">${courseTabs}</div>
     <h3>${esc(COURSES[c])} · ${t==="standard"?"Standard":"Premium"} list</h3>
-    <p class="hint" style="margin-top:0">Custom-menu price: leave blank to use the course rate (${peso(rate(t,c))}/head, set on Custom rates), or enter a price for this dish only.</p>
+    <p class="hint" style="margin-top:0">Custom-menu price: the grey number is what the website charges now (the dish's expected or recipe price, else the course rate of ${peso(rate(t,c))}/head). Leave it blank to keep that, or type a price to fix this dish at your own price.</p>
     <div style="overflow:auto"><table>
       <thead><tr><th>#</th><th>Dish name</th><th class="num">Custom-menu ₱/head</th><th></th></tr></thead>
       <tbody>${rows||`<tr><td colspan="4" class="empty">No dishes in this course yet.</td></tr>`}</tbody>
