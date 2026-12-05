@@ -5892,10 +5892,12 @@ ACT.hrStaffEdit = el => {
   box.querySelector('[name=name]').focus();
 };
 FORMS.hrStaffSave = async (fd, form) => {
+  const was = fd.id ? (HR.staffList || []).find(x => x.id === fd.id) : null;
+  if (was && was.pin_set && fd.code && fd.code !== was.code && !confirm(`Change ${was.full_name}'s staff code from ${was.code} to ${fd.code}?\n\nThis clears their time-clock PIN. Set a new one on the time clock (Owner / HR tab) before their next time-in.`)) return;
   const r = await db.rpc('hr_staff_save', { p_id: fd.id || null, p_name: fd.name, p_position: fd.position || '', p_department: fd.department || '', p_code: fd.code || '', p_hired: fd.hired || null,
     p_active: fd.id ? !!form.querySelector('[name=active]')?.checked : null });
   form.closest('.modal')?.remove(); HR.data = null;
-  toast(fd.id ? 'Saved' : `${r.name} added with staff code ${r.code}. Set their PIN on the time clock.`); refresh();
+  toast(r.pin_cleared ? `Code changed to ${r.code}. Set a new PIN for ${r.name} on the time clock (Owner / HR tab).` : fd.id ? 'Saved' : `${r.name} added with staff code ${r.code}. Set their PIN on the time clock.`); refresh();
 };
 ACT.hrStaffSave = async el => {
   const tr = el.closest('tr'), v = n => tr.querySelector(`[name="${n}"]`), id = el.dataset.id;

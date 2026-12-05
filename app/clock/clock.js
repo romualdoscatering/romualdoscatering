@@ -338,10 +338,10 @@ async function hrHome(note) {
   const isOwner = await rpc('is_admin').catch(() => false);
   const [devs, staff, st] = await Promise.all([
     isOwner ? c.from('kiosk_devices').select('id,name,registered_at,last_seen,revoked_at').order('registered_at').then(r => r.data || []) : [],
-    c.from('employees').select('code,full_name,pin_set_at,active').not('code', 'is', null).order('code').then(r => r.data || []),
+    c.from('employees').select('code,full_name,pin_set_at,active,locked_until,pin_fails').not('code', 'is', null).order('code').then(r => r.data || []),
     rpc('kiosk_status').catch(() => ({}))]);
   if (!isOwner && !staff.length) { await hrSignOut(); return hrLogin('Only the owner or HR (Finance) can open this.'); }
-  const noPin = staff.filter(s => s.active && !s.pin_set_at);
+  const noPin = staff.filter(s => s.active && !s.pin_set_at), isLocked = s => s.locked_until && new Date(s.locked_until) > new Date(), locked = staff.filter(s => s.active && isLocked(s));
   box.className = 'adminbox';
   box.innerHTML = `${note ? `<div class="msg ok" style="font-size:16px">${esc(note)}</div>` : ''}
     <div class="admingrid">
@@ -353,10 +353,11 @@ async function hrHome(note) {
       <h3 style="font-size:20px;margin-top:6px">All time-clock devices</h3>
       <table class="list"><tr><th>Name</th><th>Last used</th><th></th></tr>${devs.filter(d => !d.revoked_at).map(d => `<tr><td>${esc(d.name)}</td><td class="muted">${d.last_seen ? esc(new Date(d.last_seen).toLocaleString('en-PH', { timeZone: TZ })) : '—'}</td><td><button class="btn" data-rev="${d.id}">Remove</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">None yet.</td></tr>'}</table></div>` : ''}
     <div class="card adminbox"><h2 style="font-size:24px">Set a staff PIN</h2>
-      <div class="field"><label for="p-code">Staff</label><select id="p-code">${staff.filter(s => s.active).map(s => `<option value="${esc(s.code)}">${esc(s.code)} · ${esc(s.full_name)}${s.pin_set_at ? '' : ' (no PIN yet)'}</option>`).join('')}</select></div>
+      <div class="field"><label for="p-code">Staff</label><select id="p-code">${staff.filter(s => s.active).map(s => `<option value="${esc(s.code)}">${esc(s.code)} · ${esc(s.full_name)}${!s.pin_set_at ? ' (no PIN yet)' : isLocked(s) ? ' (LOCKED)' : s.pin_fails ? ` (${s.pin_fails} wrong tries)` : ''}</option>`).join('')}</select></div>
+      ${locked.length ? `<div class="msg warn" style="font-size:15px"><strong>Locked out now</strong>${esc(locked.map(x => x.code + ' ' + x.full_name).join(', '))}. Pick the name and press Unlock, or set a new PIN.</div>` : ''}
       <div class="field"><label for="p-pin">New 4-digit PIN</label><input id="p-pin" inputmode="numeric" maxlength="4" autocomplete="off"></div>
       <div class="err" id="p-err"></div>
-      <div class="row" style="justify-content:space-between"><span class="muted" style="font-size:14px">${noPin.length} staff still without a PIN</span><button class="btn primary" id="p-go">Save PIN</button></div>
+      <div class="row" style="justify-content:space-between"><span class="muted" style="font-size:14px">${noPin.length} staff still without a PIN</span><span><button class="btn" id="p-unlock">Unlock</button> <button class="btn primary" id="p-go">Save PIN</button></span></div>
       <p class="muted" style="margin:0;font-size:14px">Give the PIN privately. It is stored scrambled; nobody can read it back.</p></div>
     </div>
     <div class="row" style="justify-content:flex-start"><button class="btn" id="hrout">Sign out and back to the clock</button></div>`;
@@ -377,6 +378,11 @@ async function hrHome(note) {
   $('p-go').onclick = async () => {
     $('p-err').textContent = '';
     try { await rpc('hr_set_pin', { p_code: $('p-code').value, p_pin: $('p-pin').value }); await hrHome('PIN saved for ' + $('p-code').value + '.'); }
+    catch (e) { $('p-err').textContent = e.message; }
+  };
+  $('p-unlock').onclick = async () => {
+    $('p-err').textContent = '';
+    try { await rpc('hr_unlock_pin', { p_code: $('p-code').value }); await hrHome('Unlocked ' + $('p-code').value + '. They can use their PIN again.'); }
     catch (e) { $('p-err').textContent = e.message; }
   };
   $('hrout').onclick = () => { location.hash = '#kiosk'; };
