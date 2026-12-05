@@ -1662,7 +1662,7 @@ routes['c/recipes'] = async arg => {
   const list = S.dishes.filter(d => d.active).filter(d => tab === 'all' || (tab === 'standard' ? d.standard : tab === 'none' ? !recipes[d.id] && d.standard : recipes[d.id]?.status === tab));
   return `<h1>Dishes & recipes</h1><p class="lede">A dish's recipe lists what to buy for one batch: one large tray (10–12 guests, planned at 10), or one guest for rice, drinks and fruit. Only <b>verified</b> recipes are used for purchase requests.</p>
    <div class="seg">${tabs.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${(k === 'standard' ? isDish : tab === k) ? 'on' : ''}">${l}</a>`).join('')}</div>
-   ${tab === 'cleanup' ? await cleanupHtml() : tab === 'costing' ? costSheetCard() + (await tierCardHtml()) + costingTab(recipes, rl) : `${writeSheetCard()}<div class="seg rfil"><span class="mut small">Show</span>${filters.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><input class="search" placeholder="Search dishes…" data-filter=".dgroup .li">
+   ${tab === 'cleanup' ? await cleanupHtml() : tab === 'costing' ? costSheetCard() + (await tierCardHtml()) + costingTab(recipes, rl) : `<div class="seg rfil"><span class="mut small">Show</span>${filters.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><input class="search" placeholder="Search dishes…" data-filter=".dgroup .li">
    ${(g => g.length > 2 ? `<div class="jump">${g.map(([head], i) => `<button type="button" data-jump="g${i}">${esc(head.replace('Main · ', ''))}</button>`).join('')}</div>` : '')(dishGroups(list))}
    ${dishGroups(list).map(([head, ds], i) => `<section class="dgroup" data-group id="g${i}"><h3>${esc(head)} <span class="cnt">${ds.length}</span></h3><div class="list">${ds.map(d => `<a class="li" href="#/c/recipe/${d.id}"><div class="li-main"><b>${esc(d.name)}</b><span class="mut small">chosen ${d.times_booked}×${d.tray_price ? ' · tray ' + peso(d.tray_price) : ''}${costTag(d)}</span></div>${recipes[d.id] ? chip(recipes[d.id].status === 'verified' ? 'Verified' : 'Draft', recipes[d.id].status === 'verified' ? 'ok' : 'warn') : chip('No recipe', 'mut')}</a>`).join('')}</div></section>`).join('') || '<div class="empty">None.</div>'}`}`;
 };
@@ -2021,53 +2021,6 @@ ACT.csApply = async el => {
     toast(fails.length ? `Saved ${done}; ${fails.length} could not be saved: ${fails.slice(0, 3).join(' · ')}` : `Saved: ${P.prices.length} price${P.prices.length === 1 ? '' : 's'}, ${P.newItems.length} new ingredient${P.newItems.length === 1 ? '' : 's'}, ${P.changes.length} recipe${P.changes.length === 1 ? '' : 's'}`, !!fails.length);
     refresh();
   } catch (err) { el.disabled = false; el.textContent = 'Save these changes'; toast(err.message, true); }
-};
-/* ---- Write-down sheets: blank ingredient sheets for the chefs to fill in by hand before encoding ---- */
-function writeSheetCard() {
-  return `<div class="card cs-card"><div class="row"><div><h3 style="margin:0">Write-down sheets</h3><p class="small mut" style="margin:2px 0 0">Print blank ingredient sheets, two dishes per page, for the chefs to fill in by hand before encoding. Catering is grouped from soups to desserts; restaurant follows the POS menu sections.</p></div><span class="sp"></span>
-    <button type="button" class="ghost" data-act="writeSheets" data-kind="catering">Catering, standard list</button><button type="button" class="ghost" data-act="writeSheets" data-kind="cateringAll">Catering, all dishes</button><button type="button" class="ghost" data-act="writeSheets" data-kind="restaurant">Restaurant menu</button></div></div>`;
-}
-ACT.writeSheets = async el => {
-  const kind = el.dataset.kind, w = window.open('', '_blank');   // open now, while it still counts as a tap
-  if (!w) return toast('Allow pop-ups for romualdos.ph to print.', true);
-  w.document.write('<p style="font:14px Arial;padding:20px">Preparing the sheets…</p>');
-  try {
-    const st = Object.fromEntries((await db.select('recipes', { cols: 'dish_id,status' }).catch(() => [])).map(r => [r.dish_id, r.status]));
-    let groups, title, batch;
-    if (kind === 'restaurant') {
-      const rm = await db.select('restaurant_menu', { cols: 'dish_id,section,sort', order: [['sort']] });
-      const g = new Map(); rm.forEach(m => { const d = S.dishById[m.dish_id]; if (!d || d.active === false) return; const k = m.section || 'Others'; g.has(k) || g.set(k, []); g.get(k).push(d); });
-      groups = [...g]; title = 'Restaurant menu'; batch = 'Batch: ________ servings  ·  One serving is for ____ pax';
-    } else {
-      const list = S.dishes.filter(d => d.active && cateringDish(d) && (kind === 'cateringAll' || d.standard));
-      groups = dishGroups(list); title = kind === 'cateringAll' ? 'Catering, all dishes' : 'Catering, standard list'; batch = 'Batch: [ ] 1 large tray (12-pax measurements)   [ ] per guest   [ ] other: ________';
-    }
-    const n = groups.reduce((a, [, ds]) => a + ds.length, 0);
-    if (!n) { w.close(); return toast(kind === 'restaurant' ? 'No dishes on the restaurant menu yet.' : 'No dishes to print.', true); }
-    const tag = id => st[id] === 'verified' ? 'Recipe in the app: verified' : st[id] ? 'Recipe in the app: draft' : 'No recipe in the app yet';
-    const lines = Array.from({ length: 12 }, (_, i) => `<tr><td class="no">${i + 1}</td><td></td><td></td><td></td><td></td></tr>`).join('');
-    const sheet = (d, head) => `<section class="dish"><div class="dh"><div><h2>${esc(d.name)}</h2><div class="m">${esc(head)}${d.course && !head.includes(d.course) ? ' · ' + esc(d.course) : ''} · ${tag(d.id)}</div></div><div class="cb">[ ] Encoded</div></div>
-      <div class="bt">${batch}</div>
-      <table><thead><tr><th class="no">#</th><th>Ingredient</th><th class="q">Quantity</th><th class="u">Unit</th><th>Notes (brand, cut, prep)</th></tr></thead><tbody>${lines}</tbody></table>
-      <div class="ft"><span>Written by ____________________</span><span>Date __________</span><span>Checked by ____________________</span></div></section>`;
-    const body = groups.map(([head, ds]) => `<div class="grp"><h1 class="gh">${esc(head)} <small>${ds.length} dish${ds.length === 1 ? '' : 'es'}</small></h1>${ds.map(d => sheet(d, head)).join('')}</div>`).join('');
-    w.document.open();
-    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Write-down sheets - ${esc(title)}</title><style>
-     @page{size:A4;margin:12mm}*{box-sizing:border-box}body{font:10.5pt/1.35 Montserrat,Arial,sans-serif;color:#111;margin:0}
-     .top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1.5pt solid #14213f;padding-bottom:6px;margin-bottom:10px}
-     .top h1{font:italic 16pt 'Playfair Display',Georgia,serif;color:#14213f;margin:0}.top .m{font-size:9.5pt;color:#333}
-     .grp{break-before:page}.top+.grp{break-before:auto}
-     .gh{font-size:11pt;letter-spacing:.12em;text-transform:uppercase;color:#14213f;margin:0 0 6px}.gh small{letter-spacing:0;text-transform:none;font-weight:400;color:#333}
-     .dish{break-inside:avoid;border:1pt solid #14213f;border-radius:4px;padding:8px 10px;margin-bottom:8px;height:114mm;display:flex;flex-direction:column}
-     .dh{display:flex;justify-content:space-between;gap:10px}.dh h2{font-size:14pt;margin:0}.m{font-size:9pt;color:#333}.cb{font-size:9.5pt;white-space:nowrap}
-     .bt{font-size:9.5pt;margin:5px 0 4px}table{width:100%;border-collapse:collapse;flex:1}th{font-size:8.5pt;text-align:left;border-bottom:1pt solid #14213f;padding:2px 4px}
-     td{border-bottom:.7pt solid #555;height:6.6mm;padding:0 4px}td+td,th+th{border-left:.5pt solid #999}.no{width:7mm;text-align:center;font-size:8.5pt;color:#333}.q{width:24mm}.u{width:18mm}
-     .ft{display:flex;justify-content:space-between;font-size:9pt;margin-top:6px}
-     .bar{margin:0 0 10px}@media print{.bar{display:none}}</style></head><body>
-     <div class="bar"><button onclick="print()">Print</button></div>
-     <div class="top"><h1>Write-down sheets: ${esc(title)}</h1><div class="m">Romualdo's · ${n} dishes · printed ${esc(new Date().toLocaleDateString('en-PH'))}</div></div>${body}</body></html>`);
-    w.document.close();
-  } catch (err) { w.close(); toast(err.message, true); }
 };
 function costSheetCard() {
   return `<div class="card cs-card"><div class="row"><div><h3 style="margin:0">Costing worksheet</h3><p class="small mut" style="margin:2px 0 0">Every dish and ingredient in one Excel file: fix prices and encode recipes on a computer, then upload it back. You see every change before it is saved.</p></div><span class="sp"></span>
