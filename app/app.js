@@ -786,7 +786,7 @@ routes['c/event'] = async id => {
   <section class="card menu-card${menuSumOn() && byCourse.length ? ' sum' : ''}"><div class="row"><h2>Menu</h2><span class="sp"></span><span class="small mut">${menu.length} ${menu.length === 1 ? 'dish' : 'dishes'}${ev.kind === 'buffet' && ev.pax ? ` · buffet for ${ev.pax} guests` : ''}</span>${byCourse.length ? `<button type="button" class="ghost sm menu-tg" data-act="menuSum" aria-pressed="${menuSumOn()}">${menuSumOn() ? 'Show full menu' : 'Summary only'}</button>` : ''}</div>
    ${byCourse.length ? `<div class="menu-sum">${byCourse.map(([c, l]) => `<div><b>${esc(c)}</b><span>${sortMenu(l).map(m => esc(lineName(m)) + (m.qty ? ` <i>(${fq(m.qty)})</i>` : '')).join(', ')}</span></div>`).join('')}</div>` : ''}
    ${byCourse.length ? `<div class="menu-grid">${byCourse.map(([c, l]) => `<div class="mcourse"><div class="mc-label">${esc(c)}</div><div class="mc-items">${sortMenu(l).map(m => { const d = S.dishById[m.dish_id];
-     return `<div class="mline"><span class="mname">${esc(lineName(m))}</span>${c === 'Main' && d ? `<span class="mtag">${esc(d.category)}</span>` : ''} ${lineChip(m)}${m.note ? `<span class="mut small"> · ${esc(m.note)}</span>` : ''}<span class="sp"></span>${m.qty ? `<b>${fq(m.qty)} ${ev.kind === 'packs' ? 'packs' : 'trays'}</b>` : ''}${canMenu ? `<button class="x" title="Remove" data-act="rmMenu" data-id="${m.id}">✕</button>` : ''}</div>`; }).join('')}</div></div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
+     return `<div class="mline"><span class="mname">${esc(lineName(m))}</span>${c === 'Main' && d ? `<span class="mtag">${esc(d.category)}</span>` : ''} ${lineChip(m)}${m.note ? `<span class="mnote">${esc(m.note)}</span>` : ''}<span class="sp"></span>${canMenu ? `<button type="button" class="lnk small" data-act="menuNote" data-id="${m.id}" data-name="${esc(lineName(m) || '')}" data-note="${esc(m.note || '')}">${m.note ? 'Edit note' : 'Note'}</button>` : ''}${m.qty ? `<b>${fq(m.qty)} ${ev.kind === 'packs' ? 'packs' : 'trays'}</b>` : ''}${canMenu ? `<button class="x" title="Remove" data-act="rmMenu" data-id="${m.id}">✕</button>` : ''}</div>`; }).join('')}</div></div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
    ${canMenu ? `<div class="addbox"><div class="small"><b>Add a dish</b></div><form data-form="addMenu" data-id="${ev.id}" class="addline">
      <select name="course" aria-label="Course">${COURSES.map(c => opt(c, c, c === (S.lastCourse || 'Main'))).join('')}</select>
      ${ev.kind === 'packs' && S.packs.length ? `<select name="pack_id">${opt('', 'Dish (type below)')}${S.packs.map(p => opt(p.id, p.name)).join('')}</select>` : ''}
@@ -993,6 +993,20 @@ FORMS.returnLeft = async (f, el) => {
   toast('Leftovers returned to the catering store'); refresh();
 };
 const ACT = {};
+// A note or spec for one dish (e.g. sauce on the side, no chili): shows on the event page, the Events board and the printouts
+ACT.menuNote = el => {
+  const box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<form class="card" data-form="menuNoteSave" data-id="${el.dataset.id}"><div class="row"><h2>Note for ${esc(el.dataset.name || 'this dish')}</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <label>Specs for the kitchen<textarea name="note" rows="3" maxlength="200" placeholder="e.g. sauce on the side · no chili, kids' party · 2 skewers per pax">${esc(el.dataset.note || '')}</textarea></label>
+    <p class="small mut">Shows beside the dish on the event page, the Events board and the printed order. Leave empty to remove the note.</p>
+    <div class="row end mt"><button class="pri">Save note</button></div></form>`;
+  document.body.appendChild(box); box.addEventListener('click', ev => { if (ev.target.closest('[data-close]') || ev.target === box) box.remove(); });
+  const t = box.querySelector('textarea'); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+};
+FORMS.menuNoteSave = async (f, el) => {
+  await db.update('event_menu', { note: (f.note || '').replace(/\s+/g, ' ').trim() || null }, { id: el.dataset.id });
+  el.closest('.modal')?.remove(); toast('Note saved'); refresh();
+};
 ACT.install = () => doInstall();
 ACT.delEvent = async el => {
   const what = [el.dataset.name, el.dataset.ref].filter(Boolean).join(' · ');

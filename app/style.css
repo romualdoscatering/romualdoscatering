@@ -66,6 +66,9 @@ input.qty{width:96px;text-align:right;padding:6px 8px}
 .course{margin-bottom:6px}
 .mline{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px dashed var(--line)}
 .mline .unit{color:var(--mut);font-size:13px;min-width:40px}
+.mline .mnote{color:var(--mut);font-size:13px;font-style:italic;min-width:0}
+.mline .lnk.small{white-space:nowrap}
+@media (max-width:640px){.mline{flex-wrap:wrap}.mline .mnote{order:5;flex-basis:100%;padding-left:2px}}
 .addline{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .addline input:not(.qty),.addline select{flex:1 1 200px;width:auto}
 .addline input.qty{flex:0 0 96px}
