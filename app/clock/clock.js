@@ -365,6 +365,7 @@ async function hrHome(note) {
       <div class="row" style="justify-content:space-between"><span class="muted" style="font-size:14px">${noPin.length} staff still without a PIN</span><span><button class="btn" id="p-unlock">Unlock</button> <button class="btn primary" id="p-go">Save PIN</button></span></div>
       <p class="muted" style="margin:0;font-size:14px">Give the PIN privately. It is stored scrambled; nobody can read it back.</p></div>
     </div>
+    <div class="card" style="margin-top:14px"><h2 style="font-size:22px">Out-of-town catering</h2><p class="muted" style="margin:0 0 10px">There is no time clock at out-of-town events. Flag those days for the staff who went: the day is paid double, and overtime is paid on the base rate.</p><a class="btn" href="../#/hr/oot">Flag out-of-town days in Payroll</a></div>
     <div class="row" style="justify-content:flex-start">${KEEP ? '<button class="btn" id="hrback">Back to the clock</button> <button class="btn" id="hrout">Sign out</button>' : '<button class="btn" id="hrout">Sign out and back to the clock</button>'}</div>`;
   if ($('d-reg')) $('d-reg').onclick = async () => {
     try { const tok = await rpc('kiosk_register_device', { p_name: $('d-name').value }); store.set(DEV_KEY, tok);

@@ -192,10 +192,10 @@ function afterRender() {
 function renderShell(key) {
   requestAnimationFrame(fitHeader);
   const resPg = key === 'reservations', inRes = key.startsWith('r/') || (resPg && member('restaurant')), inCat = key.startsWith('c/') || (resPg && !inRes && member('catering'));
-  const nav = utilityOnly() ? [[P() + '/clean', 'Cleaning'], [P() + '/equipment', 'Equipment'], [P() + '/supplies', 'Supplies']] : inCat ? (waiterOnly() ? [['reservations', 'Reservations'], ['events', 'Events']] : onCallOnly() ? [['c/after', 'After-event checks'], ['c/runs', 'Runs'], ['events', 'Events board']] : driverOnly() ? [['c/runs', 'Runs'], ['events', 'Events board'], ['c/equipment', 'Equipment'], ['c/production', 'Production']] : [['c/events', 'Events'], ...(runTeam() ? [['c/runs', 'Runs']] : []), ['c/production', 'Production'], ['c/inquiries', 'Inquiries'], ...(resEditor() && !member('restaurant') ? [['reservations', 'Reservations']] : []), ['c/requests', 'Purchasing'], ['c/stock', 'Stock'], ['c/equipment', 'Equipment'], ['c/clean', 'Cleaning'], ['c/recipes', 'Recipes'], ...(can('catering', 'manager', 'finance') ? [['c/billing', 'Billing & archive']] : [])])
+  const nav = utilityOnly() ? [[P() + '/clean', 'Cleaning'], [P() + '/equipment', 'Equipment'], [P() + '/supplies', 'Supplies']] : inCat ? (waiterOnly() ? [['reservations', 'Reservations'], ['events', 'Events']] : onCallOnly() ? [['c/after', 'After-event checks'], ['c/runs', 'Runs'], ['events', 'Events board']] : driverOnly() ? [['c/runs', 'Runs'], ['events', 'Events board'], ['c/equipment', 'Equipment'], ['c/production', 'Production']] : [['c/events', 'Events'], ...(runTeam() ? [['c/runs', 'Runs']] : []), ['c/production', 'Production'], ['c/borrow', 'Borrowing'], ['c/inquiries', 'Inquiries'], ...(resEditor() && !member('restaurant') ? [['reservations', 'Reservations']] : []), ['c/requests', 'Purchasing'], ['c/stock', 'Stock'], ['c/equipment', 'Equipment'], ['c/clean', 'Cleaning'], ['c/recipes', 'Recipes'], ...(can('catering', 'manager', 'finance') ? [['c/billing', 'Billing & archive']] : [])])
     : inRes ? (waiterOnly() ? [['reservations', 'Reservations'], ['r/kitchen', '86 & running low']]
       : resFront() ? [...(can('restaurant', 'cashier', 'staff') ? [['r/pos', 'POS']] : []), ...(can('restaurant', 'cashier') ? [['r/sales', 'Sales']] : []), ['reservations', 'Reservations'], ['r/kitchen', '86 & running low'], ['r/clean', 'Cleaning'], ...(can('restaurant', 'cashier', 'staff') ? [['r/requests', 'Requests']] : [])]
-      : [['|', 'Service'], ['r/pos', 'POS'], ['r/kds', 'Kitchen screen'], ['r/sales', 'Sales'], ['reservations', 'Reservations'], ['|', 'Kitchen'], ['r/kitchen', 'Kitchen stocks'], ...(canProd() ? [['c/production', 'Production']] : []), ['r/clean', 'Cleaning'], ['|', 'Store'], ['r/requests', 'Purchasing'], ['r/stock', 'Store & par'], ['r/equipment', 'Equipment']]) : [];
+      : [['|', 'Service'], ['r/pos', 'POS'], ['r/kds', 'Kitchen screen'], ['r/sales', 'Sales'], ['reservations', 'Reservations'], ['|', 'Kitchen'], ['r/kitchen', 'Kitchen stocks'], ['r/borrow', 'Borrowing'], ...(canProd() ? [['c/production', 'Production']] : []), ['r/clean', 'Cleaning'], ['|', 'Store'], ['r/requests', 'Purchasing'], ['r/stock', 'Store & par'], ['r/equipment', 'Equipment']]) : [];
   $('#top').innerHTML = `<div class="bar"><a class="brand" href="#/"><img src="../assets/logo.png" alt="Romualdo's"><em>${inCat ? 'Catering' : inRes ? 'Restaurant' : 'Staff'}</em></a>
     <div class="who">${[['tasks', 'Tasks'], ['events', 'Events'], ['schedule', 'Schedule']].map(([k, l]) => `<a href="#/${k}" class="hn${key === k ? ' on' : ''}">${l}</a>`).join('')}<span class="bell-slot">${bellHtml()}</span>${acctMenu(key)}</div>
     ${mobileMenu(key, nav, inCat, inRes)}</div>
@@ -2595,7 +2595,13 @@ routes['r/kitchen'] = async arg => {
 async function kOut() {
   const d = today(), [rows, days] = await Promise.all([db.rpc('kitchen_sheet', { p_date: d }), db.select('kitchen_days', { cols: 'count_date,saved_by,saved_at,note', order: [['count_date', false]], limit: 1 })]);
   const last = days[0], who = last?.saved_by ? (await db.select('profiles', { cols: 'full_name', eq: { id: last.saved_by } }))[0]?.full_name : (last?.note || '').replace(/^Counted by /, '').replace(/ \(copied from \/ops\)$/, '');
-  return k86Html(rows, last, who, d);
+  return (await kSetAside()) + k86Html(rows, last, who, d);
+}
+/* Dishes the restaurant has promised to catering (set aside, not handed over yet): don't sell these */
+async function kSetAside() {
+  const rows = await db.select('dish_borrows', { eq: { lender: 'restaurant', status: 'set_aside' }, order: [['needed_on']] }).catch(() => []);
+  if (!rows.length) return '';
+  return `<div class="card borrow-aside"><b>Set aside for catering. Do not sell:</b> ${rows.map(r => `${esc(S.dishById[r.dish_id]?.name || 'Dish')} × ${fq(r.qty)} <span class="small mut">(${fmtD(r.needed_on)})</span>`).join(' · ')} <a href="#/r/borrow" class="small">Borrowing ›</a></div>`;
 }
 /* The 86 board: big, colour-coded tiles that read at a glance from across the counter. Refreshes itself every minute. */
 function k86Html(rows, last, who, d) {
@@ -2618,7 +2624,7 @@ async function kDay(d) {
   const by = S.kGroup || 'section', mayEdit = kCounts();
   const low = rows.filter(r => kEnd(r) < num(r.min_level));
   const saver = day?.saved_by ? (await db.select('profiles', { cols: 'full_name', eq: { id: day.saved_by } }))[0]?.full_name : '';
-  return `<div class="card"><div class="row wrap"><label class="inline">Date <input type="date" value="${d}" data-kdate max="${today()}"></label>
+  return `${await kSetAside()}<div class="card"><div class="row wrap"><label class="inline">Date <input type="date" value="${d}" data-kdate max="${today()}"></label>
      <label class="inline">Group by <select data-kgroup>${opt('section', 'Menu section', by === 'section')}${opt('protein', 'Main ingredient', by === 'protein')}</select></label><span class="sp"></span>
      ${day ? `<button class="pdf" data-act="kDayPdf" data-d="${d}" title="One A4 page: counts by menu section, totals and the dishes to cook">Daily report (PDF)</button>` : ''}
      <span class="small mut">${day ? `Started ${saver ? 'by ' + esc(saver) : ''} ${day.note ? '· ' + esc(day.note) : ''}` : 'Not started yet — beginning stock is yesterday\'s ending.'}</span></div></div>
@@ -4738,7 +4744,7 @@ routes['c/production'] = async arg => {
   const guests = evList.reduce((a, e) => a + (e.kind === 'buffet' ? num(e.pax) : 0), 0);
   const allergies = evList.filter(e => (e.allergy || '').trim());
   const ln = (k, l) => `<a href="#/c/production/${encodeURIComponent(day + '|' + k)}" class="${kit === k ? 'on' : ''}">${esc(l)}</a>`;
-  return `<div class="row"><h1>Production</h1><span class="sp"></span><button class="ghost" data-act="prodPrint">Print</button></div>
+  return `<div class="row"><h1>Production</h1><span class="sp"></span><a class="btn ghost" href="#/c/borrow" title="Borrow cooked dishes from the restaurant">Borrow from the restaurant</a> <button class="ghost" data-act="prodPrint">Print</button></div>
     <div class="seg">${[[today(), 'Today'], [addDays(today(), 1), 'Tomorrow']].map(([d, l]) => `<a href="#/c/production/${d}${kit ? encodeURIComponent('|' + kit) : ''}" class="${day === d ? 'on' : ''}">${l}</a>`).join('')}
       <label class="rn-date"><input type="date" value="${day}" data-proddate="${esc(kit)}"></label></div>
     ${kits.length > 1 ? `<div class="seg mt">${ln('', 'All kitchens')}${kits.map(k => ln(k.id, k.name || 'Kitchen')).join('')}</div>` : ''}
@@ -5477,7 +5483,9 @@ function hrPayLine(emp, prof, punches, fixes, ctx) {
   let late = 0, under = 0, over = 0, otMin = 0, absent = 0, daysWorked = 0, lateCount = 0, pay = 0, regPayAll = 0, otPayAll = 0, nightPayAll = 0, holPayAll = 0;
   for (const d of cutoffDays(c)) {
     const t = dayType(d), [mult, otm] = (S.day_types[t] || [1, 1.25]).map(num), fx = fixOf(d), list = byDay[d] || [];
-    const row = { d, type: t, mult, in: null, out: null, late: 0, under: 0, over: 0, reg: 0, ot: 0, otExtra: 0, night: 0, pay: 0, note: fx?.note || '', status: '', flags: [] };
+    // out-of-town catering: the day is paid double (or the holiday rate if higher); overtime stays on the base rate
+    const oo = ctx.oot?.[emp.id]?.[d] || null, pm = oo ? Math.max(mult, 2) : mult, baseOt = num((S.day_types.ordinary || [1, 1.25])[1]);
+    const row = { d, type: t, mult: pm, oot: !!oo, in: null, out: null, late: 0, under: 0, over: 0, reg: 0, ot: 0, otExtra: 0, night: 0, pay: 0, note: fx?.note || '', status: '', flags: [] };
     const f = (text, level) => { row.flags.push(text); flag(d, text, level); };
     if (list.length > 1) f(`${list.length} separate time-ins on this day. Check the punches.`, 'warn');
     const s = list[0] || (fx?.in_at || fx?.out_at ? { day: d, in: null, out: null, ev: [] } : null);
@@ -5503,8 +5511,8 @@ function hrPayLine(emp, prof, punches, fixes, ctx) {
         const extra = Math.max(0, Math.round((b - reqEnd) / 60000)), blocks = Math.floor(extra / num(S.ot_block_min)) * num(S.ot_block_min);
         row.otExtra = blocks;
         const appr = fx?.ot_approved_min;
-        row.ot = S.ot_needs_approval ? Math.min(blocks, num(appr)) : blocks;
-        if (S.ot_needs_approval && blocks > 0 && appr == null) f(`${hrsTxt(blocks)} h overtime not approved (not paid).`, 'warn');
+        row.ot = oo?.ot_min != null ? num(oo.ot_min) : S.ot_needs_approval ? Math.min(blocks, num(appr)) : blocks;
+        if (oo?.ot_min == null && S.ot_needs_approval && blocks > 0 && appr == null) f(`${hrsTxt(blocks)} h overtime not approved (not paid).`, 'warn');
         const regEnd = Math.min(b, reqEnd);
         const nReg = nightMin(a, regEnd, S), nOt = row.ot ? nightMin(reqEnd, reqEnd + row.ot * 60000, S) : 0;
         row.night = nReg + nOt;
@@ -5512,8 +5520,10 @@ function hrPayLine(emp, prof, punches, fixes, ctx) {
         if (row.late) { lateCount++; }
         if (fixed) row.status = 'Fixed by HR';
       }
+      if (oo) row.status = 'Out of town' + (row.status ? ' · ' + row.status : '');
       daysWorked++;
-    } else if (fx?.status === 'paid_leave') { row.status = 'Paid leave'; row.reg = paidMin; row.leave = true; }
+    } else if (oo) { row.status = 'Out of town (no time clock there, paid full day)'; row.reg = paidMin; row.ot = num(oo.ot_min); row.otExtra = row.ot; daysWorked++; }
+    else if (fx?.status === 'paid_leave') { row.status = 'Paid leave'; row.reg = paidMin; row.leave = true; }
     else if (fx?.status) { row.status = { unpaid_leave: 'Unpaid leave', day_off: 'Day off', excused: 'Excused' }[fx.status]; }
     else if (t === 'regular' || t === 'regular_rest') {
       if (t === 'regular') {
@@ -5531,12 +5541,12 @@ function hrPayLine(emp, prof, punches, fixes, ctx) {
     const regH = row.reg / 60, otH = row.ot / 60;
     if (monthly) {
       // monthly-paid: the base covers ordinary days; add premiums, OT and night; deduct absences and lost minutes later
-      row.prem = row.leave ? 0 : hourly * regH * (mult - 1);
-      row.otPay = hourly * otH * mult * otm;
+      row.prem = row.leave ? 0 : hourly * regH * (pm - 1);
+      row.otPay = oo ? hourly * otH * baseOt : hourly * otH * mult * otm;
       row.pay = row.prem + row.otPay + (row.nightPay || 0);
     } else {
-      row.regPay = row.leave ? hourly * regH : hourly * regH * mult;
-      row.otPay = hourly * otH * mult * otm;
+      row.regPay = row.leave ? hourly * regH : hourly * regH * pm;
+      row.otPay = oo ? hourly * otH * baseOt : hourly * otH * mult * otm;
       row.holPay = row.holUnworked ? hourly * row.holUnworked / 60 : 0;
       row.pay = row.regPay + row.otPay + (row.nightPay || 0) + row.holPay;
       regPayAll += row.regPay; holPayAll += row.holPay;
@@ -5586,19 +5596,132 @@ async function hrLoad(c) {
     db.rpc('hr_punches', { p_from: addDays(c.start, -1), p_to: c.end }), db.select('hr_days', { gte: { work_date: addDays(c.start, -12) }, lte: { work_date: c.end } }),
     db.select('hr_cash_advances', { order: [['released_on']] }), db.select('hr_payroll_runs', { order: [['cutoff_end']] }), db.select('hr_other_deductions', { eq: { cutoff_end: c.end } })]);
   const schedRows = await db.select('sched', { gte: { day: addDays(c.start, -12) }, lte: { day: c.end } }).catch(() => []);
+  const ootRows = await db.select('hr_oot_days', { gte: { day: c.start }, lte: { day: c.end } }).catch(() => []);
+  const oot = {}; ootRows.forEach(r => ((oot[r.employee_id] ||= {})[r.day] = r));
   const sched = {}; schedRows.forEach(r => ((sched[r.employee_id] ||= {})[r.day] = r));
   const S = set?.s || {}, hol = Object.fromEntries(hols.map(h => [h.day, h])), prof = Object.fromEntries(profs.map(p => [p.employee_id, p]));
   const caPaid = {}; runs.filter(r => r.status === 'approved' && r.cutoff_end < c.end).forEach(r => (r.lines || []).forEach(l => (l.ca || []).forEach(x => caPaid[x.id] = (caPaid[x.id] || 0) + num(x.amt))));
   const pBy = {}; punches.forEach(p => (pBy[p.employee_id] ||= []).push(p));
   const fBy = {}; fixes.forEach(f => ((fBy[f.employee_id] ||= {})[f.work_date] = f));
   const run = runs.find(r => r.cutoff_end === c.end) || null;
-  const ctx = { S, c, hol, todayD: today(), cas, caPaid, others, sched };
+  const ctx = { S, c, hol, todayD: today(), cas, caPaid, others, sched, oot };
   const people = staff.filter(e => e.active || (pBy[e.id] || []).some(p => mnlDate(p.punched_at) >= c.start));
   const lines = run?.status === 'approved' ? run.lines : people.map(e => hrPayLine(e, prof[e.id], pBy[e.id] || [], fBy[e.id] || {}, ctx));
   return { S, staff, prof, hol, cas, caPaid, others, runs, run, lines, fixes: fBy, punches: pBy, ctx };
 }
 const hrTotals = lines => ['gross', 'sss', 'ph', 'pagibig', 'tax', 'caAmt', 'otherAmt', 'ded', 'net', 'regPay', 'otPay', 'nightPay', 'holPay'].reduce((o, k) => (o[k] = r2(lines.reduce((t, l) => t + num(l[k]), 0)), o), {});
-const hrTabs = on => `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['', 'Cut-off'], ['fix', 'Corrections'], ['ot', 'Overtime'], ['act', 'Activity'], ['sc', 'Service charge'], ['staff', 'Staff pay'], ['ded', 'Cash advances'], ['settings', 'Settings']].map(([k, l]) => `<a class="${on === k ? 'on' : ''}" href="#/hr${k ? '/' + k : ''}">${l}</a>`).join('')}</div></div>`;
+const hrTabs = on => `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['', 'Cut-off'], ['fix', 'Corrections'], ['ot', 'Overtime'], ['oot', 'Out of town'], ['act', 'Activity'], ['sc', 'Service charge'], ['staff', 'Staff pay'], ['ded', 'Cash advances'], ['settings', 'Settings']].map(([k, l]) => `<a class="${on === k ? 'on' : ''}" href="#/hr${k ? '/' + k : ''}">${l}</a>`).join('')}</div></div>`;
+// ================= Borrowing: cooked dishes between the restaurant and catering (both ways) =================
+const BW_STATUS = { asked: ['Asked', 'warn'], set_aside: ['Set aside', 'ok'], declined: ["Can't lend", 'bad'], handed_over: ['Handed over', 'ok'], cancelled: ['Cancelled', ''] };
+const wsName = w => w === 'restaurant' ? 'Restaurant' : 'Catering';
+async function borrowPage(arg) {
+  const me = WS(), other = me === 'restaurant' ? 'catering' : 'restaurant';
+  if (!member(me)) return '<div class="card">Borrowing is for the kitchen teams.</div>';
+  let all; try { all = await db.select('dish_borrows', { gte: { needed_on: addDays(today(), -14) }, order: [['needed_on'], ['id']] }); }
+  catch (e) { if (/dish_borrows/.test(e.message)) return '<div class="card">Borrowing needs the latest database update (SQL 74).</div>'; throw e; }
+  const [pre, preEv] = (arg || '').startsWith('ask/') ? arg.slice(4).split('/') : [];
+  const evs = await db.select('events', { cols: 'id,ref,event_date,title,client_id,status,sheet', gte: { event_date: today() }, lte: { event_date: addDays(today(), 14) }, order: [['event_date']] }).catch(() => []);
+  const live = evs.filter(e => !['cancelled', 'inquiry', 'draft'].includes(e.status)), who = await evClientNames(evs), evBy = Object.fromEntries(evs.map(e => [e.id, e]));
+  const evTxt = id => { const e = evBy[id]; return e ? `${e.ref} · ${who(e)}` : ''; };
+  const dn = id => S.dishById[id]?.name || 'Dish';
+  const askedOfUs = all.filter(b => b.lender === me && ['asked', 'set_aside'].includes(b.status));
+  const weAsked = all.filter(b => b.lender === other);
+  const done = all.filter(b => b.lender === me && !['asked', 'set_aside'].includes(b.status));
+  const line = (b, mine) => `<tr><td>${fmtD(b.needed_on)}</td><td><b>${esc(dn(b.dish_id))}</b> × ${fq(b.qty)}${b.handed_qty != null && num(b.handed_qty) !== num(b.qty) ? ` <span class="small mut">(${fq(b.handed_qty)} given)</span>` : ''}</td>
+    <td class="small">${esc(evTxt(b.event_id))}${b.note ? `<div class="mut">${esc(b.note)}</div>` : ''}${b.answer_note ? `<div class="mut">Answer: ${esc(b.answer_note)}</div>` : ''}</td>
+    <td>${chip(...BW_STATUS[b.status])}</td>
+    <td class="nowrap">${mine ? (['asked', 'set_aside'].includes(b.status) ? `${b.status === 'asked' ? `<button type="button" class="ghost sm" data-act="bwAnswer" data-id="${b.id}" data-yes="1">Set aside</button> <button type="button" class="ghost sm" data-act="bwAnswer" data-id="${b.id}">Can't lend</button> ` : ''}<button type="button" class="sm pri" data-act="bwHand" data-id="${b.id}" data-q="${b.qty}">Handed over</button>` : '')
+      : (['asked', 'set_aside', 'declined'].includes(b.status) ? `<button type="button" class="ghost sm" data-act="bwCancel" data-id="${b.id}">Cancel</button>` : '')}</td></tr>`;
+  const table = (rows, mine) => `<div class="tw"><table class="hr-t"><thead><tr><th>Needed</th><th>Dish</th><th>For</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(b => line(b, mine)).join('')}</tbody></table></div>`;
+  // catering: restaurant dishes on the coming events, with the restaurant's latest count
+  let check = '';
+  if (me === 'catering') {
+    const soon = live.filter(e => e.event_date <= addDays(today(), 7));
+    const per = await Promise.all(soon.map(e => db.rpc('borrow_dishes', { p_event: e.id }).then(r => [e, r]).catch(() => [e, []])));
+    const rows = per.flatMap(([e, r]) => r.map(x => ({ e, ...x })));
+    check = `<section class="card"><h2>Restaurant dishes on the next 7 days of events</h2>
+      ${rows.length ? `<div class="tw"><table class="hr-t"><thead><tr><th>Event</th><th>Dish</th><th class="n">Restaurant has</th><th></th></tr></thead><tbody>${rows.map(x => {
+        const age = x.counted_on ? Math.round((new Date(today()) - new Date(x.counted_on)) / 864e5) : null, none = x.counted_on && num(x.has) <= 0, low = !none && x.counted_on && num(x.has) < num(x.min_level);
+        return `<tr><td>${fmtD(x.e.event_date)}<div class="small mut">${esc(x.e.ref)} · ${esc(who(x.e))}</div></td><td>${esc(x.name)}${x.typed_as ? `<div class="small mut">typed as "${esc(x.typed_as)}". Use Edit on the event to link it.</div>` : ''}</td>
+          <td class="n"><b class="${none ? 'bad-t' : low ? 'warn-t' : ''}">${x.counted_on ? (none ? 'None' : fq(x.has)) : 'Not counted'}</b>${x.counted_on ? `<div class="small mut">counted ${fmtD(x.counted_on)}${age > 1 ? `, ${age} days ago` : ''}</div>` : ''}</td>
+          <td>${none ? '<span class="small mut">Cook or buy</span>' : `<a class="btn ghost sm" href="#/c/borrow/ask/${x.dish_id}/${x.e.id}">Ask</a>`}</td></tr>`; }).join('')}</tbody></table></div>`
+      : '<p class="mut">None of the coming events use a dish the restaurant makes.</p>'}
+      <p class="small mut">Counts are the restaurant's latest daily count. The app also pokes both kitchens 3 days and 1 day before each event.</p></section>`;
+  }
+  const dishOpts = S.dishes.filter(d => d.active !== false).sort((a, b) => a.name.localeCompare(b.name));
+  const form = `<form class="card" data-form="bwAsk" id="bwAsk"><h2>Ask ${other === 'restaurant' ? 'the restaurant' : 'catering'} to lend a dish</h2>
+    <div class="two"><label>Dish<select name="dish_id" required><option value="">Choose…</option>${dishOpts.map(d => opt(d.id, d.name, d.id === pre)).join('')}</select></label>
+      <label>Portions<input name="qty" type="number" min="0.5" step="0.5" inputmode="decimal" required></label></div>
+    <div class="two"><label>Needed on<input type="date" name="needed_on" required value="${(preEv && evBy[preEv]?.event_date) || today()}"></label>
+      ${other === 'restaurant' ? `<label>For which event<select name="event_id" required><option value="">Choose…</option>${live.map(e => opt(e.id, `${fmtD(e.event_date)} · ${e.ref} · ${who(e)}`, e.id === preEv)).join('')}</select></label>` : '<label>Note<input name="note" maxlength="120" placeholder="e.g. for dinner service"></label>'}</div>
+    ${other === 'restaurant' ? '<label>Note<input name="note" maxlength="120" placeholder="e.g. we will cook the rest"></label>' : ''}
+    <div class="row end mt"><button class="pri">Send request</button></div></form>`;
+  return `<div class="row"><h1>Borrowing</h1><span class="sp"></span><span class="small mut">${wsName(me)} ⇄ ${wsName(other)}</span></div>
+    <p class="mut">Borrow cooked dishes between the restaurant and catering. The kitchen that lends sets it aside, then marks it handed over; the restaurant's count is updated by itself.</p>
+    ${askedOfUs.length ? `<section class="card"><h2>${wsName(other)} is asking us</h2>${table(askedOfUs, true)}</section>` : ''}
+    ${check}${form}
+    ${weAsked.length ? `<section class="card mt"><h2>We asked ${other === 'restaurant' ? 'the restaurant' : 'catering'}</h2>${table(weAsked, false)}</section>` : ''}
+    ${done.length ? `<section class="card mt"><h2>Recent, from us</h2>${table(done, true)}</section>` : ''}`;
+}
+routes['c/borrow'] = borrowPage; routes['r/borrow'] = borrowPage;
+FORMS.bwAsk = async fd => {
+  const lender = WS() === 'restaurant' ? 'catering' : 'restaurant';
+  await db.rpc('borrow_ask', { p_lender: lender, p_dish: fd.dish_id, p_qty: num(fd.qty), p_needed: fd.needed_on, p_event: fd.event_id || null, p_note: fd.note || null });
+  toast(`Request sent to ${lender === 'restaurant' ? 'the restaurant' : 'catering'}`); location.hash = '#/' + P() + '/borrow';
+};
+ACT.bwAnswer = async el => {
+  const yes = !!el.dataset.yes, note = prompt(yes ? 'Set aside. Any note? (optional)' : "Why can't you lend it? (optional)");
+  if (note === null) return;
+  await db.rpc('borrow_answer', { p_id: +el.dataset.id, p_yes: yes, p_note: note }); toast(yes ? 'Set aside' : 'Answered'); refresh();
+};
+ACT.bwHand = async el => {
+  const q = prompt('How many portions are you handing over?', el.dataset.q); if (q === null) return;
+  if (!(num(q) > 0)) return toast('How many portions?', true);
+  await db.rpc('borrow_handover', { p_id: +el.dataset.id, p_qty: num(q) }); toast('Handed over. The restaurant count is updated.'); refresh();
+};
+ACT.bwCancel = async el => { if (!confirm('Cancel this request?')) return; await db.rpc('borrow_cancel', { p_id: +el.dataset.id }); refresh(); };
+
+// ================= Payroll → Out of town: catering days away from the kitchen (double pay, overtime on the base rate) =================
+async function hrOotPage(a1) {
+  const c = cutoffOf(/^\d{4}-\d\d-\d\d$/.test(a1 || '') ? a1 : today()), prev = cutoffShift(c, -1), next = cutoffShift(c, 1);
+  const [rows, staff, evs] = await Promise.all([
+    db.select('hr_oot_days', { gte: { day: c.start }, lte: { day: c.end }, order: [['day'], ['employee_id']] }).catch(e => { if (/hr_oot_days/.test(e.message)) return null; throw e; }),
+    db.rpc('hr_staff'), db.select('events', { cols: 'id,ref,event_date,title,venue,client_id,status,sheet', gte: { event_date: addDays(today(), -45) }, lte: { event_date: addDays(today(), 45) }, order: [['event_date']] })]);
+  if (!rows) return `${hrTabs('oot')}<div class="card">Out-of-town days need the latest database update (SQL 73).</div>`;
+  const who = await evClientNames(evs), emp = Object.fromEntries(staff.map(e => [e.id, e])), evBy = Object.fromEntries(evs.map(e => [e.id, e]));
+  const evName = e => e ? `${e.ref} · ${who(e)}${e.venue ? ' · ' + e.venue : ''}` : '';
+  const S0 = HR.data?.S || (await db.select('hr_settings'))[0]?.s || {}, locked = (await db.select('hr_payroll_runs', { eq: { cutoff_end: c.end } }))[0]?.status === 'approved';
+  const otm = num((S0.day_types || {}).ordinary?.[1] || 1.25);
+  return `${hrTabs('oot')}
+    <div class="row hr-cut"><a class="btn ghost" href="#/hr/oot/${prev.end}">‹</a><div><b>${cutoffName(c)}</b><div class="small mut">${locked ? 'Approved, locked' : 'Out-of-town days in this cut-off'}</div></div><a class="btn ghost" href="#/hr/oot/${next.end}">›</a></div>
+    <div class="card"><p class="small mut">An out-of-town catering day is paid <b>double</b>. Overtime that day is paid on the <b>base rate</b> (base hourly × ${otm}), not on the doubled rate. There is no time clock out of town, so a flagged day without punches is paid as a full day; type the overtime hours here if any.</p>
+      ${rows.length ? `<div class="tw"><table class="hr-t"><thead><tr><th>Day</th><th>Staff</th><th>Event</th><th class="n">Overtime</th><th>Note</th><th></th></tr></thead><tbody>
+        ${rows.map(r => `<tr><td>${fmtD(r.day)}</td><td>${esc(emp[r.employee_id]?.full_name || '?')}</td><td class="small">${esc(evName(evBy[r.event_id]))}</td><td class="n">${r.ot_min != null ? hrsTxt(r.ot_min) + ' h' : '<span class="mut">from punches</span>'}</td><td class="small">${esc(r.note || '')}</td>
+          <td>${locked ? '' : `<button type="button" class="ghost sm danger" data-act="hrOotDel" data-e="${r.employee_id}" data-d="${r.day}">Remove</button>`}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mut">No out-of-town days in this cut-off yet.</p>'}</div>
+    ${locked ? '' : `<form class="card mt" data-form="hrOotAdd"><h2>Flag out-of-town days</h2>
+      <label>Event<select name="event_id" data-oot-ev><option value="">Not linked to an event</option>${evs.filter(e => e.status !== 'cancelled').map(e => `<option value="${e.id}" data-d="${e.event_date}">${esc(fmtD(e.event_date) + ' · ' + evName(e))}</option>`).join('')}</select></label>
+      <div class="two"><label>From<input type="date" name="from" required value="${c.start <= today() && today() <= c.end ? today() : c.start}"></label><label>To<input type="date" name="to" required value="${c.start <= today() && today() <= c.end ? today() : c.start}"></label></div>
+      <p class="small mut">Include travel days if they count as out-of-town days.</p>
+      <fieldset class="oot-staff"><legend>Staff who went</legend>${staff.filter(e => e.active).map(e => `<label class="chk"><input type="checkbox" name="emp" value="${e.id}"> ${esc(e.full_name)} <span class="small mut">${esc(e.position || '')}</span></label>`).join('')}</fieldset>
+      <div class="two"><label>Overtime hours per day <span class="small mut">(leave empty to use the punches)</span><input name="ot_h" type="number" min="0" max="24" step="0.5" inputmode="decimal"></label><label>Note<input name="note" maxlength="120" placeholder="e.g. Koronadal, left 3 AM"></label></div>
+      <div class="row end mt"><button class="pri">Save out-of-town days</button></div></form>`}`;
+}
+document.addEventListener('change', e => {
+  const s = e.target.closest('[data-oot-ev]'); if (!s) return;
+  const d = s.selectedOptions[0]?.dataset.d, f = s.form; if (d) { f.from.value = d; f.to.value = d; }
+});
+FORMS.hrOotAdd = async (fd, form) => {
+  const emps = [...form.querySelectorAll('[name=emp]:checked')].map(x => x.value);
+  if (!emps.length) return toast('Tick the staff who went', true);
+  if (fd.to < fd.from) return toast('"To" is before "From"', true);
+  const days = []; for (let d = fd.from; d <= fd.to && days.length < 14; d = addDays(d, 1)) days.push(d);
+  const ot = fd.ot_h === '' ? null : Math.round(num(fd.ot_h) * 60);
+  const rows = emps.flatMap(id => days.map(d => ({ employee_id: id, day: d, event_id: fd.event_id || null, ot_min: ot, note: fd.note.trim() || null })));
+  await db.upsert('hr_oot_days', rows, 'employee_id,day');
+  HR.data = null; toast(`${rows.length} out-of-town day${rows.length > 1 ? 's' : ''} saved`); refresh();
+};
+ACT.hrOotDel = async el => { if (!confirm('Remove this out-of-town day?')) return; await db.remove('hr_oot_days', { employee_id: el.dataset.e, day: el.dataset.d }); HR.data = null; refresh(); };
+
 // ================= Payroll → Service charge: daily SC from the BIR POS Z-reading (typed in), split by share among those who worked =================
 const SC = {};
 function scCalc(D, c) {
@@ -5755,6 +5878,7 @@ routes.hr = async arg => {
   if (tab === 'staff') return hrStaffPage();
   if (tab === 'fix') return hrReqPage();
   if (tab === 'ot') return hrOtPage(a1);
+  if (tab === 'oot') return hrOotPage(a1);
   if (tab === 'act') return hrActPage(a1, a2);
   if (tab === 'sc') return hrScPage(a1);
   if (tab === 'ded') return hrDedPage(a1);
@@ -5820,7 +5944,7 @@ async function hrPersonPage(id, end) {
       <div><span>Days worked</span><b>${l.daysWorked}</b><small>${l.absent} absent · OT ${hrsTxt(l.otMin)} h</small></div><div><span>Late / undertime / overbreak</span><b>${l.late} / ${l.under} / ${l.over}</b><small>minutes</small></div></div>
     ${l.flags.filter(f => !f.day).map(f => `<p class="${flagCls(f.level)}">${esc(f.text)}</p>`).join('')}
     <section class="card"><div class="tw"><table class="hr-t hr-days"><thead><tr><th>Date</th><th>Day</th><th>In</th><th>Out</th><th class="n">Late</th><th class="n">UT</th><th class="n">OB</th><th class="n">Paid h</th><th class="n">OT h</th><th class="n">Night h</th><th class="n">Pay</th><th>Notes</th><th></th></tr></thead><tbody>
-      ${(l.days || []).map(r => `<tr class="${r.flags.length ? 'flag' : ''}"><td>${fmtD(r.d)}</td><td>${DT_LABEL[r.type]}${r.mult !== 1 ? ` <span class="small mut">${Math.round(r.mult * 100)}%</span>` : ''}</td><td>${fmtHM(r.in)}</td><td>${fmtHM(r.out)}</td>
+      ${(l.days || []).map(r => `<tr class="${r.flags.length ? 'flag' : ''}"><td>${fmtD(r.d)}</td><td>${r.oot ? '<b>Out of town</b> · ' : ''}${DT_LABEL[r.type]}${r.mult !== 1 ? ` <span class="small mut">${Math.round(r.mult * 100)}%</span>` : ''}</td><td>${fmtHM(r.in)}</td><td>${fmtHM(r.out)}</td>
         <td class="n">${r.late || ''}</td><td class="n">${r.under || ''}</td><td class="n">${r.over || ''}</td><td class="n">${r.reg ? hrsTxt(r.reg) : ''}</td><td class="n">${r.ot ? hrsTxt(r.ot) : r.otExtra ? `<span class="warn-t">0 of ${hrsTxt(r.otExtra)}</span>` : ''}</td><td class="n">${r.night ? hrsTxt(r.night) : ''}</td>
         <td class="n">${r.pay ? peso(r.pay) : ''}</td><td class="small">${esc(r.status || '')}${r.flags.map(t => `<div class="warn-t">${esc(t)}</div>`).join('')}${fx[r.d]?.note ? `<div class="mut">${esc(fx[r.d].note)}</div>` : ''}</td>
         <td>${approved ? '' : `<button type="button" class="ghost sm" data-act="hrFix" data-id="${id}" data-d="${r.d}">${fx[r.d] ? 'Edit fix' : 'Fix'}</button>`}</td></tr>`).join('')}
@@ -5870,7 +5994,7 @@ ACT.hrApprove = async () => {
   if (c.end > today() && !confirm('This cut-off has not ended yet. Approve anyway?')) return;
   if (bad && !confirm(`${bad} problem${bad > 1 ? 's' : ''} marked "must fix" are still open. Approve and lock anyway?`)) return;
   if (!confirm(`Approve and lock ${cutoffName(c)}? Net pay ${peso(hrTotals(D.lines).net)} for ${D.lines.length} people. Days in this cut-off can no longer be changed.`)) return;
-  const lines = D.lines.map(l => ({ ...l, days: l.days.map(r => ({ d: r.d, type: r.type, mult: r.mult, in: r.in, out: r.out, late: r.late, under: r.under, over: r.over, reg: r.reg, ot: r.ot, otExtra: r.otExtra, night: r.night, pay: r2(r.pay), status: r.status, flags: r.flags })) }));
+  const lines = D.lines.map(l => ({ ...l, days: l.days.map(r => ({ d: r.d, type: r.type, mult: r.mult, oot: r.oot, in: r.in, out: r.out, late: r.late, under: r.under, over: r.over, reg: r.reg, ot: r.ot, otExtra: r.otExtra, night: r.night, pay: r2(r.pay), status: r.status, flags: r.flags })) }));
   await db.upsert('hr_payroll_runs', { cutoff_end: c.end, cutoff_start: c.start, pay_date: c.pay, status: 'approved', lines, totals: hrTotals(lines) }, 'cutoff_end');
   HR.data = null; toast('Approved and locked'); refresh();
 };
@@ -6086,7 +6210,8 @@ async function teamTime(arg) {
   const S = D.settings || {}, sched = {}; (D.sched || []).forEach(r => ((sched[r.employee_id] ||= {})[r.day] = r));
   const fixes = {}; (D.fixes || []).forEach(f => fixes[f.work_date] = f);
   const hol = Object.fromEntries((D.holidays || []).map(h => [h.day, h]));
-  const L = hrPayLine({ ...D.emp }, { ...(D.prof || {}), daily_rate: 1, monthly_rate: 1 }, D.punches || [], fixes, { S, c, hol, todayD: today(), cas: [], caPaid: {}, others: [], sched });
+  const myOot = D.emp?.id ? await db.select('hr_oot_days', { eq: { employee_id: D.emp.id }, gte: { day: c.start }, lte: { day: c.end } }).catch(() => []) : [];
+  const L = hrPayLine({ ...D.emp }, { ...(D.prof || {}), daily_rate: 1, monthly_rate: 1 }, D.punches || [], fixes, { S, c, hol, todayD: today(), cas: [], caPaid: {}, others: [], sched, oot: { [D.emp?.id]: Object.fromEntries(myOot.map(r => [r.day, r])) } });
   const days = (L.days || []).filter(r => r.d <= today());
   const missing = days.filter(r => (r.in && !r.out) || (!r.in && r.out) || /On hold|Paid by schedule/.test(r.status || ''));
   const reqs = D.requests || [], pend = reqs.filter(r => r.status === 'pending');
