@@ -338,7 +338,9 @@ async function hrHome(note) {
   const isOwner = await rpc('is_admin').catch(() => false);
   const [devs, staff, st] = await Promise.all([
     isOwner ? c.from('kiosk_devices').select('id,name,registered_at,last_seen,revoked_at').order('registered_at').then(r => r.data || []) : [],
-    c.from('employees').select('code,full_name,pin_set_at,active,locked_until,pin_fails').not('code', 'is', null).order('code').then(r => r.data || []),
+    // lock-out details are extra: if this database doesn't let HR read them, still show the staff list
+    c.from('employees').select('code,full_name,pin_set_at,active,locked_until,pin_fails').not('code', 'is', null).order('code')
+      .then(r => r.error ? c.from('employees').select('code,full_name,pin_set_at,active').not('code', 'is', null).order('code') : r).then(r => r.data || []),
     rpc('kiosk_status').catch(() => ({}))]);
   if (!isOwner && !staff.length) { await hrSignOut(); return hrLogin('Only the owner or HR (Finance) can open this.'); }
   const noPin = staff.filter(s => s.active && !s.pin_set_at), isLocked = s => s.locked_until && new Date(s.locked_until) > new Date(), locked = staff.filter(s => s.active && isLocked(s));
