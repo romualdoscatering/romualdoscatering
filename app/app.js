@@ -757,7 +757,7 @@ routes['c/event'] = async id => {
   const margin = cost && ev.contract_price ? num(ev.contract_price) - num(cost.total_cost) : null;
   return `${evBar(ev, client)}<div class="row"><a href="#/c/events" class="back">‹ Events</a></div>
   <div id="evlive"></div>
-  <div class="row" id="evhead"><h1>${esc(evClient(ev, client))}</h1>${canEdit && ev.status !== 'closed' ? `<label class="st-pick tone-${statusTone(ev.status) || 'plain'}" title="Change the status"><span class="sr">Status</span><select data-evstatus="${ev.id}">${Object.entries(EVENT_STATUS).filter(([k]) => k !== 'closed').map(([k, l]) => opt(k, l, ev.status === k)).join('')}</select></label>` : chip(EVENT_STATUS[ev.status], statusTone(ev.status))}<span class="sp"></span>${doneBtn(ev, 'lg')}<button class="pdf lg" data-act="evPdf" data-id="${ev.id}" title="Print the one-page event sheet: works at any status, for the team's hard copy">Print event sheet (PDF)</button></div>
+  <div class="row" id="evhead"><h1>${esc(evClient(ev, client))}</h1>${canEdit && ev.status !== 'closed' ? `<label class="st-pick tone-${statusTone(ev.status) || 'plain'}" title="Change the status"><span class="sr">Status</span><select data-evstatus="${ev.id}">${Object.entries(EVENT_STATUS).filter(([k]) => k !== 'closed').map(([k, l]) => opt(k, l, ev.status === k)).join('')}</select></label>` : chip(EVENT_STATUS[ev.status], statusTone(ev.status))}<span class="sp"></span>${doneBtn(ev, 'lg')}<button class="pdf lg" data-act="evPdf" data-id="${ev.id}" title="Print the one-page event sheet: works at any status, for the team's hard copy">Print event sheet (PDF)</button>${member('catering') ? `<button class="pdf lg" data-act="kitchenPdf" data-id="${ev.id}" title="Internal sheet for the kitchen: times, checks, what to prepare, borrowing and ingredients">Kitchen sheet</button>` : ''}</div>
   ${evHero(ev, client)}
   ${await evAssist(ev, client, { menu, prs, run: runTeam() && goesOut(ev) ? (await db.rpc('runs_for', { p_date: ev.event_date }).catch(() => [])).find(r => r.id === ev.id) : null })}
   ${changedLine(ev, names)}
@@ -1044,6 +1044,157 @@ ACT.evPdf = async el => {
     await loadLogo();
     w.document.open(); w.document.write(sheetHtml(ev, menu, client)); w.document.close();
   } catch (e) { w.close(); throw e; }
+};
+// ================= Kitchen sheet: internal, for the kitchen and the event team (never for the client) =================
+// Built live from the app, so it gets more complete as recipes and counts are encoded. Checks at the top catch the
+// mistakes that cost us before: old restaurant counts, dishes typed by hand, double entries, no pin, out-of-town crews.
+async function kitchenData(id) {
+  const [ev] = await db.select('events', { eq: { id } }); if (!ev) throw new Error('Event not found');
+  const [menu, client, kl, req, bd, bw, cfg, tr, same] = await Promise.all([
+    db.select('event_menu', { eq: { event_id: id }, order: [['sort'], ['course']] }),
+    ev.client_id ? db.select('clients', { eq: { id: ev.client_id } }).then(r => r[0]).catch(() => null) : null,
+    db.rpc('event_kitchen_lines', { p_event: id }).catch(e => { if (/event_kitchen_lines/.test(e.message)) return null; throw e; }),
+    db.rpc('event_requirements', { p_event: id }).catch(() => null),
+    db.rpc('borrow_dishes', { p_event: id }).catch(() => []),
+    db.select('dish_borrows', { eq: { event_id: id }, order: [['id']] }).catch(() => []),
+    appCfg(), db.select('event_travel', { eq: { event_id: id } }).then(r => r[0]).catch(() => null),
+    db.select('events', { cols: 'id,ref,pax,kind,kitchen,status', eq: { event_date: ev.event_date } }).catch(() => [])]);
+  return { ev, menu, client, kl, req, bd, bw, cfg, tr, same: same.filter(x => x.id !== id && x.status !== 'cancelled') };
+}
+function kitchenSheetHtml(D) {
+  const { ev, menu, client, req, bd, bw, cfg, tr } = D, d = ev.sheet || {}, k = ev.kind;
+  const KL = Object.fromEntries((D.kl || []).map(x => [x.line_id, x]));
+  const name = m => m.dish_id ? S.dishById[m.dish_id]?.name : m.pack_id ? (S.packs.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : m.custom_name;
+  const who = client?.name || d.client || ev.title || 'Event', plan = sendOff(ev, tr, cfg), out = goesOut(ev);
+  const fT = x => x ? clk(x) : '—', today0 = today();
+  // ---- reminders: facts and options for the team to weigh (not orders). Order: allergy, timing, borrowing, stock, menu, other ----
+  const rem = [], add = (grp, t, hi) => { if (!rem.some(r => r.t === t)) rem.push({ grp, t, hi }); };
+  const G = { allergy: 0, time: 1, borrow: 2, stock: 3, menu: 4, other: 5 };
+  if (d.allergy) add('allergy', `Allergy / dietary: ${d.allergy}`, true);
+  if (plan?.leave) add('time', `Jump-off ${clk(plan.leave)}${plan.mins ? ` (${plan.mins} min drive${plan.source === 'google' ? ', Google Maps' : ', estimate'})` : ''}. Food ready and loading by ${clk(plan.load)}.`);
+  if (plan?.leave && +mnlParts(plan.leave)[1].slice(0, 2) < 5) add('time', 'Early start: the crew, the van and whoever opens the kitchen should know.');
+  if (plan?.mins >= 120) add('time', 'Out of town: no time clock there, so HR flags the crew\'s days in Payroll (Out of town). Spare fuel, ice, serving tools and a few extra portions may help.');
+  const readyAt = plan?.load || plan?.ready, gapH = readyAt && plan?.serve ? (plan.serve - readyAt) / 36e5 : 0;
+  if (gapH > 4) add('time', `Food is ready ${gapH.toFixed(1)} hours before serving: hot holding or reheating at the venue may be needed.`);
+  if (!ev.serve_time) add('time', `No ${k === 'buffet' ? 'serving' : out ? 'delivery' : 'pick-up'} time set yet.`);
+  if (out && plan?.badPin) add('time', `The venue pin is ${plan.badPin} km away, so the times above may be off.`);
+  else if (out && plan && !plan.pinned) add('time', 'Venue not pinned on the map: the drive time is an estimate.');
+  const bwBy = {}; bw.forEach(b => bwBy[b.dish_id] = b);
+  bd.forEach(x => {
+    const age = x.counted_on ? Math.round((new Date(today0) - new Date(x.counted_on)) / 864e5) : null, b = bwBy[x.dish_id], cnt = x.counted_on ? ` (counted ${fmtD(x.counted_on)}${age > 1 ? `, ${age} days ago` : ''})` : '';
+    if (b?.status === 'handed_over') add('borrow', `${x.name}: ${fq(b.handed_qty || b.qty)} received from the restaurant.`);
+    else if (b?.status === 'set_aside') add('borrow', `${x.name}: the restaurant set aside ${fq(b.qty)}.`);
+    else if (b?.status === 'asked') add('borrow', `${x.name}: borrow request for ${fq(b.qty)} sent, waiting for the restaurant.`);
+    else if (b?.status === 'declined') add('borrow', `${x.name}: the restaurant can't lend it this time.`);
+    else if (!x.counted_on) add('borrow', `${x.name}: the restaurant makes it too, but hasn't counted it yet.`);
+    else if (num(x.has) <= 0) add('borrow', `${x.name}: the restaurant has none${cnt}.`);
+    else add('borrow', `Can borrow ${x.name} from the restaurant: they had ${fq(x.has)}${cnt}${num(x.has) < num(x.min_level) ? ', already running low' : ''}.`);
+  });
+  const short = (req || []).filter(r => num(r.to_buy) > 0).sort((a, b) => num(b.to_buy) - num(a.to_buy));
+  if (short.length) add('stock', `Running low in the store: ${short.slice(0, 6).map(r => `${r.item} (need ${fq(r.needed)} ${r.unit || ''}, have ${fq(r.free_stock)})`).join(', ')}${short.length > 6 ? ` and ${short.length - 6} more` : ''}.`);
+  if (!['confirmed', 'in_prep', 'done', 'closed'].includes(ev.status)) add('other', `Not confirmed by the client yet (${EVENT_STATUS[ev.status] || ev.status}).`);
+  if (k === 'buffet' && !ev.pax) add('menu', 'No guest count yet, so the portions are a guess.');
+  const noQty = menu.filter(m => k !== 'buffet' && !num(m.qty)); if (noQty.length) add('menu', `No quantity yet for ${noQty.map(name).join(', ')}.`);
+  const seen = {}, dup = []; menu.forEach(m => { const n = (name(m) || '').toLowerCase().replace(/[^a-z0-9]/g, ''); if (n && seen[n]) dup.push(name(m)); seen[n] = 1; });
+  if (dup.length) add('menu', `Listed twice on the menu: ${[...new Set(dup)].join(', ')}.`);
+  const typed = menu.filter(m => !m.dish_id && !m.pack_id);
+  if (typed.length) add('menu', `Typed by hand, not linked to a recipe: ${[...new Set(typed.map(m => m.custom_name))].join(', ')}.`);
+  const noRec = menu.filter(m => m.dish_id && ['none', 'draft'].includes(KL[m.id]?.recipe_status));
+  if (noRec.length) add('menu', `No verified recipe yet: ${[...new Set(noRec.map(name))].join(', ')}.`);
+  if (D.same.length) add('other', `Same day: ${D.same.map(x => x.ref).join(', ')}. The Production sheet shows the whole day.`);
+  rem.sort((a, b) => G[a.grp] - G[b.grp]);
+  // ---- times ----
+  const times = !plan ? [] : out ? [['Food ready, start loading', plan.load], ['Leave the kitchen', plan.leave], ...(k === 'buffet' ? [['Arrive, set up', plan.arrive]] : []), [k === 'buffet' ? 'Serving' : 'Hand over', plan.serve]]
+    : [['Food ready', plan.ready], ['Pick-up', plan.serve]];
+  // ---- menu to prepare ----
+  const recTxt = { verified: 'Recipe OK', draft: 'Draft recipe', none: 'No recipe', typed: 'Typed', pack: 'Pack set' };
+  const borrowTxt = m => { const x = bd.find(y => y.dish_id === m.dish_id || (y.typed_as && y.typed_as === m.custom_name)); if (!x) return 'Cook';
+    const b = bwBy[x.dish_id]; if (b) return { asked: `Borrow ${fq(b.qty)}: asked`, set_aside: `Borrow ${fq(b.qty)}: set aside`, handed_over: `Borrowed ${fq(b.handed_qty || b.qty)}: received`, declined: 'Cook (cannot borrow)', cancelled: 'Cook' }[b.status];
+    return x.counted_on && num(x.has) > 0 ? `Cook, or borrow (restaurant has ${fq(x.has)})` : 'Cook'; };
+  const qtyTxt = m => { const L = KL[m.id];
+    if (k === 'buffet') return L ? `${fq(L.servings)} portions` : `${ev.pax || '?'} pax`;
+    const u = k === 'packs' ? 'pack' : 'tray'; return `${plural(num(m.qty) || 0, u)}${L && k === 'trays' && L.tray_serves ? `<small>≈ ${fq(L.servings)} portions</small>` : ''}`; };
+  const batchTxt = m => { const L = KL[m.id]; return L && L.batch_serves && ['verified', 'draft'].includes(L.recipe_status) ? `${fq(Math.round(num(L.servings) / num(L.batch_serves) * 10) / 10)} × recipe<small>recipe makes ${fq(L.batch_serves)}</small>` : ''; };
+  const courses = COURSES.concat(['Other']).map(c => [c, sortMenu(menu.filter(m => c === 'Other' ? !COURSES.includes(m.course) : m.course === c))]).filter(([, l]) => l.length);
+  const reqRows = (req || []).slice().sort((a, b) => num(b.to_buy) - num(a.to_buy) || a.item.localeCompare(b.item));
+  const notCounted = [...new Set(menu.filter(m => !m.pack_id && (!m.dish_id || KL[m.id]?.recipe_status !== 'verified')).map(name))];
+  const fulfil = d.fulfil || (k === 'buffet' ? 'Buffet' : 'Pick-up');
+  const logo = S.logoData || new URL('../assets/logo.png', location.href).href;
+  const kindTxt = k === 'buffet' ? 'Buffet' : (k === 'packs' ? 'Food packs' : 'Food trays') + ' · ' + fulfil;
+  return `<div class="page">
+<header><img src="${logo}" alt="Romualdo's"><div class="hd"><div class="tag">Internal · Not for the client</div><h1>Kitchen Sheet</h1><div class="who">${esc(who)}</div></div>
+<div class="meta">Ref. ${esc(ev.ref)}<br><span class="status">${esc(EVENT_STATUS[ev.status] || ev.status)}</span>${plan?.mins ? `<br>${plan.mins} min drive` : ''}</div></header>
+<div class="hero three"><div><span>Date</span><b>${esc(fmtLong(ev.event_date).replace(/, \d{4}$/, ''))}</b></div><div><span>${k === 'buffet' ? 'Guests' : 'Order'}</span><b>${k === 'buffet' ? (ev.pax ? ev.pax + ' pax' : 'Not set') : esc(kindTxt)}</b></div><div><span>${out ? 'Venue' : 'Pick-up'}</span><b class="sm">${esc(ev.venue || (out ? 'Not set' : 'Kitchen'))}</b></div></div>
+${times.length ? `<div class="times">${times.map(([l, t]) => `<div><span>${esc(l)}</span><b>${t ? fT(t) : '—'}</b></div>`).join('')}</div>` : ''}
+<section><h2>What to prepare<small>The kitchen</small></h2>
+<table class="items"><thead><tr><th class="ck"></th><th>Dish</th><th>How much</th><th>Batches</th><th>Source</th><th>Notes / specs</th></tr></thead><tbody>
+${courses.map(([c, l]) => `<tr><td class="gh" colspan="6">${esc(c)}</td></tr>${l.map(m => `<tr><td class="ck">☐</td><td><span class="d">${esc(name(m) || '')}</span><small>${esc(recTxt[KL[m.id]?.recipe_status] || '')}</small></td><td>${qtyTxt(m)}</td><td>${batchTxt(m)}</td><td>${esc(borrowTxt(m))}</td><td class="note">${esc(m.note || '')}</td></tr>`).join('')}`).join('')}
+</tbody></table></section>
+${rem.length ? `<section><h2>Reminders<small>For the team to decide</small></h2><ul class="rem">${rem.map(r => `<li class="${r.hi ? 'hi' : ''}">${esc(r.t)}</li>`).join('')}</ul></section>` : ''}
+${d.special || d.equip || d.staff || d.setup ? `<section><h2>For the team<small>On site</small></h2><table class="kv">${[['Special requests', d.special], ['Equipment', d.equip], ['Service staff', d.staff], ['Setup', d.setup]].filter(x => x[1]).map(([l, v]) => `<tr><th>${l}</th><td>${esc(v)}</td></tr>`).join('')}</table></section>` : ''}
+<section><h2>Ingredients<small>${req ? 'From verified recipes' : 'Not available for your role'}</small></h2>
+${req ? (reqRows.length ? `<table class="items ing"><thead><tr><th class="ck"></th><th>Ingredient</th><th class="n">Needed</th><th class="n">In the store</th><th class="n">To buy</th></tr></thead><tbody>
+${reqRows.map(r => `<tr class="${num(r.to_buy) > 0 ? 'short' : ''}"><td class="ck">☐</td><td>${esc(r.item)}</td><td class="n">${fq(r.needed)} ${esc(r.unit || '')}</td><td class="n">${fq(r.free_stock)}</td><td class="n">${num(r.to_buy) > 0 ? '<b>' + fq(r.to_buy) + '</b>' : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="mut">No ingredients worked out yet: none of the dishes has a verified recipe.</p>')
+  + (notCounted.length ? `<p class="mut">Not in this list yet (no verified recipe): ${esc(notCounted.join(', '))}. The list completes itself as recipes are encoded and verified.</p>` : '') : ''}</section>
+<footer>Printed ${esc(new Date().toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' }))} · print again if the menu or time changes</footer>
+</div>`;
+}
+function kitchenDoc(title, sheets) {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,500&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}
+:root{--ink:#14213F;--txt:#1F2433;--lab:#4A5265;--acc:#8A5A00;--rule:#9C9479;--wine:#631B1C}
+body{font-family:Montserrat,Arial,sans-serif;color:var(--txt);font-size:9.6pt;line-height:1.42;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#ECE8DA}
+h1,h2,.who,.hero b,.times b,.items .d{font-family:'Playfair Display',Georgia,serif}
+.page{width:210mm;min-height:297mm;margin:0 auto;padding:11mm 13mm 9mm;background:#fff;display:flex;flex-direction:column}.page+.page{break-before:page}
+.bar{display:flex;gap:10px;justify-content:center;padding:12px;background:#F7F4EA;border-bottom:1px solid #E4DFC8}
+.bar button{font:600 13px Montserrat;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;background:#1A2C54;color:#fff}.bar button.alt{background:#fff;color:#1A2C54;border:1px solid #CFC9B0}
+header{display:flex;align-items:center;gap:6mm;padding-bottom:3.5mm;border-bottom:1pt solid var(--rule)}header img{height:17mm}
+.hd{flex:1;min-width:0}.tag{font-size:7pt;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:var(--wine);white-space:nowrap}
+h1{font-weight:400;font-style:italic;font-size:22pt;line-height:1.1;margin:.8mm 0 .6mm;color:var(--ink)}.who{font-size:12.5pt;color:var(--ink)}
+.meta{text-align:right;font-size:8pt;color:var(--lab);line-height:1.75;white-space:nowrap}
+.status{display:inline-block;border:.8pt solid var(--wine);color:var(--wine);border-radius:20px;padding:0 2.5mm;font-size:7pt;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+.hero{border-top:1.6pt solid var(--ink);border-bottom:1.6pt solid var(--ink);padding:3mm 4mm;display:grid;grid-template-columns:1.2fr .8fr 1.3fr;gap:4mm;text-align:center;margin:4mm 0 3mm;color:var(--ink)}
+.hero div+div{border-left:.6pt solid var(--rule)}.hero span{display:block;font-size:6.8pt;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:var(--acc)}.hero b{font-weight:400;font-size:13pt;color:var(--ink)}.hero b.sm{font-size:11pt}
+.times{display:flex;gap:3mm;margin:0 0 4mm}.times div{flex:1;border:.8pt solid var(--rule);border-radius:2mm;text-align:center;padding:1.6mm 0;background:#FBF9F2}
+.times span{display:block;font-size:6.6pt;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--lab)}.times b{font-size:14pt;font-weight:400;color:var(--ink)}
+h2{font-weight:600;font-size:11.5pt;margin:0 0 1.5mm;letter-spacing:.02em;border-bottom:.8pt solid var(--rule);padding-bottom:1mm;color:var(--ink)}
+h2 small{font-family:Montserrat,Arial,sans-serif;font-weight:600;font-size:6.5pt;letter-spacing:.24em;text-transform:uppercase;color:var(--acc);margin-left:2mm}
+section{margin:0 0 4mm}
+.rem{margin:0;padding:0 0 0 4.5mm}.rem li{margin:0 0 1.3mm;padding-left:1mm;font-weight:500;break-inside:avoid}.rem li::marker{color:var(--acc)}.rem li.hi{color:var(--wine);font-weight:700}.warns{display:grid;gap:1.2mm}.w{display:flex;gap:3mm;align-items:baseline;padding:1.2mm 2.5mm;border-left:2.2pt solid var(--rule);background:#FBF9F2;break-inside:avoid}
+.w b{font-size:6.8pt;font-weight:700;letter-spacing:.18em;text-transform:uppercase;min-width:11mm;color:var(--lab)}.w span{font-weight:500}
+.w.bad{border-left-color:var(--wine);background:#F8EDEA}.w.bad b{color:var(--wine)}.w.warn{border-left-color:var(--acc)}.w.warn b{color:var(--acc)}.w.ok{border-left-color:#2F6B3A}.w.ok b{color:#2F6B3A}
+.items{width:100%;border-collapse:collapse;text-align:left}.items th{font-size:6.6pt;letter-spacing:.16em;text-transform:uppercase;color:var(--lab);font-weight:600;border-bottom:.8pt solid var(--rule);padding:1mm}
+.items td{padding:1.4mm 1mm;border-bottom:.6pt solid #CFC8B0;vertical-align:top}.items tr{break-inside:avoid}.items .d{font-size:11pt;font-style:italic;color:var(--ink)}
+.items td small{display:block;font-size:7pt;color:var(--lab)}.items td.gh{font-size:6.6pt;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--acc);padding-top:2.5mm;border:0}
+.ck{width:6mm;font-size:12pt;color:var(--ink);text-align:center}.note{font-style:italic;color:var(--wine);font-weight:500}.n{text-align:right;white-space:nowrap}.ing .short td{background:#F8EDEA}
+table.kv{width:100%;border-collapse:collapse}.kv th{width:31mm;text-align:left;vertical-align:top;font-weight:600;font-size:7pt;letter-spacing:.1em;text-transform:uppercase;color:var(--lab);padding:1mm 2mm 1mm 0}
+.kv td{font-weight:500;padding:.8mm 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.mut{color:var(--lab);font-size:8pt;margin:1.5mm 0}
+.foot{margin-top:auto;padding-top:5mm}.sign{display:grid;grid-template-columns:1fr 1fr;gap:9mm 12mm}.sign div{border-top:.8pt solid var(--ink);padding-top:1.2mm;font-size:7.4pt;color:var(--lab);margin-top:7mm}.sign b{display:block;color:var(--ink);font-weight:600;font-size:8.4pt}
+footer{margin-top:4mm;text-align:center;font-size:7pt;color:var(--lab);border-top:.8pt solid var(--rule);padding-top:2mm}
+footer{margin-top:auto}@media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{body{background:#fff}.bar{display:none}}
+</style></head><body><div class="bar"><button onclick="window.print()">Save as PDF / Print</button><button class="alt" onclick="window.close()">Close</button></div>${sheets.join('')}
+<script>function fit(){document.querySelectorAll('.page').forEach(function(p){var H=p.offsetWidth*297/210;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.5,(H-2)/h):1;p.style.zoom=z;p.style.minHeight=((H-2)/z)+'px';})}
+window.addEventListener('beforeprint',fit);window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(function(){fit();setTimeout(function(){window.print()},400)})})<\/script></body></html>`;
+}
+async function kitchenOpen(label, ids) {
+  const w = window.open('', '_blank');
+  if (!w) return toast('The browser blocked the window. Allow pop-ups for romualdos.ph and try again.', true);
+  w.document.write('<!DOCTYPE html><title>Preparing…</title><body style="font:15px Arial,sans-serif;color:#1A2C54;display:grid;place-items:center;height:90vh;margin:0">Preparing the kitchen sheet…</body>');
+  try {
+    const [all] = await Promise.all([Promise.all(ids.map(kitchenData)), loadLogo()]);
+    if (all.some(x => !x.kl)) { w.close(); return toast('The kitchen sheet needs the latest database update (SQL 75).', true); }
+    w.document.open(); w.document.write(kitchenDoc(label, all.map(kitchenSheetHtml))); w.document.close();
+  } catch (e) { w.close(); throw e; }
+}
+ACT.kitchenPdf = async el => { const [ev] = await db.select('events', { cols: 'ref', eq: { id: el.dataset.id } }); return kitchenOpen(`Kitchen sheet - ${ev?.ref || ''}`, [el.dataset.id]); };
+ACT.kitchenDay = async el => {
+  const day = el.dataset.day, evs = (await db.select('events', { cols: 'id,status,serve_time', eq: { event_date: day } })).filter(e => !['cancelled', 'inquiry', 'draft'].includes(e.status))
+    .sort((a, b) => (a.serve_time || '').localeCompare(b.serve_time || ''));
+  if (!evs.length) return toast('No events that day.', true);
+  return kitchenOpen(`Kitchen sheets - ${day}`, evs.map(e => e.id));
 };
 ACT.rmMenu = async el => { await db.remove('event_menu', { id: el.dataset.id }); refresh(); };
 ACT.rmExtra = async el => { await db.remove('event_extra_needs', { event_id: el.dataset.ev, item_id: el.dataset.item }); refresh(); };
@@ -4744,7 +4895,7 @@ routes['c/production'] = async arg => {
   const guests = evList.reduce((a, e) => a + (e.kind === 'buffet' ? num(e.pax) : 0), 0);
   const allergies = evList.filter(e => (e.allergy || '').trim());
   const ln = (k, l) => `<a href="#/c/production/${encodeURIComponent(day + '|' + k)}" class="${kit === k ? 'on' : ''}">${esc(l)}</a>`;
-  return `<div class="row"><h1>Production</h1><span class="sp"></span><a class="btn ghost" href="#/c/borrow" title="Borrow cooked dishes from the restaurant">Borrow from the restaurant</a> <button class="ghost" data-act="prodPrint">Print</button></div>
+  return `<div class="row"><h1>Production</h1><span class="sp"></span><a class="btn ghost" href="#/c/borrow" title="Borrow cooked dishes from the restaurant">Borrow from the restaurant</a> <button class="ghost" data-act="kitchenDay" data-day="${day}" title="One kitchen sheet per event for this day">Kitchen sheets</button> <button class="ghost" data-act="prodPrint">Print</button></div>
     <div class="seg">${[[today(), 'Today'], [addDays(today(), 1), 'Tomorrow']].map(([d, l]) => `<a href="#/c/production/${d}${kit ? encodeURIComponent('|' + kit) : ''}" class="${day === d ? 'on' : ''}">${l}</a>`).join('')}
       <label class="rn-date"><input type="date" value="${day}" data-proddate="${esc(kit)}"></label></div>
     ${kits.length > 1 ? `<div class="seg mt">${ln('', 'All kitchens')}${kits.map(k => ln(k.id, k.name || 'Kitchen')).join('')}</div>` : ''}
