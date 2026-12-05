@@ -4346,6 +4346,8 @@ function roughDrive(origin, dest, around) { const km = hav(origin, dest) * 1.4; 
 const kitchenOf = (e, cfg) => (cfg.kitchens || []).find(k => k.id === e.kitchen) || (cfg.kitchens || []).filter(k => k.lat != null)[0] || null;
 const goesOut = e => e.kind === 'buffet' || (e.fulfil || e.sheet?.fulfil) === 'Delivery';
 // The plan for one event: { out, serve, leave, load, arrive, mins, km, source } (times as Date)
+// Set-up time at the venue: buffets only. Trays and packs are handed over on arrival.
+const setupOf = (e, cfg) => e.kind && e.kind !== 'buffet' ? 0 : cfg.setup;
 function sendOff(e, travel, cfg) {
   if (!e.serve_time) return null;
   const serve = mnl(e.event_date, e.serve_time);
@@ -4355,10 +4357,10 @@ function sendOff(e, travel, cfg) {
   const K = kitchenOf(e, cfg);
   // A pin over 150 km from the kitchen is almost always a wrong pin (e.g. the search landed on "Philippines"): don't work out times from it
   const farKm = pinned && K?.lat != null ? hav(K, { lat: e.venue_lat, lng: e.venue_lng }) : 0;
-  if (farKm > 150) return { out: true, serve, pinned, kitchen: K, badPin: Math.round(farKm), arrive: new Date(serve.getTime() - cfg.setup * 60000) };
+  if (farKm > 150) return { out: true, serve, pinned, kitchen: K, badPin: Math.round(farKm), arrive: new Date(serve.getTime() - setupOf(e, cfg) * 60000) };
   if (!t && pinned && K?.lat != null) t = roughDrive(K, { lat: e.venue_lat, lng: e.venue_lng }, new Date(serve.getTime() - 90 * 60000));
-  if (!t) return { out: true, serve, pinned, kitchen: K, arrive: new Date(serve.getTime() - cfg.setup * 60000) };
-  const arrive = new Date(serve.getTime() - cfg.setup * 60000), leave = new Date(arrive.getTime() - t.mins * 60000);
+  if (!t) return { out: true, serve, pinned, kitchen: K, arrive: new Date(serve.getTime() - setupOf(e, cfg) * 60000) };
+  const arrive = new Date(serve.getTime() - setupOf(e, cfg) * 60000), leave = new Date(arrive.getTime() - t.mins * 60000);
   return { out: true, serve, pinned, kitchen: K, arrive, leave, load: new Date(leave.getTime() - cfg.load * 60000), ...t };
 }
 const clk = d => d.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' });
@@ -4410,9 +4412,9 @@ async function evAssist(ev, client, ctx) {
       ${kits.length > 1 ? `<div class="as-kit">Leaving from ${canPin ? `<select data-evkitchen="${ev.id}">${kits.map(k => opt(k.id, k.name || 'Kitchen', k.id === K?.id)).join('')}</select>` : `<b>${esc(K?.name || '')}</b>`}</div>` : ''}
       <div class="as-place">${IC.pin(14)} ${pinned ? `<a target="_blank" rel="noopener" href="${gmapsLink(ev.venue_lat, ev.venue_lng)}">${esc(ev.venue || ev.venue_place || 'Pinned location')}</a>${ev.venue && ev.venue_place && ev.venue_place !== ev.venue ? ` <span class="small mut">· pinned at ${esc(ev.venue_place)}</span>` : ''}` : `<span class="mut">${esc(ev.venue || 'No address yet')}</span>`}
         ${canPin ? `<button class="lnk" data-act="evPin" data-id="${ev.id}">${pinned ? 'Change pin' : 'Pin on the map'}</button>` : ''}</div>
-      ${plan.leave ? `<div class="as-line">${row('Pack & load by', plan.load, false, `${cfg.load} min to load the van`)}${row('Jump-off by', plan.leave, true, `leave the kitchen · ${plan.mins} min drive${plan.source === 'google' ? ' (Google Maps)' : ' (app estimate)'}`)}${row('Arrive by', plan.arrive, false, `${cfg.setup} min to set up`)}${row(ev.kind === 'buffet' ? 'Serve at' : 'Hand over at', plan.serve)}</div>
+      ${plan.leave ? `<div class="as-line">${row(ev.kind === 'buffet' ? 'Pack & load by' : 'Plate, repack & load by', plan.load, false, `${cfg.load} min to ${ev.kind === 'buffet' ? 'load the van' : 'plate or repack and load'}`)}${row('Jump-off by', plan.leave, true, `leave the kitchen · ${plan.mins} min drive${plan.source === 'google' ? ' (Google Maps)' : ' (app estimate)'}`)}${setupOf(ev, cfg) ? row('Arrive by', plan.arrive, false, `${cfg.setup} min to set up`) : ''}${row(ev.kind === 'buffet' ? 'Serve at' : 'Hand over at', plan.serve)}</div>
         <div class="as-btns mt"><button class="ghost" data-act="evSendTask" data-id="${ev.id}" data-at="${plan.leave.toISOString()}" data-name="${esc(evClient(ev, client))}">Add send-off to my tasks</button><button class="ghost" data-act="evSendPoke" data-at="${plan.leave.toISOString()}" data-load="${plan.load.toISOString()}" data-name="${esc(evClient(ev, client))}" data-venue="${esc(ev.venue || '')}">Poke the team</button></div>`
-        : `<div class="as-line">${row('Arrive by', plan.arrive, true, `${cfg.setup} min before serving, to set up`)}${row(ev.kind === 'buffet' ? 'Serve at' : 'Hand over at', plan.serve)}</div>`}`;
+        : `<div class="as-line">${setupOf(ev, cfg) ? row('Arrive by', plan.arrive, true, `${cfg.setup} min before serving, to set up`) : ''}${row(ev.kind === 'buffet' ? 'Serve at' : 'Hand over at', plan.serve)}</div>`}`;
   }
   // refresh the drive by itself: none yet, older than 6 hours, or within 2 hours of the send-off (live traffic)
   if (out && pinned && !plan?.badPin && cfg.gmaps && K && ev.serve_time && !['done', 'closed', 'cancelled'].includes(ev.status)) {
@@ -4545,7 +4547,7 @@ function deliveryCfgHtml(cfg) {
       <button class="lnk" data-act="ktPin" data-i="${i}">${k.lat != null ? 'Change pin' : 'Pin it'}</button>${(cfg.kitchens || []).length > 1 ? `<button class="lnk bad-t" data-act="ktDel" data-i="${i}">Remove</button>` : ''}</div>`).join('') || '<p class="bad-t small">No kitchen yet.</p>'}
       <button class="ghost" data-act="ktAdd">Add a kitchen</button></div>
     <form data-form="cfgDelivery" class="tk-pf">
-      <label>Set-up buffer at the venue (minutes)<input type="number" name="setup" min="0" max="240" value="${cfg.setup}"></label>
+      <label>Set-up buffer at the venue, buffets only (minutes)<input type="number" name="setup" min="0" max="240" value="${cfg.setup}"></label>
       <label>Loading time before leaving (minutes)<input type="number" name="load" min="0" max="240" value="${cfg.load}"></label>
       <label style="grid-column:1/-1">Google Maps key for the map <span class="small mut">(browser key, locked to romualdos.ph)</span><input name="gmaps" value="${esc(cfg.gmaps)}" placeholder="AIza…" autocomplete="off"></label>
       <div class="row end"><button class="pri">Save</button></div></form>
