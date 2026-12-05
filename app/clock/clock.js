@@ -53,12 +53,15 @@ const t = (k, v) => { let s = T[LANG][k] ?? T.en[k] ?? k; for (const [a, b] of O
 
 // ---------------- connection ----------------
 let sb = null;
+const KEEP = !store.get(DEV_KEY);   // not a registered time clock: keep the owner/HR signed in
 async function supa() {
   if (sb) return sb;
   const { createClient } = await import(SUPA_JS);
   sb = createClient(CFG.url, CFG.key, {
-    // An owner/HR sign-in here lives only while the page is open: the clock never stays signed in.
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'rom-clock-owner' },
+    // On a registered time clock (shared by staff) an owner/HR sign-in lives only while the page is open.
+    // On any other device (the owner's own laptop or phone) it shares the staff app's sign-in and stays signed in.
+    auth: KEEP ? { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'rom-staff-auth' }
+               : { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'rom-clock-owner' },
     global: { fetch: (input, init = {}) => { const k = store.get(DEV_KEY); if (!k) return fetch(input, init);
       const h = new Headers(init.headers || {}); h.set('x-kiosk-device', k); return fetch(input, { ...init, headers: h }); } }
   });
@@ -319,7 +322,7 @@ let OWNER = false;
 function hrLogin(err) {
   $('hrbox').className = 'card login';
   $('hrbox').innerHTML = `<h2 style="font-size:30px">Owner / HR sign-in</h2>
-    <p class="muted" style="margin:0">Use your staff-app account. You are signed out again when you leave this tab.</p>
+    <p class="muted" style="margin:0">Use your staff-app account. ${KEEP ? 'You stay signed in on this device, the same as the staff app.' : 'This is a time clock, so you are signed out again when you leave this tab.'}</p>
     <div class="field"><label for="hruser">Username or email</label><input id="hruser" autocomplete="username"></div>
     <div class="field"><label for="hrpw">Password</label><input id="hrpw" type="password" autocomplete="current-password"></div>
     <div class="err" id="hrerr">${esc(err || '')}</div>
@@ -332,7 +335,7 @@ function hrLogin(err) {
     catch (e) { hrLogin(/Invalid login/i.test(e.message) ? 'Wrong username or password.' : e.message); }
   };
 }
-async function hrSignOut() { if (OWNER) { OWNER = false; try { await (await supa()).auth.signOut(); } catch (e) {} } }
+async function hrSignOut(force) { if (OWNER && (force || !KEEP)) { OWNER = false; try { await (await supa()).auth.signOut(); } catch (e) {} } }
 async function hrHome(note) {
   const c = await supa(), box = $('hrbox');
   const isOwner = await rpc('is_admin').catch(() => false);
@@ -342,7 +345,7 @@ async function hrHome(note) {
     c.from('employees').select('code,full_name,pin_set_at,active,locked_until,pin_fails').not('code', 'is', null).order('code')
       .then(r => r.error ? c.from('employees').select('code,full_name,pin_set_at,active').not('code', 'is', null).order('code') : r).then(r => r.data || []),
     rpc('kiosk_status').catch(() => ({}))]);
-  if (!isOwner && !staff.length) { await hrSignOut(); return hrLogin('Only the owner or HR (Finance) can open this.'); }
+  if (!isOwner && !staff.length) { if (KEEP) OWNER = false; else await hrSignOut(); return hrLogin('Only the owner or HR (Finance) can open this.'); }
   const noPin = staff.filter(s => s.active && !s.pin_set_at), isLocked = s => s.locked_until && new Date(s.locked_until) > new Date(), locked = staff.filter(s => s.active && isLocked(s));
   box.className = 'adminbox';
   box.innerHTML = `${note ? `<div class="msg ok" style="font-size:16px">${esc(note)}</div>` : ''}
@@ -362,9 +365,11 @@ async function hrHome(note) {
       <div class="row" style="justify-content:space-between"><span class="muted" style="font-size:14px">${noPin.length} staff still without a PIN</span><span><button class="btn" id="p-unlock">Unlock</button> <button class="btn primary" id="p-go">Save PIN</button></span></div>
       <p class="muted" style="margin:0;font-size:14px">Give the PIN privately. It is stored scrambled; nobody can read it back.</p></div>
     </div>
-    <div class="row" style="justify-content:flex-start"><button class="btn" id="hrout">Sign out and back to the clock</button></div>`;
+    <div class="row" style="justify-content:flex-start">${KEEP ? '<button class="btn" id="hrback">Back to the clock</button> <button class="btn" id="hrout">Sign out</button>' : '<button class="btn" id="hrout">Sign out and back to the clock</button>'}</div>`;
   if ($('d-reg')) $('d-reg').onclick = async () => {
-    try { const tok = await rpc('kiosk_register_device', { p_name: $('d-name').value }); store.set(DEV_KEY, tok); await boot(); await hrHome('Registered. This device is now a time clock.'); }
+    try { const tok = await rpc('kiosk_register_device', { p_name: $('d-name').value }); store.set(DEV_KEY, tok);
+      try { localStorage.removeItem('rom-staff-auth'); } catch (e) {}   // a time clock must not stay signed in as the owner
+      await boot(); await hrHome('Registered. This device is now a time clock.'); }
     catch (e) { toast(e.message); }
   };
   if ($('d-unreg')) $('d-unreg').onclick = async () => {
@@ -387,7 +392,8 @@ async function hrHome(note) {
     try { await rpc('hr_unlock_pin', { p_code: $('p-code').value }); await hrHome('Unlocked ' + $('p-code').value + '. They can use their PIN again.'); }
     catch (e) { $('p-err').textContent = e.message; }
   };
-  $('hrout').onclick = () => { location.hash = '#kiosk'; };
+  $('hrout').onclick = async () => { await hrSignOut(true); location.hash = '#kiosk'; };
+  if ($('hrback')) $('hrback').onclick = () => { location.hash = '#kiosk'; };
 }
 
 // ---------------- tabs, language, start ----------------
@@ -399,7 +405,10 @@ async function route(v) {
   document.querySelectorAll('section.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
   document.querySelectorAll('nav.tabs a[data-view]').forEach(a => a.setAttribute('aria-current', a.dataset.view === v ? 'page' : 'false'));
   window.scrollTo(0, 0);
-  if (v === 'hr') { if (OWNER) hrHome(); else hrLogin(); }
+  if (v === 'hr') {
+    if (!OWNER && KEEP) { const { data } = await (await supa()).auth.getSession().catch(() => ({ data: {} })); if (data?.session) OWNER = true; }
+    if (OWNER) hrHome(); else hrLogin();
+  }
   if (v === 'kiosk') resetKiosk();
   toAppLink();
 }
