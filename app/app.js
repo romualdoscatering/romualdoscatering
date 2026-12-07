@@ -2872,9 +2872,9 @@ routes['r/kitchen'] = async arg => {
   const kq = `<div class="ksearch"><input type="text" enterkeyhint="search" class="search" placeholder="Search a dish…" data-ksearch value="${esc(S.kq || '')}" autocomplete="off"><button type="button" class="ksx" data-kclear aria-label="Clear the search"${S.kq ? '' : ' hidden'}>✕</button></div>`;
   if (!kCounts()) return `<h1>86 &amp; running low</h1>${kq}<div class="kpage">${await kOut()}</div>`;
   const [tab, dArg] = (arg || 'day').split('/');
-  const tabs = [['day', 'Daily count'], ['restock', 'Restock list'], ['week', 'Weekly report'], ...(can('restaurant', 'manager', 'head_chef', 'chef') ? [['dishes', 'Menu, prices & par']] : [])];
+  const tabs = [['day', 'Daily count'], ['board', '86 & running low'], ['restock', 'Restock list'], ['week', 'Weekly report'], ...(can('restaurant', 'manager', 'head_chef', 'chef') ? [['dishes', 'Menu, prices & par']] : [])];
   const seg = `<div class="seg">${tabs.map(([k, l]) => `<a href="#/r/kitchen/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>`;
-  const body = tab === 'restock' ? await kRestock(dArg) : tab === 'week' ? await kWeek(dArg) : tab === 'dishes' ? await kDishes() : await kDay(dArg);
+  const body = tab === 'board' ? await kOut() : tab === 'restock' ? await kRestock(dArg) : tab === 'week' ? await kWeek(dArg) : tab === 'dishes' ? await kDishes() : await kDay(dArg);
   return `<h1>Kitchen stocks</h1>${seg}${kq}<div class="kpage">${body}</div>`;
 };
 /* Staff, Cashier, Chef and others: the stockist's latest count, as a read-only 86 / running-low list (POS sales today included) */
@@ -2894,7 +2894,7 @@ function k86Html(rows, last, who, d) {
   const out = rows.filter(r => kEnd(r) <= 0), low = rows.filter(r => kEnd(r) > 0 && kEnd(r) < num(r.min_level)).sort((a, b) => kEnd(a) - kEnd(b));
   const tile = (r, isOut) => `<div class="k86t ${isOut ? 'out' : 'low'}"><span class="k86n">${esc(r.name)}</span><span class="k86v">${isOut ? '86' : fq(kEnd(r))}<small>${isOut ? 'out' : 'left'}</small></span></div>`;
   const when = last ? `${fmtD(last.count_date)}${last.saved_at && last.count_date === d ? ', ' + new Date(last.saved_at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : ''}` : '';
-  clearTimeout(S.k86Timer); S.k86Timer = setTimeout(() => { if (location.hash.startsWith('#/r/kitchen')) refresh(); }, 60000);
+  clearTimeout(S.k86Timer); S.k86Timer = setTimeout(() => { if (location.hash === '#/r/kitchen' || location.hash.startsWith('#/r/kitchen/board') || (!kCounts() && location.hash.startsWith('#/r/kitchen'))) refresh(); }, 60000);
   return `<div class="k86sum"><span class="k86c out"><b>${out.length}</b> out</span><span class="k86c low"><b>${low.length}</b> running low</span><span class="k86c ok"><b>${rows.length - out.length - low.length}</b> OK</span></div>
    <p class="small mut k86when">Stockist's count${when ? ` · ${esc(when)}` : ''}${who ? ` · ${esc(who)}` : ''}${last && d !== last.count_date ? ' · plus today\'s POS sales' : ''} · updates every minute</p>
    ${out.length ? `<h2 class="k86h out">86 — don't take orders</h2><div class="k86g">${out.map(r => tile(r, true)).join('')}</div>` : '<div class="k86none">Nothing is 86 right now </div>'}
