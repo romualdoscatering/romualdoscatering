@@ -748,11 +748,12 @@ routes['c/event'] = async id => {
   const recipeState = {}; const dishIds = [...new Set(menu.map(m => m.dish_id).filter(Boolean))];
   if (dishIds.length) (await db.select('recipes', { cols: 'dish_id,status', in: { dish_id: dishIds } })).forEach(r => recipeState[r.dish_id] = r.status);
   const open = !['done', 'closed', 'cancelled'].includes(ev.status);
-  const canMenu = open && can('catering', 'event_specialist', 'coordinator', 'manager', 'chef', 'head_chef');
+  const canMenu = open && can('catering', 'event_specialist', 'coordinator', 'manager');   // chefs and kitchen staff read the menu; the event team changes it
   const canEdit = ev.status !== 'closed' && can('catering', 'event_specialist', 'coordinator', 'manager', 'finance');
   const byCourse = COURSES.map(c => [c, menu.filter(m => m.course === c)]).concat([['Other', menu.filter(m => !COURSES.includes(m.course))]]).filter(([, l]) => l.length);
   const lineName = m => m.dish_id ? S.dishById[m.dish_id]?.name : m.pack_id ? (S.packs.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : m.custom_name;
-  const lineChip = m => m.custom_name && !m.dish_id && !m.pack_id ? chip('Off-menu', 'warn') : m.dish_id ? (recipeState[m.dish_id] === 'verified' ? '' : chip(recipeState[m.dish_id] ? 'Recipe not final' : 'No recipe yet', 'warn')) : '';
+  const lineFlag = m => m.custom_name && !m.dish_id && !m.pack_id ? 'Off-menu' : m.dish_id ? (recipeState[m.dish_id] === 'verified' ? '' : recipeState[m.dish_id] ? 'Recipe not final' : 'No recipe yet') : '';
+  const lineChip = m => lineFlag(m) ? chip(lineFlag(m), 'warn') : '';
   const toBuy = needs.filter(n => num(n.to_buy) > 0);
   const margin = cost && ev.contract_price ? num(ev.contract_price) - num(cost.total_cost) : null;
   return `${evBar(ev, client)}<div class="row"><a href="#/c/events" class="back">‹ Events</a></div>
@@ -783,11 +784,10 @@ routes['c/event'] = async id => {
     ${xfers.map(m => `<div class="mline"><span>${m.kind === 'from_catering' ? 'Back to the restaurant' : 'Sent to the event'} · ${fq(m.qty)} ${esc(S.dishById[m.dish_id]?.name || 'dish')}</span><span class="sp"></span><span class="small mut">${esc(fmtD(m.count_date))}${canSeeCost() && m.unit_cost ? ' · ' + peso(kmVal(m)) : ''}</span></div>`).join('')}</section>` : ''}
   <section class="card menu-card${menuSumOn() && byCourse.length ? ' sum' : ''}"><div class="row"><h2>Menu</h2><span class="sp"></span><span class="small mut">${menu.length} ${menu.length === 1 ? 'dish' : 'dishes'}${ev.kind === 'buffet' && ev.pax ? ` · buffet for ${ev.pax} guests` : ''}</span>${byCourse.length ? `<button type="button" class="ghost sm menu-tg" data-act="menuSum" aria-pressed="${menuSumOn()}">${menuSumOn() ? 'Show full menu' : 'Summary only'}</button>` : ''}</div>
    ${byCourse.length ? `<div class="menu-sum">${byCourse.map(([c, l]) => `<div><b>${esc(c)}</b><span>${sortMenu(l).map(m => esc(lineName(m)) + (m.qty ? ` <i>(${fq(m.qty)})</i>` : '')).join(', ')}</span></div>`).join('')}</div>` : ''}
-   ${byCourse.length ? `<div class="menu-grid mg2">${byCourse.map(([c, l]) => `<div class="mcourse"><div class="mc-label">${esc(c)} <span>${l.length}</span></div><div class="mc-items">${sortMenu(l).map(m => { const d = S.dishById[m.dish_id];
-     return `<div class="ml2${m.note ? ' has-note' : ''}"><div class="ml2-t"><div class="ml2-n">${esc(lineName(m))}${m.qty ? ` <b class="ml2-q">${fq(m.qty)} ${ev.kind === 'packs' ? 'packs' : num(m.qty) === 1 ? 'tray' : 'trays'}</b>` : ''}</div>
-       ${(c === 'Main' && d) || lineChip(m) ? `<div class="ml2-m">${c === 'Main' && d ? `<span class="mtag">${esc(d.category)}</span>` : ''}${lineChip(m)}</div>` : ''}
-       ${m.note ? `<div class="ml2-note"><b>Note</b> ${esc(m.note)}</div>` : ''}</div>
-       ${canMenu ? `<div class="ml2-a"><button type="button" class="ml2-btn" data-act="menuNote" data-id="${m.id}" data-name="${esc(lineName(m) || '')}" data-note="${esc(m.note || '')}" data-qty="${m.qty ?? ''}" data-pack="${m.pack_id ? 1 : ''}" data-unit="${ev.kind === 'packs' ? 'packs' : ev.kind === 'trays' ? 'trays' : ''}">Edit</button><button class="ml2-x" title="Remove from the menu" aria-label="Remove ${esc(lineName(m) || 'dish')}" data-act="rmMenu" data-id="${m.id}">✕</button></div>` : ''}</div>`; }).join('')}</div></div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
+   ${byCourse.length ? `<div class="mg3">${byCourse.map(([c, l]) => `<div class="mg3-c"><h3 class="mg3-h">${esc(c)}<span>${l.length}</span></h3>${sortMenu(l).map(m => { const d = S.dishById[m.dish_id], fl = lineFlag(m);
+     const meta = [c === 'Main' && d ? esc(d.category) : '', fl ? `<span class="mg3-fl">${esc(fl)}</span>` : ''].filter(Boolean).join('<i>·</i>');
+     return `<div class="mg3-r"><div class="mg3-t"><div class="mg3-n">${esc(lineName(m))}${m.qty ? `<span class="mg3-q">${fq(m.qty)} ${ev.kind === 'packs' ? 'packs' : num(m.qty) === 1 ? 'tray' : 'trays'}</span>` : ''}</div>${meta ? `<div class="mg3-m">${meta}</div>` : ''}${m.note ? `<div class="mg3-note">${esc(m.note)}</div>` : ''}</div>
+       ${canMenu ? `<div class="mg3-a"><button type="button" class="mg3-e" data-act="menuNote" data-id="${m.id}" data-name="${esc(lineName(m) || '')}" data-note="${esc(m.note || '')}" data-qty="${m.qty ?? ''}" data-pack="${m.pack_id ? 1 : ''}" data-unit="${ev.kind === 'packs' ? 'packs' : ev.kind === 'trays' ? 'trays' : ''}">Edit</button><button class="mg3-x" title="Remove from the menu" aria-label="Remove ${esc(lineName(m) || 'dish')}" data-act="rmMenu" data-id="${m.id}">✕</button></div>` : ''}</div>`; }).join('')}</div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
    ${canMenu ? `<div class="addbox"><div class="small"><b>Add a dish</b></div><form data-form="addMenu" data-id="${ev.id}" class="addline">
      <select name="course" aria-label="Course">${COURSES.map(c => opt(c, c, c === (S.lastCourse || 'Main'))).join('')}</select>
      ${ev.kind === 'packs' && S.packs.length ? `<select name="pack_id">${opt('', 'Dish (type below)')}${S.packs.map(p => opt(p.id, p.name)).join('')}</select>` : ''}
