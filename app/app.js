@@ -18,7 +18,9 @@ function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.classNa
 const EVENT_STATUS = { inquiry: 'Inquiry', draft: 'Draft', for_client_approval: 'For client approval', confirmed: 'Confirmed', in_prep: 'In preparation', done: 'Done', closed: 'Closed', cancelled: 'Cancelled' };
 const PR_STATUS = { draft: 'Draft', submitted: 'To approve', approved: 'Approved', rejected: 'Rejected', ordered: 'Ordered', received: 'Received', cancelled: 'Cancelled' };
 const PO_STATUS = { open: 'Open', partly_received: 'Partly received', received: 'Received', closed: 'Closed', cancelled: 'Cancelled' };
-const KIND = { buffet: 'Buffet', trays: 'Food trays', packs: 'Packed meals' };
+const KIND = { buffet: 'Buffet', trays: 'Food trays', packs: 'Packed meals', tasting: 'Food tasting' };
+// What one menu quantity counts: trays, packs, or tasting portions
+const kUnit = (k, q = 2) => k === 'packs' ? (num(q) === 1 ? 'pack' : 'packs') : k === 'tasting' ? (num(q) === 1 ? 'portion' : 'portions') : (num(q) === 1 ? 'tray' : 'trays');
 const COURSES = ['Soup', 'Salad / appetizer', 'Main', 'Pasta / noodles', 'Vegetables', 'Rice', 'Dessert', 'Drinks', 'Station'];
 // Serving order for any menu list: soup, salad/appetizer, mains (then pasta, vegetables), rice, dessert, drinks
 const courseRank = c => { const i = COURSES.findIndex(x => x.toLowerCase() === String(c || '').trim().toLowerCase()); return i < 0 ? 98 : i; };
@@ -399,7 +401,7 @@ function boardCard(e, open) {
   const v = (e.venue || '').trim(), vOk = v && !/^(pick[\s-]?up|delivery|tba|tbc|-+)$/i.test(v);
   const where = cat ? v : del ? (vOk ? 'Deliver to ' + v : 'Delivery') : 'Pick-up ' + (vOk && !/romualdo/i.test(v) ? '· ' + v : 'at Romualdo\'s');
   const facts = [e.event_type, e.pax ? e.pax + ' guests' : '', KIND[e.kind] || '', e.pkg ? 'Package: ' + e.pkg : '', e.call ? 'Call time ' + e.call : ''].filter(Boolean);
-  const unit = e.kind === 'trays' ? ' tray' : e.kind === 'packs' ? ' pack' : '';
+  const unit = e.kind === 'buffet' ? '' : ' ' + kUnit(e.kind, 1);
   const qty = m => num(m.qty) ? ` <span class="evb-q">× ${fq(m.qty)}${unit}${num(m.qty) > 1 && unit ? 's' : ''}</span>` : '';
   const byCourse = {}; (e.menu || []).forEach(m => (byCourse[cat ? (m.course || 'Menu') : 'Menu'] ||= []).push(m));
   const menu = (e.menu || []).length ? Object.entries(byCourse).sort(byServing).map(([c, ms]) => `${cat && Object.keys(byCourse).length > 1 ? `<div class="evb-course">${esc(c)}</div>` : ''}<ul class="evb-menu">${ms.map(m => `<li>${esc(m.name || '—')}${qty(m)}${m.note ? ` <span class="mut small">(${esc(m.note)})</span>` : ''}</li>`).join('')}</ul>`).join('')
@@ -623,7 +625,7 @@ routes['c/event-new'] = async () => {
      <label>Order type<select name="kind">${Object.entries(KIND).map(([k, l]) => opt(k, l)).join('')}</select></label>
      <label>Occasion<select name="event_type">${opt('', '—')}${EV_TYPES.map(x => opt(x, x)).join('')}</select></label>
      <label>Date *<input name="event_date" type="date" required value="${today()}"></label>
-     <label>Serving / ready time<input name="serve_time" type="time"></label>
+     <label>Serving, ready or tasting time<input name="serve_time" type="time"></label>
      <label>Guests<input name="pax" type="number" min="0" inputmode="numeric"></label>
      <label>Venue / delivery address<input name="venue"></label>
      ${can('catering', 'manager', 'finance') ? '<label>Contract price ₱<input name="contract_price" type="number" step="any" min="0"></label>' : ''}
@@ -770,9 +772,9 @@ routes['c/event'] = async id => {
      <label>Occasion<select name="event_type">${opt('', '—')}${EV_TYPES.map(x => opt(x, x, ev.event_type === x)).join('')}</select></label>
      <label>Event name (optional)<input name="title" value="${esc(evName(ev, client))}" placeholder="Blank = client name"></label>
      <label>Date<input name="event_date" type="date" value="${esc(ev.event_date)}" required></label>
-     <label>${ev.kind === 'buffet' ? 'Serving time' : 'Ready by'}<input name="serve_time" type="time" value="${esc((ev.serve_time || '').slice(0, 5))}"></label>
+     <label>${ev.kind === 'buffet' ? 'Serving time' : ev.kind === 'tasting' ? 'Tasting time' : 'Ready by'}<input name="serve_time" type="time" value="${esc((ev.serve_time || '').slice(0, 5))}"></label>
      <label>Guests<input name="pax" type="number" min="0" value="${esc(ev.pax ?? '')}"></label>
-     <label>${ev.kind === 'buffet' ? 'Venue' : 'Venue / delivery address'}<input name="venue" value="${esc(ev.venue || '')}"></label>
+     <label>${ev.kind === 'buffet' || ev.kind === 'tasting' ? 'Venue' : 'Venue / delivery address'}<input name="venue" value="${esc(ev.venue || '')}"></label>
      ${canBill() ? `<label>Contract price ₱<input name="contract_price" type="number" step="any" min="0" value="${esc(ev.contract_price ?? '')}"></label>` : ''}
     </div>
     ${sheetFields(ev, client)}
@@ -786,14 +788,14 @@ routes['c/event'] = async id => {
    ${byCourse.length ? `<div class="menu-sum">${byCourse.map(([c, l]) => `<div><b>${esc(c)}</b><span>${sortMenu(l).map(m => esc(lineName(m)) + (m.qty ? ` <i>(${fq(m.qty)})</i>` : '')).join(', ')}</span></div>`).join('')}</div>` : ''}
    ${byCourse.length ? `<div class="mg3">${byCourse.map(([c, l]) => `<div class="mg3-c"><h3 class="mg3-h">${esc(c)}<span>${l.length}</span></h3>${sortMenu(l).map(m => { const d = S.dishById[m.dish_id], fl = lineFlag(m);
      const meta = [c === 'Main' && d ? esc(d.category) : '', fl ? `<span class="mg3-fl">${esc(fl)}</span>` : ''].filter(Boolean).join('<i>·</i>');
-     return `<div class="mg3-r"><div class="mg3-t"><div class="mg3-n">${esc(lineName(m))}${m.qty ? `<span class="mg3-q">${fq(m.qty)} ${ev.kind === 'packs' ? 'packs' : num(m.qty) === 1 ? 'tray' : 'trays'}</span>` : ''}</div>${meta ? `<div class="mg3-m">${meta}</div>` : ''}${m.note ? `<div class="mg3-note">${esc(m.note)}</div>` : ''}</div>
-       ${canMenu ? `<div class="mg3-a"><button type="button" class="mg3-e" data-act="menuNote" data-id="${m.id}" data-name="${esc(lineName(m) || '')}" data-note="${esc(m.note || '')}" data-qty="${m.qty ?? ''}" data-pack="${m.pack_id ? 1 : ''}" data-unit="${ev.kind === 'packs' ? 'packs' : ev.kind === 'trays' ? 'trays' : ''}">Edit</button><button class="mg3-x" title="Remove from the menu" aria-label="Remove ${esc(lineName(m) || 'dish')}" data-act="rmMenu" data-id="${m.id}">✕</button></div>` : ''}</div>`; }).join('')}</div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
+     return `<div class="mg3-r"><div class="mg3-t"><div class="mg3-n">${esc(lineName(m))}${m.qty ? `<span class="mg3-q">${fq(m.qty)} ${kUnit(ev.kind, m.qty)}</span>` : ''}</div>${meta ? `<div class="mg3-m">${meta}</div>` : ''}${m.note ? `<div class="mg3-note">${esc(m.note)}</div>` : ''}</div>
+       ${canMenu ? `<div class="mg3-a"><button type="button" class="mg3-e" data-act="menuNote" data-id="${m.id}" data-name="${esc(lineName(m) || '')}" data-note="${esc(m.note || '')}" data-qty="${m.qty ?? ''}" data-pack="${m.pack_id ? 1 : ''}" data-unit="${ev.kind === 'buffet' ? '' : kUnit(ev.kind)}">Edit</button><button class="mg3-x" title="Remove from the menu" aria-label="Remove ${esc(lineName(m) || 'dish')}" data-act="rmMenu" data-id="${m.id}">✕</button></div>` : ''}</div>`; }).join('')}</div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
    ${canMenu ? `<div class="addbox"><div class="small"><b>Add a dish</b></div><form data-form="addMenu" data-id="${ev.id}" class="addline">
      <select name="course" aria-label="Course">${COURSES.map(c => opt(c, c, c === (S.lastCourse || 'Main'))).join('')}</select>
      ${ev.kind === 'packs' && S.packs.length ? `<select name="pack_id">${opt('', 'Dish (type below)')}${S.packs.map(p => opt(p.id, p.name)).join('')}</select>` : ''}
      <select name="cat" aria-label="Main dish type"${(S.lastCourse || 'Main') !== 'Main' ? ' hidden' : ''}>${opt('', 'All mains')}${mainCats().map(c => opt(c, c, c === S.lastCat)).join('')}</select>
      <input name="dish" list="dl-dishes" placeholder="Type or pick a dish" autocomplete="off">
-     ${ev.kind !== 'buffet' ? `<input name="qty" type="number" step="any" min="0" placeholder="${ev.kind === 'packs' ? 'packs' : 'trays'}" class="qty">` : ''}
+     ${ev.kind !== 'buffet' ? `<input name="qty" type="number" step="any" min="0" placeholder="${kUnit(ev.kind)}" class="qty">` : ''}
      <button class="pri">Add</button></form><datalist id="dl-dishes">${dishOptions(S.lastCourse || 'Main', (S.lastCourse || 'Main') === 'Main' ? S.lastCat || '' : '')}</datalist>
      <p class="small mut">Pick the course first to shorten the list. Unknown dishes are kept as off-menu for the chef.${ev.kind === 'buffet' ? ' Buffet quantities come from the guest count.' : ''}</p></div>` : ''}
   </section>
@@ -867,6 +869,7 @@ function sheetFields(ev, client) {
   return `<h3>Client</h3><div class="grid"><label>Client name<input name="client_name" value="${esc(client?.name || '')}" required></label><label>Client mobile<input name="client_phone" value="${esc(s.mobile ?? client?.phone ?? '')}" inputmode="tel" placeholder="09XX XXX XXXX"></label><label>Email<input name="email" type="email" value="${esc(s.email ?? client?.email ?? '')}"></label>${inp('contact', 'Contact person (if not the client)')}${inp('source', 'How they found us', 'Facebook, website, referral…')}</div>
    ${cat ? `<h3>Event</h3><div class="grid">${inp('call', 'Call time (team at venue)', '', 'time')}${inp('pull', 'Pull-out time', '', 'time')}${inp('coord', 'Venue coordinator & contact')}${inp('pkg', 'Package', 'Classic / Signature / Premium / Custom')}</div>
    <h3>Setup &amp; service</h3><div class="grid">${inp('motif', 'Motif / theme')}${inp('setup', 'Table setup', 'Buffet, plated; no. of tables')}${inp('staff', 'Service staff', 'e.g. 1 head waiter, 8 servers')}</div>${ta('equip', 'Equipment', 'Chafing dishes, tables, linens, tent…')}`
+   : ev.kind === 'tasting' ? `<p class="small mut">Food tasting: put the tasting portions on the menu below. The venue is where the client tastes (usually the restaurant).</p>`
    : `<h3>Pick-up or delivery</h3><div class="grid"><label>Pick-up or delivery<select name="fulfil">${['Pick-up', 'Delivery'].map(x => opt(x, x, (s.fulfil || 'Pick-up') === x)).join('')}</select></label></div><p class="small mut">Quantities come from the menu below.</p>`}
    <h3>Notes</h3><div class="grid">${ta('allergy', 'Allergies / dietary needs')}${ta('special', 'Special requests')}</div>
    <h3>Approval</h3><div class="grid">${inp('approvedOn', 'Approved by the client on', '', 'date')}<label>Prepared by<input name="preparedBy" value="${esc(s.preparedBy || S.me.full_name)}"></label></div>`;
@@ -886,8 +889,8 @@ function sheetHtml(ev, menuRows, client, money) {
   const courses = COURSES.map(c => [c, sortMenu(menuRows.filter(m => m.course === c))]).concat([['Other', menuRows.filter(m => !COURSES.includes(m.course))]]).filter(([, l]) => l.length);
   const lines = menuRows.map(m => ({ ...m, n: name(m), t: m.course === 'Drinks' || DRINK_RE.test(name(m) || '') ? 'drink' : k === 'packs' && !m.pack_id && /\btrays?\b/i.test(name(m) || '') ? 'addon' : 'main', q: num(m.qty) || 1 }));
   const grp = t => lines.filter(l => l.t === t), sum = t => grp(t).reduce((a, l) => a + l.q, 0);
-  const unit = k === 'packs' ? 'pack' : 'tray', orderTxt = [sum('main') ? plural(sum('main'), unit) : '', sum('addon') ? plural(sum('addon'), 'add-on') : ''].filter(Boolean).join(' + ');
-  const docTitle = cat ? 'Event Details' : k === 'packs' ? 'Food Pack Order' : 'Food Tray Order';
+  const unit = kUnit(k, 1), orderTxt = [sum('main') ? plural(sum('main'), unit) : '', sum('addon') ? plural(sum('addon'), 'add-on') : ''].filter(Boolean).join(' + ');
+  const docTitle = cat ? 'Event Details' : k === 'packs' ? 'Food Pack Order' : k === 'tasting' ? 'Food Tasting' : 'Food Tray Order';
   const hero = cat ? [['Date', fmtLong(ev.event_date)], ['Guests', ev.pax ? ev.pax + ' pax' : 'To be confirmed'], ['Occasion', ev.event_type || 'To be confirmed']]
     : [[del ? 'Delivery date' : 'Pick-up date', fmtLong(ev.event_date)], [del ? 'Delivery time' : 'Ready by', ev.serve_time ? fmtClock(ev.serve_time) : 'To be confirmed'], ['Order', (orderTxt || docTitle) + ' · ' + fulfil]];
   const times = cat ? [['Call time', d.call], ['Serving', ev.serve_time], ['Pull-out', d.pull]].filter(x => x[1]) : [];
@@ -896,7 +899,7 @@ function sheetHtml(ev, menuRows, client, money) {
   const issued = new Date().toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
   const menuHtml = !menuRows.length ? '' : cat
     ? `<div class="menu"><h2>The Menu</h2>${courses.map(([c, l]) => `<div class="c">${esc(c === 'Main' ? (l.length > 1 ? 'Main dishes' : 'Main dish') : c)}</div>${l.map(m => `<div class="d">${esc(name(m))}</div>${m.note ? `<div class="n">${esc(m.note)}</div>` : ''}`).join('')}`).join('')}</div>`
-    : `<div class="menu" style="text-align:left"><h2>The Order</h2><table class="items"><thead><tr><th>Item</th><th class="q">Qty</th></tr></thead><tbody>${[['main', k === 'packs' ? 'Meal packs' : 'Trays'], ['drink', 'Drinks'], ['addon', 'Add-ons']].filter(([t]) => grp(t).length).map(([t, h]) => `<tr><td colspan="2" class="gh">${h} · ${fq(sum(t))}</td></tr>` + grp(t).map(l => `<tr><td><div class="d">${esc(l.n)}</div>${l.note ? `<div class="n">${esc(l.note)}</div>` : ''}</td><td class="q">${fq(l.q)}</td></tr>`).join('')).join('')}</tbody></table></div>`;
+    : `<div class="menu" style="text-align:left"><h2>The Order</h2><table class="items"><thead><tr><th>Item</th><th class="q">Qty</th></tr></thead><tbody>${[['main', k === 'packs' ? 'Meal packs' : k === 'tasting' ? 'Tasting portions' : 'Trays'], ['drink', 'Drinks'], ['addon', 'Add-ons']].filter(([t]) => grp(t).length).map(([t, h]) => `<tr><td colspan="2" class="gh">${h} · ${fq(sum(t))}</td></tr>` + grp(t).map(l => `<tr><td><div class="d">${esc(l.n)}</div>${l.note ? `<div class="n">${esc(l.note)}</div>` : ''}</td><td class="q">${fq(l.q)}</td></tr>`).join('')).join('')}</tbody></table></div>`;
   const title = `${cat ? 'Event Sheet' : docTitle} - ${who} - ${fmtLong(ev.event_date).replace(/^\w+, /, '')}`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,500&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -1127,7 +1130,7 @@ function kitchenSheetHtml(D) {
   const srcTxt = m => { const x = bd.find(y => y.dish_id === m.dish_id || (y.typed_as && y.typed_as === m.custom_name)); const b = x && bwBy[x.dish_id];
     if (!b || b.status === 'cancelled' || b.status === 'declined') return 'Cook';
     return { asked: `Borrow ${fq(b.qty)} from resto: waiting`, set_aside: `Borrow ${fq(b.qty)} from resto: set aside`, handed_over: `Got ${fq(b.handed_qty || b.qty)} from resto` }[b.status] || 'Cook'; };
-  const unit = k === 'packs' ? 'Packs' : 'Trays', showQty = k !== 'buffet';
+  const unit = k === 'packs' ? 'Packs' : k === 'tasting' ? 'Portions' : 'Trays', showQty = k !== 'buffet';
   const keyOf = m => (name(m) || '').toLowerCase().replace(/[^a-z0-9]/g, ''), twice = new Set(dup.map(n => (n || '').toLowerCase().replace(/[^a-z0-9]/g, '')));
   const isBorrow = m => { const x = bd.find(y => y.dish_id === m.dish_id || (y.typed_as && y.typed_as === m.custom_name)); const b = x && bwBy[x.dish_id]; return !!b && ['asked', 'set_aside', 'handed_over'].includes(b.status); };
   const noR = m => !m.pack_id && ['none', 'typed'].includes(KL[m.id]?.recipe_status);
@@ -1137,7 +1140,7 @@ function kitchenSheetHtml(D) {
   const cols = showQty ? 6 : 5;
   const reqRows = (req || []).slice().sort((a, b) => num(b.to_buy) - num(a.to_buy) || a.item.localeCompare(b.item));
   const logo = S.logoData || new URL('../assets/logo.png', location.href).href;
-  const kindTxt = k === 'buffet' ? 'Buffet' : (k === 'packs' ? 'Food packs' : 'Food trays') + ' · ' + fulfil;
+  const kindTxt = k === 'buffet' ? 'Buffet' : k === 'tasting' ? 'Food tasting' : (k === 'packs' ? 'Food packs' : 'Food trays') + ' · ' + fulfil;
   return `<div class="page">
 <header><img src="${logo}" alt="Romualdo's"><div class="hd"><div class="tag">Internal · Not for the client</div><div class="kt">Kitchen Sheet</div><h1>${esc(who)}</h1></div>
 <div class="meta">Ref. ${esc(ev.ref)}<br><span class="status">${esc(EVENT_STATUS[ev.status] || ev.status)}</span></div></header>
@@ -1231,7 +1234,7 @@ ACT.daySum = () => {
     listEl.innerHTML = '<p class="small mut">Loading…</p>';
     try { const r = await db.rpc('events_board', { p_from: from, p_to: to }); if (my !== seq) return; rows = r; }
     catch (e) { listEl.innerHTML = `<p class="small bad-t">${esc(e.message)}</p>`; rows = []; return count(); }
-    listEl.innerHTML = rows.length ? sumGroups(rows).map(([d, l]) => `${from !== to ? `<div class="sum-day">${esc(fmtD(d))}</div>` : ''}${l.map(e => `<label class="sum-row"><input type="checkbox" class="sum-ck" value="${e.id}" checked><span><b>${esc(e.client)}</b>${SUM_TENT.includes(e.status) ? ' <span class="sum-tent">Tentative</span>' : ''}<small>${esc(sumKind(e))}${e.pax ? ' · ' + e.pax + ' pax' : ''} · ${esc(e.kind === 'buffet' ? (e.serve_time ? fmtClock(e.serve_time) : 'no time yet') : (e.fulfil || 'Pick-up') + (e.serve_time ? ' ' + fmtClock(e.serve_time) : ''))}${e.venue ? ' · ' + esc(e.venue) : ''}</small></span></label>`).join('')}`).join('')
+    listEl.innerHTML = rows.length ? sumGroups(rows).map(([d, l]) => `${from !== to ? `<div class="sum-day">${esc(fmtD(d))}</div>` : ''}${l.map(e => `<label class="sum-row"><input type="checkbox" class="sum-ck" value="${e.id}" checked><span><b>${esc(e.client)}</b>${SUM_TENT.includes(e.status) ? ' <span class="sum-tent">Tentative</span>' : ''}<small>${esc(sumKind(e))}${e.pax ? ' · ' + e.pax + ' pax' : ''} · ${esc(e.kind === 'buffet' || e.kind === 'tasting' ? (e.serve_time ? fmtClock(e.serve_time) : 'no time yet') : (e.fulfil || 'Pick-up') + (e.serve_time ? ' ' + fmtClock(e.serve_time) : ''))}${e.venue ? ' · ' + esc(e.venue) : ''}</small></span></label>`).join('')}`).join('')
       : '<p class="small mut">No events on those days.</p>';
     count();
   };
@@ -1256,9 +1259,9 @@ ACT.daySum = () => {
   });
 };
 function sumGroups(rows) { const days = {}; rows.forEach(e => (days[e.event_date] ||= []).push(e)); return Object.entries(days).sort(([a], [b]) => a.localeCompare(b)); }
-const sumKind = e => e.kind === 'trays' ? 'Food trays' : e.kind === 'packs' ? 'Food packs' : 'Catering';
-const sumWhen = e => e.kind === 'buffet' ? (e.serve_time ? 'Serving ' + fmtClock(e.serve_time) : 'No serving time yet') : [(e.fulfil || 'Pick-up'), e.serve_time ? 'ready by ' + fmtClock(e.serve_time) : 'no time yet'].join(', ');
-const sumQty = (e, m) => e.kind !== 'buffet' && num(m.qty) ? ` (${fq(m.qty)} ${e.kind === 'packs' ? 'packs' : num(m.qty) === 1 ? 'tray' : 'trays'})` : '';
+const sumKind = e => e.kind === 'trays' ? 'Food trays' : e.kind === 'packs' ? 'Food packs' : e.kind === 'tasting' ? 'Food tasting' : 'Catering';
+const sumWhen = e => e.kind === 'tasting' ? (e.serve_time ? 'Tasting at ' + fmtClock(e.serve_time) : 'No tasting time yet') : e.kind === 'buffet' ? (e.serve_time ? 'Serving ' + fmtClock(e.serve_time) : 'No serving time yet') : [(e.fulfil || 'Pick-up'), e.serve_time ? 'ready by ' + fmtClock(e.serve_time) : 'no time yet'].join(', ');
+const sumQty = (e, m) => e.kind !== 'buffet' && num(m.qty) ? ` (${fq(m.qty)} ${kUnit(e.kind, m.qty)})` : '';
 function sumCourses(e) {
   const by = {}; (e.menu || []).forEach(m => (by[m.course || 'Main'] ||= []).push(m));
   const ix = c => { const i = COURSES.findIndex(x => x.toLowerCase() === String(c).toLowerCase()); return i < 0 ? 98 : i; };
@@ -1271,7 +1274,7 @@ function sumText(rows, from, to, withMenu) {
     list.forEach((e, i) => {
       out.push('', `${i + 1}. ${sumKind(e)}: ${e.client}${e.event_type ? ' - ' + e.event_type : ''} (${e.ref})`);
       out.push(`${SUM_ST[e.status] || EVENT_STATUS[e.status]}${e.pax ? ' · ' + e.pax + ' pax' : ''} · ${sumWhen(e)}${e.call && e.kind === 'buffet' ? ' · Call time ' + fmtClock(e.call) : ''}`);
-      if (e.venue) out.push(`${e.kind === 'buffet' ? 'Venue' : 'Address'}: ${e.venue}`);
+      if (e.venue) out.push(`${e.kind === 'buffet' || e.kind === 'tasting' ? 'Venue' : 'Address'}: ${e.venue}`);
       if (withMenu && (e.menu || []).length) sumCourses(e).forEach(([c, l]) => out.push(`${c}: ${l.map(m => m.name + sumQty(e, m) + (m.note ? ' [' + m.note + ']' : '')).join(', ')}`));
       else if (withMenu) out.push('Menu: not encoded yet');
       if (e.allergy) out.push(`ALLERGY: ${e.allergy}`);
@@ -5044,7 +5047,7 @@ routes['c/production'] = async arg => {
     let amt, por;
     if (r.kind === 'buffet') { amt = (r.servings ? num(r.servings) : num(r.pax)) + ' pax'; por = r.servings ? num(r.servings) : num(r.pax); }
     else if (r.kind === 'trays') { amt = fq(r.qty || 1) + ' tray' + (num(r.qty) > 1 ? 's' : ''); por = r.tray_serves ? num(r.qty || 1) * num(r.tray_serves) : null; }
-    else { amt = fq(r.qty || 1) + (r.kind === 'packs' ? ' pack' + (num(r.qty) > 1 ? 's' : '') : ''); por = num(r.qty || 1); }
+    else { amt = fq(r.qty || 1) + (r.kind === 'packs' || r.kind === 'tasting' ? ' ' + kUnit(r.kind, r.qty || 1) : ''); por = num(r.qty || 1); }
     if (por == null) d.exact = false; else d.portions += por;
     if (rb && (!d.ready || rb < d.ready)) d.ready = rb;
     d.lines.push({ e, amt, note: r.note });
@@ -7424,7 +7427,7 @@ function linesFromEvent(ev, menu) {
     const pax = num(ev.pax), c = num(ev.contract_price), items = COURSES.flatMap(c => sortMenu(menu.filter(m => m.course === c))).concat(menu.filter(m => !COURSES.includes(m.course))).map(nm).filter(Boolean).join('\n');
     return [{ label: ev.sheet?.pkg ? ev.sheet.pkg + ' package' : 'Catering package', items, rate: c && pax ? Math.round(c / pax * 100) / 100 : c, qty: c && !pax ? 1 : null, unit: c && !pax ? '' : 'head' }];
   }
-  const L = menu.map(m => ({ label: nm(m) || 'Item', items: m.note || '', rate: 0, qty: num(m.qty) || 1, unit: m.course === 'Drinks' || DRINK_RE.test(nm(m) || '') ? '' : ev.kind === 'packs' ? 'pack' : 'tray' }));
+  const L = menu.map(m => ({ label: nm(m) || 'Item', items: m.note || '', rate: 0, qty: num(m.qty) || 1, unit: m.course === 'Drinks' || DRINK_RE.test(nm(m) || '') ? '' : kUnit(ev.kind, 1) }));
   L.sort((x, y) => (x.unit ? 0 : 1) - (y.unit ? 0 : 1));   // trays / packs first, then drinks
   if (ev.sheet?.fulfil === 'Delivery') L.push({ label: 'Delivery', items: ev.venue || '', rate: 0, qty: 1, unit: '' });
   return L.length ? L : [{ label: 'Food trays', items: '', rate: num(ev.contract_price), qty: 1, unit: '' }];
@@ -7578,7 +7581,7 @@ ${SOA_CSS}</style></head><body>
 <div class="meta">No. ${esc(bill.soa_no)}<br><span class="status">${esc(st)}</span><br>Issued ${esc(lf(bill.issued))}${bill.due ? '<br>Due ' + esc(lf(bill.due)) : ''}</div></div>
 <p class="addr">${esc(set.bill_address || '')}<br>${esc(set.bill_contact || '')}</p>
 <div class="boxes"><div><h3>Bill to</h3>${pr('Name / account', who + (s.contact ? ' – ' + s.contact : ''))}${pr('Address', bill.address)}${pr('Email', s.email || client?.email)}${pr('Mobile / tel.', s.mobile || client?.phone)}</div>
-<div><h3>${ev.kind === 'buffet' ? 'Event' : 'Order'}</h3>${pr(ev.kind === 'buffet' ? 'Date of event' : s.fulfil === 'Delivery' ? 'Delivery date' : 'Pick-up date', ev.event_date ? fmtLong(ev.event_date) : '')}${pr(ev.kind === 'buffet' ? 'Time of event' : 'Ready by', ev.serve_time ? fmtClock(ev.serve_time) : '')}${pr(ev.kind === 'buffet' ? 'Guaranteed pax' : 'Good for', ev.pax ? ev.pax + ' pax' : '')}${pr(ev.kind === 'buffet' ? 'Venue' : s.fulfil === 'Delivery' ? 'Deliver to' : '', ev.venue)}${pr('Reference', ev.ref)}${pr('Food notes', s.allergy)}</div></div>
+<div><h3>${ev.kind === 'buffet' ? 'Event' : 'Order'}</h3>${pr(ev.kind === 'buffet' ? 'Date of event' : ev.kind === 'tasting' ? 'Tasting date' : s.fulfil === 'Delivery' ? 'Delivery date' : 'Pick-up date', ev.event_date ? fmtLong(ev.event_date) : '')}${pr(ev.kind === 'buffet' ? 'Time of event' : ev.kind === 'tasting' ? 'Tasting time' : 'Ready by', ev.serve_time ? fmtClock(ev.serve_time) : '')}${pr(ev.kind === 'buffet' ? 'Guaranteed pax' : 'Good for', ev.pax ? ev.pax + ' pax' : '')}${pr(ev.kind === 'buffet' || ev.kind === 'tasting' ? 'Venue' : s.fulfil === 'Delivery' ? 'Deliver to' : '', ev.venue)}${pr('Reference', ev.ref)}${pr('Food notes', s.allergy)}</div></div>
 ${menuLines.length ? `<div class="am"><h2>Approved Menu</h2>${menuLines.map(l => `<div class="c">${esc(l.label)}${num(l.rate) ? ` <i>(${peso(l.rate)}/${esc(l.unit || 'head')})</i>` : ''}</div>${l.items.split('\n').filter(x => x.trim()).map(x => `<div class="d">${esc(x.trim())}</div>`).join('')}`).join('')}</div>` : ''}
 <h2>Breakdown<small>Billing</small></h2>
 <table class="bd"><thead><tr><th>Description</th><th class="r">Rate</th><th class="r">Qty</th><th class="r">Amount</th></tr></thead><tbody>
