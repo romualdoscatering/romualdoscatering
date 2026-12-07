@@ -1261,7 +1261,8 @@ const sumWhen = e => e.kind === 'buffet' ? (e.serve_time ? 'Serving ' + fmtClock
 const sumQty = (e, m) => e.kind !== 'buffet' && num(m.qty) ? ` (${fq(m.qty)} ${e.kind === 'packs' ? 'packs' : num(m.qty) === 1 ? 'tray' : 'trays'})` : '';
 function sumCourses(e) {
   const by = {}; (e.menu || []).forEach(m => (by[m.course || 'Main'] ||= []).push(m));
-  return Object.entries(by).sort(([a], [b]) => (COURSES.indexOf(a) + 99) % 99 - (COURSES.indexOf(b) + 99) % 99);
+  const ix = c => { const i = COURSES.findIndex(x => x.toLowerCase() === String(c).toLowerCase()); return i < 0 ? 98 : i; };
+  return Object.entries(by).sort(([a], [b]) => ix(a) - ix(b));
 }
 function sumText(rows, from, to, withMenu) {
   const out = [from === to ? `EVENTS FOR ${fmtLong(from).toUpperCase()}` : `EVENTS ${fmtD(from).toUpperCase()} TO ${fmtD(to).toUpperCase()}`, `${rows.length} booking${rows.length > 1 ? 's' : ''}`];
@@ -1294,7 +1295,8 @@ function sumDoc(rows, from, to, withMenu) {
 <style>*{box-sizing:border-box}body{margin:0;background:#ECE8DA;font-family:Montserrat,Arial,sans-serif;color:#1F2433;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .bar{display:flex;gap:10px;justify-content:center;padding:12px;background:#F7F4EA;border-bottom:1px solid #E4DFC8}.bar button{font:600 13px Montserrat;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;background:#1A2C54;color:#fff}.bar button.alt{background:#fff;color:#1A2C54;border:1px solid #CFC9B0}
 .hint{text-align:center;font-size:12px;color:#4A5265;margin:8px 12px 0}
-.sheet{max-width:560px;margin:14px auto 24px;background:#fff;padding:22px 20px 16px;box-shadow:0 2px 14px rgba(0,0,0,.12)}
+.sheet{width:210mm;min-height:297mm;margin:14px auto 24px;background:#fff;padding:12mm 12mm 10mm;box-shadow:0 2px 14px rgba(0,0,0,.12);transform-origin:top left}
+.evs{display:grid;grid-template-columns:1fr 1fr;gap:0 6mm;align-items:start}.evs .ev{margin:0 0 8px}
 header{border-bottom:2px solid #1A2C54;padding-bottom:10px}header img{height:30px;display:block;margin-bottom:8px}
 .tag{font-size:10px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:#631B1C}h1{font-family:'Playfair Display',Georgia,serif;font-weight:400;font-style:italic;font-size:25px;margin:2px 0 0;color:#14213F;line-height:1.15}
 .cnt{font-size:12px;color:#4A5265;margin-top:2px}h2{font-family:'Playfair Display',Georgia,serif;font-weight:600;font-size:17px;color:#14213F;margin:16px 0 6px;border-bottom:1px solid #9C9479;padding-bottom:3px}
@@ -1306,13 +1308,19 @@ header{border-bottom:2px solid #1A2C54;padding-bottom:10px}header img{height:30p
 .menu{font-size:13px;line-height:1.45}.menu div{display:flex;gap:8px;padding:2px 0;border-top:1px dotted #DDD6BE}.menu i{flex:none;width:92px;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#4A5265;padding-top:2px}.menu em{color:#631B1C}.menu.none{color:#B86E00;font-style:italic}
 .al,.nt,.tn{font-size:12.5px;margin-top:5px;border-radius:5px;padding:4px 7px}.al{background:#F8EDEA;color:#631B1C}.al b,.nt b{text-transform:uppercase;font-size:10px;letter-spacing:.1em;margin-right:4px}.nt{background:#F3F0E4}.tn{color:#B86E00;font-weight:600;padding-left:0}
 .ref{text-align:right;font-size:9.5px;color:#9C9479;margin-top:3px}
+@media screen{body.narrow .sheet{margin:10px auto;width:210mm}body.narrow{overflow-x:auto}}
+.evs.one{grid-template-columns:1fr}
 footer{text-align:center;font-size:10.5px;color:#4A5265;border-top:1px solid #9C9479;margin-top:14px;padding-top:7px}
-@media print{body{background:#fff}.bar,.hint{display:none}.sheet{box-shadow:none;margin:0 auto;max-width:none;width:100%}@page{size:A4;margin:10mm}}</style></head><body>
+@media print{body{background:#fff}.bar,.hint{display:none}.sheet{box-shadow:none;margin:0;transform:none!important}@page{size:A4;margin:0}}</style></head><body>
 <div class="bar"><button onclick="window.print()">Save as PDF / Print</button><button class="alt" onclick="window.close()">Close</button></div>
-<p class="hint">On a phone, take a screenshot of the summary below and send it to the group chat.</p>
+<p class="hint">A4 page. Use Save as PDF / Print, or pinch to zoom and take a screenshot for the group chat.</p>
 <div class="sheet"><header><img src="${logo}" alt="Romualdo's"><div><div class="tag">Events summary · Internal</div><h1>${esc(title)}</h1><div class="cnt">${rows.length} booking${rows.length > 1 ? 's' : ''}</div></div></header>
-${sumGroups(rows).map(([d, list]) => `${from !== to ? `<h2>${esc(fmtLong(d))}</h2>` : ''}${list.map(card).join('')}`).join('')}
-<footer>Details and kitchen sheets in the staff app · romualdos.ph/app</footer></div></body></html>`;
+${sumGroups(rows).map(([d, list]) => `${from !== to ? `<h2>${esc(fmtLong(d))}</h2>` : ''}<div class="evs${list.length < 2 ? ' one' : ''}">${list.map(card).join('')}</div>`).join('')}
+<footer>Details and kitchen sheets in the staff app · romualdos.ph/app</footer></div>
+<script>function fit(){var p=document.querySelector('.sheet');p.style.zoom=1;p.style.minHeight='';var H=p.offsetWidth*297/210,L=H*.98,h=p.scrollHeight;var z=h>L?Math.max(.62,L/h):1;p.style.zoom=z;p.style.minHeight=(Math.ceil(h*z/L)*L/z)+'px';
+var vw=document.documentElement.clientWidth;document.body.classList.toggle('narrow',vw<p.offsetWidth*z+20);}
+window.addEventListener('beforeprint',function(){document.body.classList.remove('narrow');fit()});window.addEventListener('resize',fit);
+window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(fit)})<\/script></body></html>`;
 }
 
 ACT.kitchenPdf = async el => { const [ev] = await db.select('events', { cols: 'ref', eq: { id: el.dataset.id } }); return kitchenOpen(`Kitchen sheet - ${ev?.ref || ''}`, [el.dataset.id]); };
