@@ -936,7 +936,7 @@ section{margin:0 0 3.5mm}table.kv{width:100%;border-collapse:collapse}
 .foot{margin-top:auto;padding-top:4mm}.ack{font-size:8pt;color:var(--lab);text-align:center;margin:0 0 7mm}
 .sign{display:grid;grid-template-columns:1fr 1fr;gap:14mm}.sign div{border-top:.8pt solid var(--ink);padding-top:1.2mm;font-size:7.4pt;color:var(--lab)}.sign b{display:block;color:var(--ink);font-weight:600;font-size:8.6pt}
 footer{margin-top:4mm;text-align:center;font-size:7.2pt;color:var(--lab);letter-spacing:.03em;border-top:.8pt solid var(--rule);padding-top:2mm}
-@media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{body{background:#fff}.bar{display:none}}
+@media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{html,body{background:#fff;height:297mm;overflow:hidden}.bar{display:none}.page{margin:0;break-after:avoid;page-break-after:avoid}}
 </style></head><body>
 <div class="bar"><button onclick="window.print()">Save as PDF / Print</button><button class="alt" onclick="window.close()">Close</button><span>Choose <b>Save as PDF</b> as the destination.</span></div>
 <div class="page" id="pg">
@@ -955,7 +955,8 @@ ${notes.some(x => x[1]) ? `<section><h2>Notes<small>Please note</small></h2><tab
 <div class="sign"><div><b>${esc(who)}</b>Client signature over printed name · Date</div><div><b>${esc(d.preparedBy || S.me.full_name || "Romualdo's Catering Services")}</b>Prepared by · Romualdo's Catering Services</div></div>
 <footer>${esc(contactLine())}</footer></div>
 </div><script>
-function fit(){var p=document.getElementById('pg'),H=p.offsetWidth*297/210;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.55,(H-2)/h):1;p.style.zoom=z;p.style.minHeight=((H-2)/z)+'px';}
+function fit(){var p=document.getElementById('pg'),H=p.offsetWidth*297/210*.97;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.55,H/h):1;p.style.zoom=z;p.style.minHeight=(H/z)+'px';}
+window.addEventListener('beforeprint',fit);
 window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(function(){fit();setTimeout(function(){window.print()},400)})});
 <\/script></body></html>`;
 }
@@ -7562,7 +7563,8 @@ table.bd{width:100%;border-collapse:collapse;margin-top:1mm}.bd th{font-size:6.8
 footer{margin-top:4mm;text-align:center;font-size:7.2pt;color:var(--lab);letter-spacing:.03em;border-top:.8pt solid var(--rule);padding-top:2mm}
 @media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{body{background:#fff}.bar{display:none}}
 `;
-const SOA_JS = `function fit(){var p=document.getElementById('pg'),H=p.offsetWidth*297/210;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.55,(H-2)/h):1;p.style.zoom=z;p.style.minHeight=((H-2)/z)+'px';}
+const SOA_JS = `function fit(){var p=document.getElementById('pg'),H=p.offsetWidth*297/210*.97;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.55,H/h):1;p.style.zoom=z;p.style.minHeight=(H/z)+'px';}
+window.addEventListener('beforeprint',fit);
 window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(function(){fit();setTimeout(function(){window.print()},400)})});
 `;
 function soaHtml(ev, B, set) {
