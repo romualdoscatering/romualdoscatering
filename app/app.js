@@ -2946,7 +2946,7 @@ document.addEventListener('change', async e => {
 });
 // ---- Pull-outs with reasons (kitchen_moves): wastage, staff meal, complimentary, to / from catering
 const WASTE_CHECK = 500;   // a day's wastage above this (₱) asks for a manager's check
-const KM_KIND = { waste: 'Wastage', staff_meal: 'Staff meal', comp: 'Complimentary', to_catering: 'To catering', from_catering: 'From catering', other: 'Other' };
+const KM_KIND = { waste: 'Wastage', staff_meal: 'Staff meal', comp: 'Complimentary', to_catering: 'To catering', from_catering: 'From catering', other: 'Used for another dish' };
 const KM_WHY = { spoiled: 'Spoiled / expired', burnt: 'Burnt / failed batch', returned: 'Returned by a guest', dropped: 'Dropped / spilled', other: 'Other' };
 const kLogs = () => isAdmin() || member('restaurant') || can('catering', 'manager', 'event_specialist', 'coordinator', 'head_chef', 'chef');
 const kmVal = m => num(m.qty) * num(m.unit_cost);
@@ -2968,10 +2968,11 @@ document.addEventListener('click', async e => {
         <span class="small mut">${m.unit_cost ? peso(kmVal(m)).replace('.00', '') + (m.cost_est ? ' est.' : '') : ''}<br>${esc(fmtT(m.logged_at))}</span><button type="button" class="lnk bad-t" data-kmdel="${m.id}" title="Remove this entry">✕</button></div>`).join('')}</div>` : ''}
       <h3 class="km-h">Add</h3>
       <div class="km-q"><button type="button" data-kq="-1">−</button><input type="number" min="0.5" step="0.5" inputmode="decimal" value="${qty}" data-kqv><button type="button" data-kq="1">＋</button><span class="small mut">portions</span></div>
-      <div class="segs wrap km-k">${Object.entries(KM_KIND).filter(([k]) => k !== 'other').map(([k, l]) => `<button type="button" class="${kind === k ? 'on' : ''}" data-kk="${k}">${l}</button>`).join('')}</div>
+      <div class="segs wrap km-k">${Object.entries(KM_KIND).map(([k, l]) => `<button type="button" class="${kind === k ? 'on' : ''}" data-kk="${k}">${l}</button>`).join('')}</div>
       ${kind === 'waste' ? `<p class="km-sub">Why?</p><div class="segs wrap km-k">${Object.entries(KM_WHY).map(([k, l]) => `<button type="button" class="${why === k ? 'on' : ''}" data-kw="${k}">${l}</button>`).join('')}</div>` : ''}
       ${ev ? `<label class="km-ev">Which event?<select data-kev><option value="">Choose…</option>${evs.map(x => `<option value="${x.id}">${esc(fmtD(x.event_date).split(',').slice(0, 2).join(','))} · ${esc(cl(x))}${x.pax ? ' · ' + x.pax + ' pax' : ''}</option>`).join('')}</select></label>` : ''}
-      <input data-knote maxlength="120" placeholder="Note (optional)${kind === 'comp' ? ': who, why' : kind === 'staff_meal' ? ': who' : ''}">
+      <input data-knote maxlength="120" placeholder="${kind === 'other' ? 'Which dish? e.g. Made into Sisig' : 'Note (optional)' + (kind === 'comp' ? ': who, why' : kind === 'staff_meal' ? ': who' : '')}">
+      ${kind === 'other' ? '<p class="small mut">Then add the portions you made to that dish\'s <b>Cooked</b> box.</p>' : ''}
       <div class="row end mt"><button type="button" class="ghost" data-close>Close</button><button type="button" class="pri" data-ksave>Save</button></div></div>`; };
   draw(); document.body.appendChild(box);
   box.addEventListener('input', ev => { if (ev.target.matches('[data-kqv]')) qty = num(ev.target.value); });
@@ -2986,6 +2987,7 @@ document.addEventListener('click', async e => {
       const evId = box.querySelector('[data-kev]')?.value || null;
       if (!(num(qty) > 0)) return toast('How many portions?', true);
       if ((kind === 'to_catering' || kind === 'from_catering') && !evId) return toast('Choose the event.', true);
+      if (kind === 'other' && !box.querySelector('[data-knote]').value.trim()) return toast('Write which dish it was used for, e.g. Made into Sisig.', true);
       try { const [m] = await db.insert('kitchen_moves', { count_date: d, dish_id: r.dish_id, qty: num(qty), kind, reason: kind === 'waste' ? why : null, event_id: evId, note: box.querySelector('[data-knote]').value.trim() || null });
         (S.kMoves ||= []).push(m); qty = 1; await kRowReload(r); toast('Saved'); draw(); }
       catch (err) { toast(err.message, true); }
