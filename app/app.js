@@ -762,24 +762,22 @@ routes['c/event'] = async id => {
   ${await evAssist(ev, client, { menu, prs, run: runTeam() && goesOut(ev) ? (await db.rpc('runs_for', { p_date: ev.event_date }).catch(() => [])).find(r => r.id === ev.id) : null })}
   ${changedLine(ev, names)}
 
-  ${canEdit ? `<details class="card"><summary>Edit details & status</summary><form data-form="editEvent" data-id="${ev.id}" class="mt">
-    <div class="grid">
+  ${canEdit ? `<details class="card evdet"><summary>Event details <span class="small mut">— booking, client and what prints on the event sheet</span></summary><form data-form="editEvent" data-id="${ev.id}" class="mt">
+    <h3>Booking</h3><div class="grid">
      <label>Status<select name="status">${Object.entries(EVENT_STATUS).filter(([k]) => k !== 'closed').map(([k, l]) => opt(k, l, ev.status === k)).join('')}</select></label>
-     <label>Client name<input name="client_name" value="${esc(client?.name || '')}" required></label>
-     <label>Client mobile<input name="client_phone" value="${esc(client?.phone || '')}" inputmode="tel"></label>
-     <label>Event name (optional)<input name="title" value="${esc(evName(ev, client))}" placeholder="Blank = client name"></label>
      <label>Order type<select name="kind">${Object.entries(KIND).map(([k, l]) => opt(k, l, ev.kind === k)).join('')}</select></label>
      <label>Occasion<select name="event_type">${opt('', '—')}${EV_TYPES.map(x => opt(x, x, ev.event_type === x)).join('')}</select></label>
+     <label>Event name (optional)<input name="title" value="${esc(evName(ev, client))}" placeholder="Blank = client name"></label>
      <label>Date<input name="event_date" type="date" value="${esc(ev.event_date)}" required></label>
-     <label>Serving time<input name="serve_time" type="time" value="${esc((ev.serve_time || '').slice(0, 5))}"></label>
+     <label>${ev.kind === 'buffet' ? 'Serving time' : 'Ready by'}<input name="serve_time" type="time" value="${esc((ev.serve_time || '').slice(0, 5))}"></label>
      <label>Guests<input name="pax" type="number" min="0" value="${esc(ev.pax ?? '')}"></label>
-     <label>Venue<input name="venue" value="${esc(ev.venue || '')}"></label>
+     <label>${ev.kind === 'buffet' ? 'Venue' : 'Venue / delivery address'}<input name="venue" value="${esc(ev.venue || '')}"></label>
      ${canBill() ? `<label>Contract price ₱<input name="contract_price" type="number" step="any" min="0" value="${esc(ev.contract_price ?? '')}"></label>` : ''}
-    </div><div class="row end">${can('catering', 'manager', 'finance') && ev.status === 'done' ? `<button type="button" class="ghost" data-act="closeEvent" data-id="${ev.id}">Close event (releases leftover stock)</button>` : ''}<button class="pri">Save</button></div></form></details>` : ''}
-
-  ${canEdit ? sheetForm(ev, client) : ''}
+    </div>
+    ${sheetFields(ev, client)}
+    <div class="row end">${can('catering', 'manager', 'finance') && ev.status === 'done' ? `<button type="button" class="ghost" data-act="closeEvent" data-id="${ev.id}">Close event (releases leftover stock)</button>` : ''}<button type="button" class="pdf" data-act="evPdf" data-id="${ev.id}">Print PDF</button><button class="pri">Save</button></div></form></details>` : ''}
   ${ev.ops_id ? `<p class="small mut" style="margin:0 0 8px">Moved from /ops${ev.sheet?.ops_ref ? ' (' + esc(ev.sheet.ops_ref) + ')' : ''}. Billing and payments are kept here in the app.</p>` : ''}
-  ${ev.booking_id || ev.sheet?.website_ref ? `<div class="alert info"><b>From a website inquiry</b>${ev.sheet?.website_ref ? ' (' + esc(ev.sheet.website_ref) + ')' : ''} · <a href="#/c/inquiry/${ev.booking_id}">see what the client sent</a>${ev.sheet?.date_missing ? '<br><b>The client gave no date</b> — a date two weeks ahead was used; set the real one under Edit details.' : ''}${ev.sheet?.notes ? `<br>Client notes: ${esc(ev.sheet.notes)}` : ''}${num(ev.sheet?.estimate?.total) ? `<br>Estimate shown to the client: ${peso(ev.sheet.estimate.total)}` : ''}</div>` : ''}
+  ${ev.booking_id || ev.sheet?.website_ref ? `<div class="alert info"><b>From a website inquiry</b>${ev.sheet?.website_ref ? ' (' + esc(ev.sheet.website_ref) + ')' : ''} · <a href="#/c/inquiry/${ev.booking_id}">see what the client sent</a>${ev.sheet?.date_missing ? '<br><b>The client gave no date</b> — a date two weeks ahead was used; set the real one under Event details.' : ''}${ev.sheet?.notes ? `<br>Client notes: ${esc(ev.sheet.notes)}` : ''}${num(ev.sheet?.estimate?.total) ? `<br>Estimate shown to the client: ${peso(ev.sheet.estimate.total)}` : ''}</div>` : ''}
   ${afterCard(ev, check)}
   ${xfers.length ? `<section class="card"><div class="row"><h2>Food from the restaurant kitchen</h2><span class="sp"></span>${canSeeCost() ? `<b>${peso(xfers.reduce((a, m) => a + (m.kind === 'from_catering' ? -1 : 1) * kmVal(m), 0))}</b>` : ''}</div>
     ${xfers.map(m => `<div class="mline"><span>${m.kind === 'from_catering' ? 'Back to the restaurant' : 'Sent to the event'} · ${fq(m.qty)} ${esc(S.dishById[m.dish_id]?.name || 'dish')}</span><span class="sp"></span><span class="small mut">${esc(fmtD(m.count_date))}${canSeeCost() && m.unit_cost ? ' · ' + peso(kmVal(m)) : ''}</span></div>`).join('')}</section>` : ''}
@@ -843,31 +841,32 @@ document.addEventListener('change', async e => { const sel = e.target.closest('[
   catch (err) { sel.value = was; toast(err.message, true); } });
 FORMS.editEvent = async (f, el) => {
   const [ev] = await db.select('events', { eq: { id: el.dataset.id } });
-  if (await overwriteCheck(el, ev, 'details')) return;
+  if (await overwriteCheck(el, ev, 'details') || await overwriteCheck(el, ev, 'sheet')) return;
   const cur = ev?.client_id ? (await db.select('clients', { eq: { id: ev.client_id } }))[0] : null;
   const client_id = await saveClient(f, cur), cname = (f.client_name || cur?.name || '').trim();
+  const sheet = { ...(ev?.sheet || {}) };
+  f.mobile = f.client_phone;
+  SHEET_KEYS.forEach(k => { if (k in f) { const x = String(f[k] ?? '').trim(); if (x) sheet[k] = x; else delete sheet[k]; } });
   await db.update('events', { status: f.status, client_id, title: (f.title || '').trim() || autoTitle(cname, f.event_type), kind: f.kind, event_type: f.event_type || null, event_date: f.event_date, serve_time: f.serve_time || null,
-    pax: f.pax ? parseInt(f.pax) : null, venue: f.venue || null }, { id: el.dataset.id });
+    pax: f.pax ? parseInt(f.pax) : null, venue: f.venue || null, sheet }, { id: el.dataset.id });
   await saveContract(el.dataset.id, f);
-  toast('Saved'); refresh();
+  draftClear(el); toast('Saved'); refresh();
 };
+const SHEET_KEYS = ['contact', 'mobile', 'email', 'source', 'call', 'pull', 'coord', 'pkg', 'motif', 'setup', 'staff', 'equip', 'fulfil', 'allergy', 'special', 'approvedOn', 'preparedBy'];
 /* ================= EVENT SHEET (1-page PDF for the kitchen and the client — same layout as /ops) ================= */
 const SHEET_ST = { inquiry: 'Inquiry', draft: 'Draft', for_client_approval: 'For client approval', confirmed: 'Approved by client', in_prep: 'Approved by client', done: 'Approved by client', closed: 'Approved by client', cancelled: 'Cancelled' };
 const DRINK_RE = /\b(water|juice|soda|soft ?drinks?|coke|sprite|royal|pepsi|7.?up|mountain dew|iced tea|tea|coffee|lemonade|drinks?|beverages?|c2|zesto|milk ?tea|shakes?|calamansi)\b/i;
 const fmtLong = s => s ? new Date(s.slice(0, 10) + 'T00:00').toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : '';
-function sheetForm(ev, client) {
+function sheetFields(ev, client) {
   const s = ev.sheet || {}, cat = ev.kind === 'buffet', v = k => esc(s[k] ?? '');
   const inp = (k, l, ph = '', t = 'text') => `<label>${l}<input name="${k}" type="${t}" value="${v(k)}" placeholder="${esc(ph)}"></label>`;
   const ta = (k, l, ph = '') => `<label>${l}<textarea name="${k}" rows="2" placeholder="${esc(ph)}">${v(k)}</textarea></label>`;
-  return `<details class="card"><summary>Event sheet details <span class="small mut">— printed on the PDF</span></summary><form data-form="evSheet" data-id="${ev.id}" class="mt">
-   <h3>Client</h3><div class="grid">${inp('contact', 'Contact person')}<label>Mobile<input name="mobile" value="${esc(s.mobile ?? client?.phone ?? '')}" inputmode="tel" placeholder="09XX XXX XXXX"></label><label>Email<input name="email" type="email" value="${esc(s.email ?? client?.email ?? '')}"></label>${inp('source', 'How they found us', 'Facebook, website, referral…')}</div>
+  return `<h3>Client</h3><div class="grid"><label>Client name<input name="client_name" value="${esc(client?.name || '')}" required></label><label>Client mobile<input name="client_phone" value="${esc(s.mobile ?? client?.phone ?? '')}" inputmode="tel" placeholder="09XX XXX XXXX"></label><label>Email<input name="email" type="email" value="${esc(s.email ?? client?.email ?? '')}"></label>${inp('contact', 'Contact person (if not the client)')}${inp('source', 'How they found us', 'Facebook, website, referral…')}</div>
    ${cat ? `<h3>Event</h3><div class="grid">${inp('call', 'Call time (team at venue)', '', 'time')}${inp('pull', 'Pull-out time', '', 'time')}${inp('coord', 'Venue coordinator & contact')}${inp('pkg', 'Package', 'Classic / Signature / Premium / Custom')}</div>
    <h3>Setup &amp; service</h3><div class="grid">${inp('motif', 'Motif / theme')}${inp('setup', 'Table setup', 'Buffet, plated; no. of tables')}${inp('staff', 'Service staff', 'e.g. 1 head waiter, 8 servers')}</div>${ta('equip', 'Equipment', 'Chafing dishes, tables, linens, tent…')}`
-   : `<h3>Pick-up or delivery</h3><div class="grid"><label>Pick-up or delivery<select name="fulfil">${['Pick-up', 'Delivery'].map(x => opt(x, x, (s.fulfil || 'Pick-up') === x)).join('')}</select></label></div><p class="small mut">The date, time, address (Venue) and guests are under Edit details. Quantities come from the menu.</p>`}
+   : `<h3>Pick-up or delivery</h3><div class="grid"><label>Pick-up or delivery<select name="fulfil">${['Pick-up', 'Delivery'].map(x => opt(x, x, (s.fulfil || 'Pick-up') === x)).join('')}</select></label></div><p class="small mut">Quantities come from the menu below.</p>`}
    <h3>Notes</h3><div class="grid">${ta('allergy', 'Allergies / dietary needs')}${ta('special', 'Special requests')}</div>
-   <h3>Approval</h3><div class="grid">${inp('approvedOn', 'Approved by the client on', '', 'date')}<label>Prepared by<input name="preparedBy" value="${esc(s.preparedBy || S.me.full_name)}"></label></div>
-   <p class="small mut">The status on the PDF follows the event status (set it under Edit details).</p>
-   <div class="row end"><button type="button" class="pdf" data-act="evPdf" data-id="${ev.id}">Print PDF</button><button class="pri">Save</button></div></form></details>`;
+   <h3>Approval</h3><div class="grid">${inp('approvedOn', 'Approved by the client on', '', 'date')}<label>Prepared by<input name="preparedBy" value="${esc(s.preparedBy || S.me.full_name)}"></label></div>`;
 }
 FORMS.evSheet = async (f, el) => {
   const [ev] = await db.select('events', { eq: { id: el.dataset.id } });
@@ -4617,7 +4616,7 @@ async function evAssist(ev, client, ctx) {
   if (ev.kind === 'buffet' && ev.pax >= 150) tips.push(`${ev.pax} guests: plan for two buffet lines and an extra server.`);
   const row = (label, d, strong, note) => `<div class="as-t${strong ? ' key' : ''}"><span>${label}</span><b>${d ? esc(clk(d)) + esc(dayWord(d, ev.event_date)) : '—'}</b>${note ? `<small>${note}</small>` : ''}</div>`;
   let body = '';
-  if (!plan) body = `<p class="as-warn">Add the serving time (Edit details) and the assistant will work out the send-off.</p>`;
+  if (!plan) body = `<p class="as-warn">Add the serving time (Event details) and the assistant will work out the send-off.</p>`;
   else if (!plan.out) body = `<div class="as-line">${row('Ready for pick-up by', plan.ready, true, '15 minutes before the pick-up time')}${row('Client picks up', plan.serve)}</div>`;
   else {
     // Google Maps (traffic) when it has worked it out; the app's own estimate shown next to it to compare
