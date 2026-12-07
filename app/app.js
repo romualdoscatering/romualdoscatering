@@ -4027,6 +4027,29 @@ routes['r/sales'] = async arg => {
   const diff = (a, b) => { const x = num(a) - num(b); return Math.abs(x) < 0.5 ? '<span class="ok-t">matches</span>' : `<span class="bad-t">${x > 0 ? '+' : ''}${peso(x)}</span>`; };
   const kitchen = await db.rpc('kitchen_sheet', { p_date: d }).catch(() => []), kmoves = await db.select('kitchen_moves', { eq: { count_date: d } }).catch(() => []);
   SALES = { d, z, orders, paid, voids, open, top, dayShifts, reg, people, kitchen, kmoves };
+  // Before the app POS is in use: the Z-reading from the registered POS is the day's sales record
+  // (a drawer left open from testing must not count, so this looks at real orders only)
+  const posUsed = orders.length || (await db.select('pos_orders', { gte: { biz_date: addDays(d, -13) }, lte: { biz_date: d }, cols: 'id', limit: 1 }).catch(() => [])).length;
+  const manual = !posUsed;
+  const canZ = can('restaurant', 'cashier', 'manager', 'finance');
+  const zForm = !canZ ? '' : `<form class="card" data-form="saveZ" data-date="${d}"><h2>Registered POS Z-reading · ${esc(fmtD(d))}</h2><p class="small mut">${manual ? 'After closing, copy the totals from the registered POS Z-reading printout. One entry a day. Service charge for the staff is based on it.' : 'At closing, copy the totals from the registered POS\'s Z-reading. The app compares them with its own orders — a difference means a sale was rung on one system but not the other.'}</p>
+     ${reg ? `<p class="small ok-t">Saved. You can correct it and save again.</p>` : ''}
+     <div class="grid">${[['gross', 'Gross sales (before SC)', z.gross], ['service_charge', 'Service charge', z.service_charge], ['discounts', 'Senior / PWD discounts', z.discounts], ['cash', 'Cash', z.cash], ['gcash', 'GCash / other', z.gcash], ['card', 'Card', z.card], ['charge', 'Charge / AR', z.charge]].map(([k, l, mine]) => `<label>${l}<input name="${k}" type="number" step="any" min="0" inputmode="decimal" value="${reg && reg[k] != null ? num(reg[k]) : ''}">${manual ? '' : `<small>${reg && reg[k] != null ? diff(reg[k], mine) : 'app: ' + peso(mine)}</small>`}</label>`).join('')}
+      <label>Guests<input name="guests" type="number" min="0" inputmode="numeric" value="${reg?.guests ?? ''}"></label><label>Beginning invoice no.<input name="or_from" value="${esc(reg?.or_from || '')}"></label><label>Ending invoice no.<input name="or_to" value="${esc(reg?.or_to || '')}"></label>
+      <label>Note<input name="note" placeholder="Optional: power outage, private event, etc." value="${esc(reg?.note || '')}"></label></div>
+     <div class="row end"><button class="pri">Save Z-reading</button></div></form>`;
+  const recent = await db.select('daily_sales', { gte: { sale_date: addDays(d, -13) }, lte: { sale_date: d }, order: [['sale_date', false]] }).catch(() => []);
+  const byDay = {}; recent.forEach(r => byDay[r.sale_date] = r);
+  const days = Array.from({ length: 14 }, (_, i) => addDays(d, -i));
+  const closedDay = x => new Date(x + 'T00:00:00').getDay() === 2;   // closed on Tuesdays
+  const missing = days.filter(x => !byDay[x] && !closedDay(x) && x < today()).length;
+  const recentHtml = `<section class="card tw"><h2>Last 14 days</h2>${missing ? `<p class="small bad-t"><b>${missing} day${missing > 1 ? 's' : ''} not entered.</b> Tap a date to enter it.</p>` : ''}<table><thead><tr><th>Date</th><th class="n">Gross</th><th class="n">Service charge</th><th class="n">Cash</th><th class="n">GCash</th><th class="n">Card</th><th class="n">Guests</th></tr></thead><tbody>
+     ${days.map(x => { const r = byDay[x]; const lk = `<a href="#/r/sales/${x}">${esc(fmtD(x))}</a>${x === d ? ' <small class="mut">(shown)</small>' : ''}`;
+       return r ? `<tr><td>${lk}</td><td class="n">${peso(r.gross)}</td><td class="n">${peso(r.service_charge)}</td><td class="n">${r.cash == null ? '' : peso(r.cash)}</td><td class="n">${r.gcash == null ? '' : peso(r.gcash)}</td><td class="n">${r.card == null ? '' : peso(r.card)}</td><td class="n">${r.guests ?? ''}</td></tr>`
+         : `<tr><td>${lk}</td><td colspan="6">${closedDay(x) ? '<span class="mut">Closed (Tuesday)</span>' : x >= today() ? '<span class="mut">Today: enter after closing</span>' : '<b class="bad-t">Not entered</b>'}</td></tr>`; }).join('')}
+     </tbody></table>${recent.length ? `<p class="small mut">Total for the days shown: gross ${peso(recent.reduce((t, r) => t + num(r.gross), 0))} · service charge ${peso(recent.reduce((t, r) => t + num(r.service_charge), 0))}</p>` : ''}</section>`;
+  const head = `<div class="row wrap"><h1>Sales</h1><span class="sp"></span><label class="inline">Date <input type="date" value="${d}" max="${today()}" onchange="location.hash='#/r/sales/'+this.value"></label>`;
+  if (manual) return `${head}</div>${zForm || '<p class="mut">Only the cashier, manager or finance can enter the Z-reading.</p>'}${recentHtml}`;
   return `<div class="row wrap"><h1>Sales</h1><span class="sp"></span><label class="inline">Date <input type="date" value="${d}" max="${today()}" onchange="location.hash='#/r/sales/'+this.value"></label><button class="pri" data-act="closingReport">Closing report</button><button class="ghost" onclick="window.print()">Print this page</button></div>
    ${open.length ? `<div class="alert warn"><b>${open.length} order${open.length > 1 ? 's are' : ' is'} still open:</b> ${open.map(o => `<a href="#/r/pos/${o.id}">#${o.order_no}${o.table_no ? ' (T' + esc(o.table_no) + ')' : ''}</a>`).join(', ')}</div>` : ''}
    <div class="kpis"><div class="kpi"><span>Net sales</span><b>${peso(z.net)}</b></div><div class="kpi"><span>Service charge (staff)</span><b>${peso(z.service_charge)}</b></div><div class="kpi"><span>Orders · guests</span><b>${z.orders} · ${z.guests}</b></div><div class="kpi"><span>Average per guest</span><b>${z.guests ? peso(num(z.net) / z.guests) : '—'}</b></div></div>
@@ -4040,10 +4063,8 @@ routes['r/sales'] = async arg => {
      ${openShift && can('restaurant', 'cashier', 'manager') ? '<div class="row end"><button class="pri" data-act="posCloseShift">Close the drawer (count cash)</button></div>' : ''}</section></div>
    ${top.length ? `<section class="card tw"><h2>Sold today</h2><table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Amount</th></tr></thead><tbody>${top.map(x => `<tr><td>${esc(x.name)}</td><td class="n">${fq(x.qty)}</td><td class="n">${peso(x.amt)}</td></tr>`).join('')}</tbody></table><p class="small mut">Counted dishes were added to Kitchen stocks → Sold automatically.</p></section>` : ''}
    ${voids.length ? `<section class="card"><h2>Voided orders</h2>${voids.map(o => `<div class="mline"><span>#${o.order_no} · ${peso(o.total)}${o.paid_at ? ' <b class="bad-t">(was paid)</b>' : ''}<br><small class="mut">${esc(o.void_reason || '')} · by ${esc(people[o.voided_by] || '')}</small></span></div>`).join('')}</section>` : ''}
-   ${can('restaurant', 'cashier', 'manager', 'finance') ? `<form class="card" data-form="saveZ" data-date="${d}"><h2>Registered POS Z-reading</h2><p class="small mut">At closing, copy the totals from the registered POS's Z-reading. The app compares them with its own orders — a difference means a sale was rung on one system but not the other.</p>
-     <div class="grid">${[['gross', 'Gross sales (before SC)', z.gross], ['service_charge', 'Service charge', z.service_charge], ['discounts', 'Discounts', z.discounts], ['cash', 'Cash', z.cash], ['card', 'Card', z.card], ['gcash', 'GCash / other', z.gcash], ['charge', 'Charge / AR', z.charge]].map(([k, l, mine]) => `<label>${l}<input name="${k}" type="number" step="any" min="0" value="${reg && reg[k] != null ? num(reg[k]) : ''}"><small>${reg && reg[k] != null ? diff(reg[k], mine) : 'app: ' + peso(mine)}</small></label>`).join('')}
-      <label>Guests<input name="guests" type="number" min="0" value="${reg?.guests ?? ''}"></label><label>Beginning invoice no.<input name="or_from" value="${esc(reg?.or_from || '')}"></label><label>Ending invoice no.<input name="or_to" value="${esc(reg?.or_to || '')}"></label></div>
-     <div class="row end"><button class="pri">Save Z-reading</button></div></form>` : ''}
+   ${zForm}
+   ${recentHtml}
    ${orders.length ? `<details class="card"${canVoidPaid && paid.length ? ' open' : ''}><summary>All orders (${orders.length})</summary>${canVoidPaid && paid.length ? '<p class="small mut">To undo a paid sale (wrong item, customer cancelled), tap <b>Void</b> on its row.</p>' : ''}<div class="tw"><table><thead><tr><th>#</th><th>Type</th><th>Time</th><th class="n">Total</th><th>Paid by</th><th>Status</th>${canVoidPaid ? '<th></th>' : ''}</tr></thead><tbody>
      ${orders.map(o => `<tr><td>${o.order_no}</td><td>${KIND_L[o.kind]}${o.table_no ? ' · T' + esc(o.table_no) : ''}</td><td>${o.paid_at ? esc(new Date(o.paid_at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })) : ''}</td><td class="n">${peso(o.total)}</td><td>${['cash', 'gcash', 'card', 'charge'].filter(k => num(o['paid_' + k])).join(' + ')}${o.invoice_no ? `<div class="small mut">inv ${esc(o.invoice_no)}</div>` : ''}</td><td>${chip(o.status, o.status === 'paid' ? 'ok' : o.status === 'void' ? 'bad' : 'warn')}</td>${canVoidPaid ? `<td>${o.status === 'paid' ? `<button type="button" class="ghost sm danger" data-act="salesVoid" data-id="${o.id}" data-no="${o.order_no}" data-total="${num(o.total)}" data-cash="${num(o.paid_cash)}" data-open="${o.shift_id && o.shift_id === openShift?.id ? 1 : ''}">Void</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div></details>` : ''}`;
 };
@@ -4075,8 +4096,12 @@ ACT.closingReport = () => {
 };
 FORMS.saveZ = async (f, el) => {
   const n = k => f[k] === '' ? null : num(f[k]);
+  if (f.gross === '') return toast('Enter the gross sales from the Z-reading');
+  const pays = ['cash', 'gcash', 'card', 'charge'].filter(k => f[k] !== ''), due = num(f.gross) + num(f.service_charge) - num(f.discounts);
+  if (pays.length) { const got = pays.reduce((t, k) => t + num(f[k]), 0);
+    if (Math.abs(got - due) >= 1 && !confirm(`The payments add up to ${peso(got)}, but gross + service charge − discounts is ${peso(due)} (difference ${peso(got - due)}).\n\nCheck the Z-reading. Save anyway?`)) return; }
   await db.upsert('daily_sales', { sale_date: el.dataset.date, gross: n('gross') ?? 0, discounts: n('discounts') ?? 0, service_charge: n('service_charge') ?? 0, cash: n('cash'), card: n('card'), gcash: n('gcash'), charge: n('charge'),
-    guests: f.guests === '' ? null : Math.round(num(f.guests)), or_from: f.or_from || null, or_to: f.or_to || null, source: 'registered_pos', verified_by: S.user.id }, 'sale_date');
+    guests: f.guests === '' ? null : Math.round(num(f.guests)), or_from: f.or_from || null, or_to: f.or_to || null, note: f.note || null, source: 'registered_pos', verified_by: S.user.id }, 'sale_date');
   toast('Z-reading saved'); refresh();
 };
 ACT.salesVoid = async el => {   // managers: undo a paid sale (the database also allows only managers)
