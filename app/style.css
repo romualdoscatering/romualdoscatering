@@ -1915,3 +1915,18 @@ form .oot-staff label.chk .small{margin-left:auto}
 .mg3-x{background:none;border:0;color:var(--mut);font-size:13px;width:28px;height:28px;border-radius:50%;cursor:pointer;opacity:.7}
 .mg3-x:hover{background:#fdecea;color:#b42318;opacity:1}
 @media (max-width:640px){.mg3-n{font-size:16px}.mg3-r{padding:6px 0}}
+/* Events summary picker */
+.sum-card{max-width:560px}
+.sum-list{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:2px 10px;margin:4px 0 10px;background:var(--card,#fff)}
+.sum-day{font:600 11px Montserrat,Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#8a5a00;padding:10px 0 2px}
+.sum-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px dashed #e7e1d3;cursor:pointer;font-weight:400}
+.sum-day+.sum-row,.sum-list>.sum-row:first-child{border-top:0}
+.sum-row input{margin-top:3px;width:18px;height:18px;flex:none}
+.sum-row b{color:var(--navy)}.sum-row small{display:block;color:var(--mut);font-size:12px;margin-top:1px}
+.sum-tent{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#a15c00;margin-left:4px}
+.sum-card .sum-row{flex-direction:row!important;margin:0}
+.sum-card .sum-row>span{flex:1;min-width:0}
+.sum-card label.inline{display:flex!important;flex-direction:row!important;align-items:center;gap:8px;justify-content:flex-start}
+.sum-card label.inline input{width:18px;height:18px;margin:0}
+.sum-card [data-sumall]{border:0!important;background:none!important;padding:4px 6px!important;min-height:0!important;font:600 13px Montserrat,Inter,sans-serif;color:var(--info);text-decoration:underline;text-underline-offset:3px}
+.sum-card .grid{grid-template-columns:1fr 1fr!important}

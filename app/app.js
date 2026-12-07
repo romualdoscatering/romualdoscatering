@@ -427,7 +427,7 @@ routes.events = async () => {
   const sec = (cls, title, sub, list, open, empty) => `<section class="evb-sec ${cls}"><h2>${title} <span class="evb-n">${list.length}</span><span class="evb-d">${sub}</span></h2>
     ${list.length ? list.map(e => boardCard(e, open)).join('') : `<div class="evb-empty">${empty}</div>`}</section>`;
   const days = [...new Set(later.map(e => e.event_date))];
-  return `<div class="row"><h1>Events</h1><span class="sp"></span><button class="ghost" data-act="daySum">Day summary</button>${member('catering') ? '<a class="btn ghost" href="#/c/events">Catering list</a>' : ''}</div>
+  return `<div class="row"><h1>Events</h1><span class="sp"></span><button class="ghost" data-act="daySum">Events summary</button>${member('catering') ? '<a class="btn ghost" href="#/c/events">Catering list</a>' : ''}</div>
     <p class="mut small" style="margin-top:-6px">What's coming up for the whole team — updates by itself every minute. Prices and client contact details aren't shown here.</p>
     <div class="ev-tools evb-tools"><div class="evs-box"><input type="search" class="evs-in" data-evsearch="board" placeholder="Search client, ref, venue, dish…" autocomplete="off" aria-label="Search upcoming events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
     ${sec('today', 'Today', fmtLong(t), on(t), true, 'No events today.')}
@@ -536,7 +536,7 @@ routes['c/events'] = async arg => {
   const MM = canBill() ? await moneyOf(ev.map(e => e.id)) : {};
   const tabs = [['upcoming', 'Upcoming'], ['past', 'Past'], ['all', 'All']];
   const dups = eventAdmin() ? await db.rpc('event_duplicates').catch(() => []) : [];
-  return `<div class="row"><h1>Events</h1><span class="sp"></span><button class="ghost" data-act="daySum">Day summary</button>${can('catering', 'event_specialist', 'manager') ? '<a class="btn pri" href="#/c/event-new">＋ New event</a>' : ''}</div>
+  return `<div class="row"><h1>Events</h1><span class="sp"></span><button class="ghost" data-act="daySum">Events summary</button>${can('catering', 'event_specialist', 'manager') ? '<a class="btn pri" href="#/c/event-new">＋ New event</a>' : ''}</div>
    ${dups.length ? `<a class="hw-inbox" href="#/c/duplicates"><b>${dups.length}</b><span>possible duplicate event${dups.length > 1 ? 's' : ''} (same client, same day)</span><em>Review →</em></a>` : ''}
    <div class="ev-tools"><div class="seg">${tabs.map(([k, l]) => `<a href="#/c/events/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
      <div class="evs-box"><input type="search" class="evs-in" data-evsearch placeholder="Search client, ref, venue, phone…" autocomplete="off" aria-label="Search events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
@@ -1211,33 +1211,48 @@ async function kitchenOpen(label, ids) {
 const SUM_TENT = ['inquiry', 'draft', 'for_client_approval'];
 const SUM_ST = { inquiry: 'Tentative (inquiry)', draft: 'Tentative (draft)', for_client_approval: 'Tentative (for client approval)', confirmed: 'Confirmed', in_prep: 'Confirmed, in preparation', done: 'Done' };
 ACT.daySum = () => {
-  const t = addDays(today(), 1), box = document.createElement('div'); box.className = 'modal';
-  box.innerHTML = `<form class="card" data-form="none" id="sumForm"><div class="row"><h2>Day summary</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
-    <p class="small mut">All events of the days you pick, in one message or one picture for the team group chat. No prices or client phone numbers.</p>
+  const t = addDays(today(), 1), team = isAdmin() || can('catering', 'event_specialist', 'coordinator', 'manager');
+  const box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<form class="card sum-card" data-form="none" id="sumForm"><div class="row"><h2>Events summary</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <p class="small mut">Pick the days, tick the events, then print or share them. No prices or client phone numbers.</p>
     <div class="grid"><label>From<input type="date" name="from" value="${t}"></label><label>To<input type="date" name="to" value="${t}"></label></div>
-    <div class="row wrap" style="gap:6px;margin:4px 0 10px">${[['Today', today(), today()], ['Tomorrow', t, t], ['Next 3 days', t, addDays(t, 2)], ['Next 7 days', today(), addDays(today(), 6)]].map(([l, a, b]) => `<button type="button" class="ghost sm" data-sumq="${a}|${b}">${l}</button>`).join('')}</div>
-    <label class="inline"><input type="checkbox" name="tent" checked> Include tentative bookings (inquiry, draft, for client approval)</label>
+    <div class="row wrap" style="gap:6px;margin:4px 0 8px">${[['Today', today(), today()], ['Tomorrow', t, t], ['Next 3 days', t, addDays(t, 2)], ['Next 7 days', today(), addDays(today(), 6)]].map(([l, a, b]) => `<button type="button" class="ghost sm" data-sumq="${a}|${b}">${l}</button>`).join('')}</div>
+    <div class="row" style="align-items:center;margin-top:6px"><b class="small">Events</b><span class="sum-n small mut" style="margin-left:6px"></span><span class="sp"></span><button type="button" class="lnk small" data-sumall="1">Select all</button><button type="button" class="lnk small" data-sumall="0">Clear</button></div>
+    <div class="sum-list"><p class="small mut">Loading…</p></div>
     <label class="inline"><input type="checkbox" name="menu" checked> Include menus</label>
-    <div class="row end mt" style="flex-wrap:wrap;gap:8px">${navigator.share ? '<button type="button" class="ghost" data-sumgo="share">Share</button>' : ''}<button type="button" class="ghost" data-sumgo="copy">Copy text</button><button type="button" class="pri" data-sumgo="pic">Open picture / PDF</button></div>
+    <div class="row end mt" style="flex-wrap:wrap;gap:8px">${navigator.share ? '<button type="button" class="ghost" data-sumgo="share">Share</button>' : ''}<button type="button" class="ghost" data-sumgo="copy">Copy text</button>${team ? '<button type="button" class="ghost" data-sumgo="kitchen">Kitchen sheets</button>' : ''}<button type="button" class="pri" data-sumgo="pic">Print summary</button></div>
     <div class="sum-out"></div></form>`;
   document.body.appendChild(box);
+  const f = box.querySelector('#sumForm'), listEl = box.querySelector('.sum-list'); let rows = [], seq = 0;
+  const count = () => { const n = box.querySelectorAll('.sum-ck:checked').length; box.querySelector('.sum-n').textContent = rows.length ? `${n} of ${rows.length} selected` : ''; };
+  const load = async () => {
+    const from = f.from.value, to = f.to.value || from, my = ++seq;
+    if (!from || to < from) { listEl.innerHTML = '<p class="small bad-t">Pick the dates: To must not be before From.</p>'; rows = []; return count(); }
+    listEl.innerHTML = '<p class="small mut">Loading…</p>';
+    try { const r = await db.rpc('events_board', { p_from: from, p_to: to }); if (my !== seq) return; rows = r; }
+    catch (e) { listEl.innerHTML = `<p class="small bad-t">${esc(e.message)}</p>`; rows = []; return count(); }
+    listEl.innerHTML = rows.length ? sumGroups(rows).map(([d, l]) => `${from !== to ? `<div class="sum-day">${esc(fmtD(d))}</div>` : ''}${l.map(e => `<label class="sum-row"><input type="checkbox" class="sum-ck" value="${e.id}" checked><span><b>${esc(e.client)}</b>${SUM_TENT.includes(e.status) ? ' <span class="sum-tent">Tentative</span>' : ''}<small>${esc(sumKind(e))}${e.pax ? ' · ' + e.pax + ' pax' : ''} · ${esc(e.kind === 'buffet' ? (e.serve_time ? fmtClock(e.serve_time) : 'no time yet') : (e.fulfil || 'Pick-up') + (e.serve_time ? ' ' + fmtClock(e.serve_time) : ''))}${e.venue ? ' · ' + esc(e.venue) : ''}</small></span></label>`).join('')}`).join('')
+      : '<p class="small mut">No events on those days.</p>';
+    count();
+  };
+  f.from.addEventListener('change', () => { if (f.to.value < f.from.value) f.to.value = f.from.value; load(); }); f.to.addEventListener('change', load);
+  listEl.addEventListener('change', count);
+  load();
   box.addEventListener('click', async ev => {
     if (ev.target.closest('[data-close]') || ev.target === box) return box.remove();
-    const q = ev.target.closest('[data-sumq]'); if (q) { const [a, b] = q.dataset.sumq.split('|'); box.querySelector('[name=from]').value = a; box.querySelector('[name=to]').value = b; return; }
+    const q = ev.target.closest('[data-sumq]'); if (q) { [f.from.value, f.to.value] = q.dataset.sumq.split('|'); return load(); }
+    const all = ev.target.closest('[data-sumall]'); if (all) { box.querySelectorAll('.sum-ck').forEach(c => c.checked = all.dataset.sumall === '1'); return count(); }
     const go = ev.target.closest('[data-sumgo]'); if (!go) return;
-    const f = box.querySelector('#sumForm'), from = f.from.value, to = f.to.value || from;
-    if (!from || to < from) return toast('Pick the dates: To must not be before From.', true);
-    const pic = go.dataset.sumgo === 'pic', w = pic ? window.open('', '_blank') : null;
-    if (pic && !w) return toast('The browser blocked the window. Allow pop-ups for romualdos.ph and try again.', true);
-    try {
-      const rows = (await db.rpc('events_board', { p_from: from, p_to: to })).filter(e => f.tent.checked || !SUM_TENT.includes(e.status));
-      if (!rows.length) { if (w) w.close(); return toast('No events on those days.', true); }
-      if (pic) { await loadLogo(); w.document.open(); w.document.write(sumDoc(rows, from, to, f.menu.checked)); w.document.close(); return; }
-      const txt = sumText(rows, from, to, f.menu.checked);
-      if (go.dataset.sumgo === 'share') { try { await navigator.share({ text: txt }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
-      try { await navigator.clipboard.writeText(txt); toast('Copied. Paste it in the group chat.'); }
-      catch (e) { box.querySelector('.sum-out').innerHTML = `<p class="small mut">Copy this:</p><textarea rows="12" style="width:100%">${esc(txt)}</textarea>`; box.querySelector('.sum-out textarea').select(); }
-    } catch (e) { if (w) w.close(); toast(e.message, true); }
+    const ids = new Set([...box.querySelectorAll('.sum-ck:checked')].map(c => c.value)), pick = rows.filter(e => ids.has(e.id));
+    if (!pick.length) return toast('Tick at least one event.', true);
+    const from = pick[0].event_date, to = pick[pick.length - 1].event_date, kind = go.dataset.sumgo;
+    if (kind === 'kitchen') return kitchenOpen(`Kitchen sheets - ${from}${to !== from ? ' to ' + to : ''}`, pick.map(e => e.id)).catch(e => toast(e.message, true));
+    if (kind === 'pic') { const w = window.open('', '_blank'); if (!w) return toast('The browser blocked the window. Allow pop-ups for romualdos.ph and try again.', true);
+      try { await loadLogo(); w.document.open(); w.document.write(sumDoc(pick, from, to, f.menu.checked)); w.document.close(); } catch (e) { w.close(); toast(e.message, true); } return; }
+    const txt = sumText(pick, from, to, f.menu.checked);
+    if (kind === 'share') { try { await navigator.share({ text: txt }); } catch (e) { if (e.name !== 'AbortError') toast(e.message, true); } return; }
+    try { await navigator.clipboard.writeText(txt); toast('Copied. Paste it in the group chat.'); }
+    catch (e) { box.querySelector('.sum-out').innerHTML = `<p class="small mut">Copy this:</p><textarea rows="12" style="width:100%">${esc(txt)}</textarea>`; box.querySelector('.sum-out textarea').select(); }
   });
 };
 function sumGroups(rows) { const days = {}; rows.forEach(e => (days[e.event_date] ||= []).push(e)); return Object.entries(days).sort(([a], [b]) => a.localeCompare(b)); }
