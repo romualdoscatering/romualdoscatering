@@ -2869,12 +2869,13 @@ const kGroups = (rows, by) => { const g = new Map(); const order = by === 'prote
   rows.forEach(r => { const k = by === 'protein' ? r.protein : r.section; g.has(k) || g.set(k, []); g.get(k).push(r); });
   return [...g].sort((a, b) => (order.indexOf(a[0]) + 1 || 99) - (order.indexOf(b[0]) + 1 || 99)); };
 routes['r/kitchen'] = async arg => {
-  if (!kCounts()) return `<h1>86 &amp; running low</h1>${await kOut()}`;
+  const kq = `<div class="ksearch"><input type="text" enterkeyhint="search" class="search" placeholder="Search a dish…" data-ksearch value="${esc(S.kq || '')}" autocomplete="off"><button type="button" class="ksx" data-kclear aria-label="Clear the search"${S.kq ? '' : ' hidden'}>✕</button></div>`;
+  if (!kCounts()) return `<h1>86 &amp; running low</h1>${kq}<div class="kpage">${await kOut()}</div>`;
   const [tab, dArg] = (arg || 'day').split('/');
   const tabs = [['day', 'Daily count'], ['restock', 'Restock list'], ['week', 'Weekly report'], ...(can('restaurant', 'manager', 'head_chef', 'chef') ? [['dishes', 'Menu, prices & par']] : [])];
   const seg = `<div class="seg">${tabs.map(([k, l]) => `<a href="#/r/kitchen/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>`;
   const body = tab === 'restock' ? await kRestock(dArg) : tab === 'week' ? await kWeek(dArg) : tab === 'dishes' ? await kDishes() : await kDay(dArg);
-  return `<h1>Kitchen stocks</h1>${seg}${body}`;
+  return `<h1>Kitchen stocks</h1>${seg}${kq}<div class="kpage">${body}</div>`;
 };
 /* Staff, Cashier, Chef and others: the stockist's latest count, as a read-only 86 / running-low list (POS sales today included) */
 async function kOut() {
@@ -2917,7 +2918,6 @@ async function kDay(d) {
       ${[['waste', 'Wastage'], ['staff_meal', 'Staff meals'], ['comp', 'Complimentary'], ['to_catering', 'To catering'], ['from_catering', 'From catering']].filter(([k]) => mv[k]).map(([k, l]) => `<span>${l} <b>${peso(mv[k]).replace('.00', '')}</b></span>`).join(' · ')}
       ${mv.waste > WASTE_CHECK ? (mv.unchecked ? ` · <b>Wastage is over ${peso(WASTE_CHECK).replace('.00', '')}: a manager should check it.</b>${can('restaurant', 'manager') ? ` <button class="pri sm" data-act="kWasteCheck" data-d="${d}">Checked</button>` : ''}` : ' · <span class="ok-t">wastage checked by a manager</span>') : ''}</div>` : ''}
    ${low.length ? `<div class="alert warn"><b>${low.length} dish${low.length > 1 ? 'es are' : ' is'} low</b> (ending below the low level). <a href="#/r/kitchen/restock/${d}">Open the restock list →</a></div>` : ''}
-   <input class="search" placeholder="Find a dish…" data-filter=".krow">
    ${kGroups(rows, by).map(([g, list]) => `<section class="card kcard" data-group><h3>${esc(g)}</h3>
      <div class="khead"><span></span><span>Beg</span>${KFIELDS.map(([, l]) => `<span>${l}</span>`).join('')}<span>End</span></div>
      ${list.map(r => { const e = kEnd(r), lowR = e < num(r.min_level);
@@ -7359,6 +7359,21 @@ document.addEventListener('input', e => {
   document.querySelectorAll(t).forEach(r => r.hidden = q && !r.textContent.toLowerCase().includes(q));
   document.querySelectorAll('[data-group]').forEach(g => g.hidden = ![...g.querySelectorAll('.li')].some(r => !r.hidden));
 });
+
+/* Kitchen stocks search: one box for every tab (daily count, restock, weekly, menu & par, 86 board). Survives the auto-refresh. */
+function kFilter() {
+  const q = (S.kq || '').trim().toLowerCase(), root = document.querySelector('#main .kpage'); if (!root) return;
+  const items = root.querySelectorAll('.krow, .k86t, table tbody tr:not(.grp)');
+  items.forEach(r => { const n = (r.querySelector('.kname, .k86n, td') || r).textContent.toLowerCase(); r.hidden = !!q && !n.includes(q); });
+  root.querySelectorAll('.kcard').forEach(g => g.hidden = !!q && ![...g.querySelectorAll('.krow')].some(r => !r.hidden));
+  root.querySelectorAll('tr.grp').forEach(g => { let n = g.nextElementSibling, any = false; while (n && !n.classList.contains('grp')) { if (!n.hidden) any = true; n = n.nextElementSibling; } g.hidden = !!q && !any; });
+  root.querySelectorAll('.k86g').forEach(g => { const vis = [...g.children].some(t => !t.hidden); g.hidden = !!q && !vis; const h = g.previousElementSibling; if (h?.matches('.k86h')) h.hidden = g.hidden; });
+  let none = root.querySelector('.knone'); const shown = [...items].some(r => !r.hidden);
+  if (q && items.length && !shown) { if (!none) { none = document.createElement('p'); none.className = 'knone mut'; root.prepend(none); } none.textContent = `No dish matches "${S.kq.trim()}".`; } else none?.remove();
+}
+document.addEventListener('input', e => { if (!e.target.matches?.('[data-ksearch]')) return; S.kq = e.target.value; const x = document.querySelector('[data-kclear]'); if (x) x.hidden = !S.kq; kFilter(); });
+document.addEventListener('click', e => { if (!e.target.closest?.('[data-kclear]')) return; S.kq = ''; const i = document.querySelector('[data-ksearch]'); if (i) { i.value = ''; i.focus(); } e.target.closest('[data-kclear]').hidden = true; kFilter(); });
+new MutationObserver(() => { if (S.kq && document.querySelector('#main .kpage') && !document.querySelector('#main .kpage[data-kf]')) { document.querySelector('#main .kpage').dataset.kf = 1; kFilter(); } }).observe(document.getElementById('main') || document.body, { childList: true });
 
 /* ================= start ================= */
 (async () => {

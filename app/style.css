@@ -1930,3 +1930,8 @@ form .oot-staff label.chk .small{margin-left:auto}
 .sum-card label.inline input{width:18px;height:18px;margin:0}
 .sum-card [data-sumall]{border:0!important;background:none!important;padding:4px 6px!important;min-height:0!important;font:600 13px Montserrat,Inter,sans-serif;color:var(--info);text-decoration:underline;text-underline-offset:3px}
 .sum-card .grid{grid-template-columns:1fr 1fr!important}
+/* Kitchen stocks search */
+.ksearch{position:sticky;top:calc(var(--hdrH,64px) + 4px);z-index:5;display:flex;align-items:center;margin:8px 0 10px}
+.ksearch input{flex:1;margin:0;padding-right:40px;box-shadow:0 2px 8px rgba(26,44,84,.08)}
+.ksx{position:absolute;right:6px;background:none;border:0;color:var(--mut);font-size:15px;width:32px;height:32px;border-radius:50%;cursor:pointer}
+.knone{padding:14px 4px}
