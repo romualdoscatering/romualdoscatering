@@ -1893,3 +1893,27 @@ form .oot-staff label.chk .small{margin-left:auto}
 .oot-staff label.chk input{width:auto;margin:0}
 /* Borrowing: dishes promised to catering, shown on the restaurant's kitchen pages */
 .borrow-aside{border-left:4px solid var(--warn);background:#fff8ec;margin-bottom:12px}
+
+/* Event menu: compact, easy to scan on a phone (Dec 2026) */
+.mg2 .mcourse{padding:8px 0;gap:10px;border-top:1px solid var(--line)}
+.mg2 .mc-label{font-size:11.5px;letter-spacing:.12em;padding-top:6px}
+.mg2 .mc-label span{display:inline-block;min-width:18px;margin-left:4px;padding:0 5px;border-radius:9px;background:#f1ede3;color:var(--mut);font-size:10.5px;letter-spacing:0;text-align:center}
+.ml2{display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-top:1px solid #efeadf}
+.mc-items .ml2:first-child{border-top:0}
+.ml2-t{flex:1;min-width:0}
+.ml2-n{font-size:15.5px;font-weight:600;color:var(--navy);line-height:1.3}
+.ml2-q{display:inline-block;margin-left:4px;font-size:12.5px;font-weight:700;color:#fff;background:var(--navy);border-radius:5px;padding:0 6px;vertical-align:1px;white-space:nowrap}
+.ml2-m{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.ml2-m .mtag,.ml2-m .chip{font-size:10.5px;padding:0 7px;line-height:18px}
+.ml2-note{margin-top:4px;font-size:13px;line-height:1.35;background:#fdf2d9;border-left:3px solid #e89908;border-radius:4px;padding:3px 7px;color:#4a3300}
+.ml2-note b{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#8a5300;margin-right:3px}
+.ml2-a{flex:none;display:flex;align-items:center;gap:2px}
+.ml2-btn{font:600 12.5px Montserrat,Inter,sans-serif;color:var(--info);background:none;border:1px solid var(--line);border-radius:6px;padding:4px 10px;min-height:30px;cursor:pointer}
+.ml2-x{background:none;border:0;color:var(--mut);font-size:15px;width:30px;height:30px;border-radius:6px;cursor:pointer}
+.ml2-x:hover{background:#fdecea;color:#b42318}
+@media (max-width:640px){
+ .mg2 .mcourse{grid-template-columns:1fr;gap:0;padding:6px 0}
+ .mg2 .mc-label{padding:2px 0 2px}
+ .ml2{padding:6px 0}
+ .ml2-n{font-size:15px}
+}

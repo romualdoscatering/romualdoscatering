@@ -427,7 +427,7 @@ routes.events = async () => {
   const sec = (cls, title, sub, list, open, empty) => `<section class="evb-sec ${cls}"><h2>${title} <span class="evb-n">${list.length}</span><span class="evb-d">${sub}</span></h2>
     ${list.length ? list.map(e => boardCard(e, open)).join('') : `<div class="evb-empty">${empty}</div>`}</section>`;
   const days = [...new Set(later.map(e => e.event_date))];
-  return `<div class="row"><h1>Events</h1><span class="sp"></span>${member('catering') ? '<a class="btn ghost" href="#/c/events">Catering list</a>' : ''}</div>
+  return `<div class="row"><h1>Events</h1><span class="sp"></span><button class="ghost" data-act="daySum">Day summary</button>${member('catering') ? '<a class="btn ghost" href="#/c/events">Catering list</a>' : ''}</div>
     <p class="mut small" style="margin-top:-6px">What's coming up for the whole team — updates by itself every minute. Prices and client contact details aren't shown here.</p>
     <div class="ev-tools evb-tools"><div class="evs-box"><input type="search" class="evs-in" data-evsearch="board" placeholder="Search client, ref, venue, dish…" autocomplete="off" aria-label="Search upcoming events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
     ${sec('today', 'Today', fmtLong(t), on(t), true, 'No events today.')}
@@ -536,7 +536,7 @@ routes['c/events'] = async arg => {
   const MM = canBill() ? await moneyOf(ev.map(e => e.id)) : {};
   const tabs = [['upcoming', 'Upcoming'], ['past', 'Past'], ['all', 'All']];
   const dups = eventAdmin() ? await db.rpc('event_duplicates').catch(() => []) : [];
-  return `<div class="row"><h1>Events</h1><span class="sp"></span>${can('catering', 'event_specialist', 'manager') ? '<a class="btn pri" href="#/c/event-new">＋ New event</a>' : ''}</div>
+  return `<div class="row"><h1>Events</h1><span class="sp"></span><button class="ghost" data-act="daySum">Day summary</button>${can('catering', 'event_specialist', 'manager') ? '<a class="btn pri" href="#/c/event-new">＋ New event</a>' : ''}</div>
    ${dups.length ? `<a class="hw-inbox" href="#/c/duplicates"><b>${dups.length}</b><span>possible duplicate event${dups.length > 1 ? 's' : ''} (same client, same day)</span><em>Review →</em></a>` : ''}
    <div class="ev-tools"><div class="seg">${tabs.map(([k, l]) => `<a href="#/c/events/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
      <div class="evs-box"><input type="search" class="evs-in" data-evsearch placeholder="Search client, ref, venue, phone…" autocomplete="off" aria-label="Search events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
@@ -752,7 +752,7 @@ routes['c/event'] = async id => {
   const canEdit = ev.status !== 'closed' && can('catering', 'event_specialist', 'coordinator', 'manager', 'finance');
   const byCourse = COURSES.map(c => [c, menu.filter(m => m.course === c)]).concat([['Other', menu.filter(m => !COURSES.includes(m.course))]]).filter(([, l]) => l.length);
   const lineName = m => m.dish_id ? S.dishById[m.dish_id]?.name : m.pack_id ? (S.packs.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : m.custom_name;
-  const lineChip = m => m.custom_name && !m.dish_id && !m.pack_id ? chip('off-menu', 'warn') : m.dish_id ? (recipeState[m.dish_id] === 'verified' ? '' : chip(recipeState[m.dish_id] ? 'recipe draft' : 'no recipe', 'warn')) : '';
+  const lineChip = m => m.custom_name && !m.dish_id && !m.pack_id ? chip('Off-menu', 'warn') : m.dish_id ? (recipeState[m.dish_id] === 'verified' ? '' : chip(recipeState[m.dish_id] ? 'Recipe not final' : 'No recipe yet', 'warn')) : '';
   const toBuy = needs.filter(n => num(n.to_buy) > 0);
   const margin = cost && ev.contract_price ? num(ev.contract_price) - num(cost.total_cost) : null;
   return `${evBar(ev, client)}<div class="row"><a href="#/c/events" class="back">‹ Events</a></div>
@@ -783,8 +783,11 @@ routes['c/event'] = async id => {
     ${xfers.map(m => `<div class="mline"><span>${m.kind === 'from_catering' ? 'Back to the restaurant' : 'Sent to the event'} · ${fq(m.qty)} ${esc(S.dishById[m.dish_id]?.name || 'dish')}</span><span class="sp"></span><span class="small mut">${esc(fmtD(m.count_date))}${canSeeCost() && m.unit_cost ? ' · ' + peso(kmVal(m)) : ''}</span></div>`).join('')}</section>` : ''}
   <section class="card menu-card${menuSumOn() && byCourse.length ? ' sum' : ''}"><div class="row"><h2>Menu</h2><span class="sp"></span><span class="small mut">${menu.length} ${menu.length === 1 ? 'dish' : 'dishes'}${ev.kind === 'buffet' && ev.pax ? ` · buffet for ${ev.pax} guests` : ''}</span>${byCourse.length ? `<button type="button" class="ghost sm menu-tg" data-act="menuSum" aria-pressed="${menuSumOn()}">${menuSumOn() ? 'Show full menu' : 'Summary only'}</button>` : ''}</div>
    ${byCourse.length ? `<div class="menu-sum">${byCourse.map(([c, l]) => `<div><b>${esc(c)}</b><span>${sortMenu(l).map(m => esc(lineName(m)) + (m.qty ? ` <i>(${fq(m.qty)})</i>` : '')).join(', ')}</span></div>`).join('')}</div>` : ''}
-   ${byCourse.length ? `<div class="menu-grid">${byCourse.map(([c, l]) => `<div class="mcourse"><div class="mc-label">${esc(c)}</div><div class="mc-items">${sortMenu(l).map(m => { const d = S.dishById[m.dish_id];
-     return `<div class="mline"><span class="mname">${esc(lineName(m))}</span>${c === 'Main' && d ? `<span class="mtag">${esc(d.category)}</span>` : ''} ${lineChip(m)}${m.note ? `<span class="mnote">${esc(m.note)}</span>` : ''}<span class="sp"></span>${canMenu ? `<button type="button" class="lnk small" data-act="menuNote" data-id="${m.id}" data-name="${esc(lineName(m) || '')}" data-note="${esc(m.note || '')}" data-qty="${m.qty ?? ''}" data-pack="${m.pack_id ? 1 : ''}" data-unit="${ev.kind === 'packs' ? 'packs' : ev.kind === 'trays' ? 'trays' : ''}">Edit</button>` : ''}${m.qty ? `<b>${fq(m.qty)} ${ev.kind === 'packs' ? 'packs' : 'trays'}</b>` : ''}${canMenu ? `<button class="x" title="Remove" data-act="rmMenu" data-id="${m.id}">✕</button>` : ''}</div>`; }).join('')}</div></div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
+   ${byCourse.length ? `<div class="menu-grid mg2">${byCourse.map(([c, l]) => `<div class="mcourse"><div class="mc-label">${esc(c)} <span>${l.length}</span></div><div class="mc-items">${sortMenu(l).map(m => { const d = S.dishById[m.dish_id];
+     return `<div class="ml2${m.note ? ' has-note' : ''}"><div class="ml2-t"><div class="ml2-n">${esc(lineName(m))}${m.qty ? ` <b class="ml2-q">${fq(m.qty)} ${ev.kind === 'packs' ? 'packs' : num(m.qty) === 1 ? 'tray' : 'trays'}</b>` : ''}</div>
+       ${(c === 'Main' && d) || lineChip(m) ? `<div class="ml2-m">${c === 'Main' && d ? `<span class="mtag">${esc(d.category)}</span>` : ''}${lineChip(m)}</div>` : ''}
+       ${m.note ? `<div class="ml2-note"><b>Note</b> ${esc(m.note)}</div>` : ''}</div>
+       ${canMenu ? `<div class="ml2-a"><button type="button" class="ml2-btn" data-act="menuNote" data-id="${m.id}" data-name="${esc(lineName(m) || '')}" data-note="${esc(m.note || '')}" data-qty="${m.qty ?? ''}" data-pack="${m.pack_id ? 1 : ''}" data-unit="${ev.kind === 'packs' ? 'packs' : ev.kind === 'trays' ? 'trays' : ''}">Edit</button><button class="ml2-x" title="Remove from the menu" aria-label="Remove ${esc(lineName(m) || 'dish')}" data-act="rmMenu" data-id="${m.id}">✕</button></div>` : ''}</div>`; }).join('')}</div></div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
    ${canMenu ? `<div class="addbox"><div class="small"><b>Add a dish</b></div><form data-form="addMenu" data-id="${ev.id}" class="addline">
      <select name="course" aria-label="Course">${COURSES.map(c => opt(c, c, c === (S.lastCourse || 'Main'))).join('')}</select>
      ${ev.kind === 'packs' && S.packs.length ? `<select name="pack_id">${opt('', 'Dish (type below)')}${S.packs.map(p => opt(p.id, p.name)).join('')}</select>` : ''}
@@ -1204,6 +1207,99 @@ async function kitchenOpen(label, ids) {
     w.document.open(); w.document.write(kitchenDoc(label, all.map(kitchenSheetHtml))); w.document.close();
   } catch (e) { w.close(); throw e; }
 }
+/* ================= DAY SUMMARY: the events of one day or a range, to share in the team group chat ================= */
+const SUM_TENT = ['inquiry', 'draft', 'for_client_approval'];
+const SUM_ST = { inquiry: 'Tentative (inquiry)', draft: 'Tentative (draft)', for_client_approval: 'Tentative (for client approval)', confirmed: 'Confirmed', in_prep: 'Confirmed, in preparation', done: 'Done' };
+ACT.daySum = () => {
+  const t = addDays(today(), 1), box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<form class="card" data-form="none" id="sumForm"><div class="row"><h2>Day summary</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <p class="small mut">All events of the days you pick, in one message or one picture for the team group chat. No prices or client phone numbers.</p>
+    <div class="grid"><label>From<input type="date" name="from" value="${t}"></label><label>To<input type="date" name="to" value="${t}"></label></div>
+    <div class="row wrap" style="gap:6px;margin:4px 0 10px">${[['Today', today(), today()], ['Tomorrow', t, t], ['Next 3 days', t, addDays(t, 2)], ['Next 7 days', today(), addDays(today(), 6)]].map(([l, a, b]) => `<button type="button" class="ghost sm" data-sumq="${a}|${b}">${l}</button>`).join('')}</div>
+    <label class="inline"><input type="checkbox" name="tent" checked> Include tentative bookings (inquiry, draft, for client approval)</label>
+    <label class="inline"><input type="checkbox" name="menu" checked> Include menus</label>
+    <div class="row end mt" style="flex-wrap:wrap;gap:8px">${navigator.share ? '<button type="button" class="ghost" data-sumgo="share">Share</button>' : ''}<button type="button" class="ghost" data-sumgo="copy">Copy text</button><button type="button" class="pri" data-sumgo="pic">Open picture / PDF</button></div>
+    <div class="sum-out"></div></form>`;
+  document.body.appendChild(box);
+  box.addEventListener('click', async ev => {
+    if (ev.target.closest('[data-close]') || ev.target === box) return box.remove();
+    const q = ev.target.closest('[data-sumq]'); if (q) { const [a, b] = q.dataset.sumq.split('|'); box.querySelector('[name=from]').value = a; box.querySelector('[name=to]').value = b; return; }
+    const go = ev.target.closest('[data-sumgo]'); if (!go) return;
+    const f = box.querySelector('#sumForm'), from = f.from.value, to = f.to.value || from;
+    if (!from || to < from) return toast('Pick the dates: To must not be before From.', true);
+    const pic = go.dataset.sumgo === 'pic', w = pic ? window.open('', '_blank') : null;
+    if (pic && !w) return toast('The browser blocked the window. Allow pop-ups for romualdos.ph and try again.', true);
+    try {
+      const rows = (await db.rpc('events_board', { p_from: from, p_to: to })).filter(e => f.tent.checked || !SUM_TENT.includes(e.status));
+      if (!rows.length) { if (w) w.close(); return toast('No events on those days.', true); }
+      if (pic) { await loadLogo(); w.document.open(); w.document.write(sumDoc(rows, from, to, f.menu.checked)); w.document.close(); return; }
+      const txt = sumText(rows, from, to, f.menu.checked);
+      if (go.dataset.sumgo === 'share') { try { await navigator.share({ text: txt }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
+      try { await navigator.clipboard.writeText(txt); toast('Copied. Paste it in the group chat.'); }
+      catch (e) { box.querySelector('.sum-out').innerHTML = `<p class="small mut">Copy this:</p><textarea rows="12" style="width:100%">${esc(txt)}</textarea>`; box.querySelector('.sum-out textarea').select(); }
+    } catch (e) { if (w) w.close(); toast(e.message, true); }
+  });
+};
+function sumGroups(rows) { const days = {}; rows.forEach(e => (days[e.event_date] ||= []).push(e)); return Object.entries(days).sort(([a], [b]) => a.localeCompare(b)); }
+const sumKind = e => e.kind === 'trays' ? 'Food trays' : e.kind === 'packs' ? 'Food packs' : 'Catering';
+const sumWhen = e => e.kind === 'buffet' ? (e.serve_time ? 'Serving ' + fmtClock(e.serve_time) : 'No serving time yet') : [(e.fulfil || 'Pick-up'), e.serve_time ? 'ready by ' + fmtClock(e.serve_time) : 'no time yet'].join(', ');
+const sumQty = (e, m) => e.kind !== 'buffet' && num(m.qty) ? ` (${fq(m.qty)} ${e.kind === 'packs' ? 'packs' : num(m.qty) === 1 ? 'tray' : 'trays'})` : '';
+function sumCourses(e) {
+  const by = {}; (e.menu || []).forEach(m => (by[m.course || 'Main'] ||= []).push(m));
+  return Object.entries(by).sort(([a], [b]) => (COURSES.indexOf(a) + 99) % 99 - (COURSES.indexOf(b) + 99) % 99);
+}
+function sumText(rows, from, to, withMenu) {
+  const out = [from === to ? `EVENTS FOR ${fmtLong(from).toUpperCase()}` : `EVENTS ${fmtD(from).toUpperCase()} TO ${fmtD(to).toUpperCase()}`, `${rows.length} booking${rows.length > 1 ? 's' : ''}`];
+  sumGroups(rows).forEach(([d, list]) => {
+    if (from !== to) out.push('', `== ${fmtLong(d)} ==`);
+    list.forEach((e, i) => {
+      out.push('', `${i + 1}. ${sumKind(e)}: ${e.client}${e.event_type ? ' - ' + e.event_type : ''} (${e.ref})`);
+      out.push(`${SUM_ST[e.status] || EVENT_STATUS[e.status]}${e.pax ? ' · ' + e.pax + ' pax' : ''} · ${sumWhen(e)}${e.call && e.kind === 'buffet' ? ' · Call time ' + fmtClock(e.call) : ''}`);
+      if (e.venue) out.push(`${e.kind === 'buffet' ? 'Venue' : 'Address'}: ${e.venue}`);
+      if (withMenu && (e.menu || []).length) sumCourses(e).forEach(([c, l]) => out.push(`${c}: ${l.map(m => m.name + sumQty(e, m) + (m.note ? ' [' + m.note + ']' : '')).join(', ')}`));
+      else if (withMenu) out.push('Menu: not encoded yet');
+      if (e.allergy) out.push(`ALLERGY: ${e.allergy}`);
+      if (e.special) out.push(`Note: ${e.special}`);
+      if (SUM_TENT.includes(e.status)) out.push('Not yet confirmed. Please follow up with the client.');
+    });
+  });
+  out.push('', 'Details and kitchen sheets: romualdos.ph/app');
+  return out.join('\n');
+}
+function sumDoc(rows, from, to, withMenu) {
+  const logo = S.logoData || new URL('../assets/logo.png', location.href).href;
+  const title = from === to ? fmtLong(from) : `${fmtD(from)} to ${fmtD(to)}`;
+  const card = (e, i) => `<div class="ev${SUM_TENT.includes(e.status) ? ' tent' : ''}"><div class="eh"><span class="no">${i + 1}</span><div><div class="k">${esc(sumKind(e))}${e.event_type ? ' · ' + esc(e.event_type) : ''}</div><div class="c">${esc(e.client)}</div></div><span class="st">${SUM_TENT.includes(e.status) ? 'Tentative' : esc(EVENT_STATUS[e.status] || '')}</span></div>
+    <div class="facts">${e.pax ? `<span><b>${e.pax}</b> pax</span>` : ''}<span>${esc(sumWhen(e))}</span>${e.call && e.kind === 'buffet' ? `<span>Call time ${esc(fmtClock(e.call))}</span>` : ''}${e.venue ? `<span>${esc(e.venue)}</span>` : ''}</div>
+    ${withMenu ? ((e.menu || []).length ? `<div class="menu">${sumCourses(e).map(([c, l]) => `<div><i>${esc(c)}</i><span>${l.map(m => esc(m.name) + esc(sumQty(e, m)) + (m.note ? ` <em>(${esc(m.note)})</em>` : '')).join(', ')}</span></div>`).join('')}</div>` : '<div class="menu none">Menu not encoded yet</div>') : ''}
+    ${e.allergy ? `<div class="al"><b>Allergy</b> ${esc(e.allergy)}</div>` : ''}${e.special ? `<div class="nt"><b>Note</b> ${esc(e.special)}</div>` : ''}
+    ${SUM_TENT.includes(e.status) ? '<div class="tn">Not yet confirmed. Follow up with the client.</div>' : ''}<div class="ref">${esc(e.ref)}</div></div>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Events - ${esc(title)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>*{box-sizing:border-box}body{margin:0;background:#ECE8DA;font-family:Montserrat,Arial,sans-serif;color:#1F2433;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.bar{display:flex;gap:10px;justify-content:center;padding:12px;background:#F7F4EA;border-bottom:1px solid #E4DFC8}.bar button{font:600 13px Montserrat;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;background:#1A2C54;color:#fff}.bar button.alt{background:#fff;color:#1A2C54;border:1px solid #CFC9B0}
+.hint{text-align:center;font-size:12px;color:#4A5265;margin:8px 12px 0}
+.sheet{max-width:560px;margin:14px auto 24px;background:#fff;padding:22px 20px 16px;box-shadow:0 2px 14px rgba(0,0,0,.12)}
+header{border-bottom:2px solid #1A2C54;padding-bottom:10px}header img{height:30px;display:block;margin-bottom:8px}
+.tag{font-size:10px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:#631B1C}h1{font-family:'Playfair Display',Georgia,serif;font-weight:400;font-style:italic;font-size:25px;margin:2px 0 0;color:#14213F;line-height:1.15}
+.cnt{font-size:12px;color:#4A5265;margin-top:2px}h2{font-family:'Playfair Display',Georgia,serif;font-weight:600;font-size:17px;color:#14213F;margin:16px 0 6px;border-bottom:1px solid #9C9479;padding-bottom:3px}
+.ev{border:1px solid #D8D2BC;border-left:4px solid #1A2C54;border-radius:8px;padding:10px 12px 8px;margin:10px 0;position:relative;break-inside:avoid}.ev.tent{border-left-color:#E89908;background:#FFFBF1}
+.eh{display:flex;align-items:flex-start;gap:10px}.no{flex:none;width:26px;height:26px;border-radius:50%;background:#1A2C54;color:#fff;font-weight:700;font-size:13px;display:grid;place-items:center}.ev.tent .no{background:#E89908}
+.eh>div{flex:1;min-width:0}.k{font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#8A5A00}.c{font-family:'Playfair Display',Georgia,serif;font-size:19px;color:#14213F;line-height:1.2}
+.st{flex:none;font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;border:1px solid #2F6B3A;color:#2F6B3A;border-radius:20px;padding:2px 8px}.ev.tent .st{border-color:#B86E00;color:#B86E00}
+.facts{display:flex;flex-wrap:wrap;gap:4px 6px;margin:7px 0 6px}.facts span{font-size:12.5px;background:#F3F0E4;border-radius:5px;padding:3px 7px}.facts b{color:#14213F}
+.menu{font-size:13px;line-height:1.45}.menu div{display:flex;gap:8px;padding:2px 0;border-top:1px dotted #DDD6BE}.menu i{flex:none;width:92px;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#4A5265;padding-top:2px}.menu em{color:#631B1C}.menu.none{color:#B86E00;font-style:italic}
+.al,.nt,.tn{font-size:12.5px;margin-top:5px;border-radius:5px;padding:4px 7px}.al{background:#F8EDEA;color:#631B1C}.al b,.nt b{text-transform:uppercase;font-size:10px;letter-spacing:.1em;margin-right:4px}.nt{background:#F3F0E4}.tn{color:#B86E00;font-weight:600;padding-left:0}
+.ref{text-align:right;font-size:9.5px;color:#9C9479;margin-top:3px}
+footer{text-align:center;font-size:10.5px;color:#4A5265;border-top:1px solid #9C9479;margin-top:14px;padding-top:7px}
+@media print{body{background:#fff}.bar,.hint{display:none}.sheet{box-shadow:none;margin:0 auto;max-width:none;width:100%}@page{size:A4;margin:10mm}}</style></head><body>
+<div class="bar"><button onclick="window.print()">Save as PDF / Print</button><button class="alt" onclick="window.close()">Close</button></div>
+<p class="hint">On a phone, take a screenshot of the summary below and send it to the group chat.</p>
+<div class="sheet"><header><img src="${logo}" alt="Romualdo's"><div><div class="tag">Events summary · Internal</div><h1>${esc(title)}</h1><div class="cnt">${rows.length} booking${rows.length > 1 ? 's' : ''}</div></div></header>
+${sumGroups(rows).map(([d, list]) => `${from !== to ? `<h2>${esc(fmtLong(d))}</h2>` : ''}${list.map(card).join('')}`).join('')}
+<footer>Details and kitchen sheets in the staff app · romualdos.ph/app</footer></div></body></html>`;
+}
+
 ACT.kitchenPdf = async el => { const [ev] = await db.select('events', { cols: 'ref', eq: { id: el.dataset.id } }); return kitchenOpen(`Kitchen sheet - ${ev?.ref || ''}`, [el.dataset.id]); };
 ACT.kitchenDay = async el => {
   const day = el.dataset.day, evs = (await db.select('events', { cols: 'id,status,serve_time', eq: { event_date: day } })).filter(e => !['cancelled', 'inquiry', 'draft'].includes(e.status))
