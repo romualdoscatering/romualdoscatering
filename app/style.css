@@ -1935,3 +1935,6 @@ form .oot-staff label.chk .small{margin-left:auto}
 .ksearch input{flex:1;margin:0;padding-right:40px;box-shadow:0 2px 8px rgba(26,44,84,.08)}
 .ksx{position:absolute;right:6px;background:none;border:0;color:var(--mut);font-size:15px;width:32px;height:32px;border-radius:50%;cursor:pointer}
 .knone{padding:14px 4px}
+/* Toast with an Undo button (e.g. after Mark done) */
+.toast.show.has-undo{pointer-events:auto;display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px}
+.toast-undo{background:var(--gold,#e89908);color:#14213f;border:0;border-radius:8px;font:700 13px Montserrat,Inter,sans-serif;padding:8px 16px;min-height:36px;cursor:pointer}

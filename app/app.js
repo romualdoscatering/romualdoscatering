@@ -13,7 +13,12 @@ const fmtT = s => s ? new Date(s).toLocaleString('en-PH', { month: 'short', day:
 const fmtClock = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const opt = (v, l, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(l)}</option>`;
 let toastT;
-function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (bad ? ' bad' : ''); clearTimeout(toastT); toastT = setTimeout(() => t.className = 'toast', bad ? 6000 : 3000); }
+function toast(msg, bad, undo) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (bad ? ' bad' : '') + (undo ? ' has-undo' : ''); clearTimeout(toastT);
+  if (undo) { const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-undo'; b.textContent = 'Undo';
+    b.onclick = async () => { b.disabled = true; clearTimeout(toastT); t.className = 'toast'; try { await undo(); } catch (e) { toast(e.message, true); } }; t.append(' ', b); }
+  toastT = setTimeout(() => t.className = 'toast', bad ? 6000 : undo ? 8000 : 3000);
+}
 
 const EVENT_STATUS = { inquiry: 'Inquiry', draft: 'Draft', for_client_approval: 'For client approval', confirmed: 'Confirmed', in_prep: 'In preparation', done: 'Done', closed: 'Closed', cancelled: 'Cancelled' };
 const PR_STATUS = { draft: 'Draft', submitted: 'To approve', approved: 'Approved', rejected: 'Rejected', ordered: 'Ordered', received: 'Received', cancelled: 'Cancelled' };
@@ -1343,7 +1348,10 @@ ACT.genPR = async el => {
 };
 ACT.evDone = async el => {
   const done = el.dataset.done === '1'; el.disabled = true;
-  try { const st = await db.rpc('event_set_done', { p_event: el.dataset.id, p_done: done }); toast(done ? 'Marked done' : 'Back to ' + (EVENT_STATUS[st] || st)); refresh(); }
+  try { const id = el.dataset.id, st = await db.rpc('event_set_done', { p_event: id, p_done: done });
+    if (done) toast('Marked done', false, async () => { const b = await db.rpc('event_set_done', { p_event: id, p_done: false }); toast('Back to ' + (EVENT_STATUS[b] || b)); refresh(); });
+    else toast('Back to ' + (EVENT_STATUS[st] || st));
+    refresh(); }
   catch (err) { el.disabled = false; toast(needsUpdate(err) ? 'Mark done needs the latest database update (SQL 39).' : err.message, true); }
 };
 ACT.closeEvent = async el => { if (!confirm('Close this event? Leftover stock set aside for it will be released.')) return; await db.rpc('close_event', { p_event: el.dataset.id }); toast('Event closed'); refresh(); };
