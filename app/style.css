@@ -1938,3 +1938,10 @@ form .oot-staff label.chk .small{margin-left:auto}
 /* Toast with an Undo button (e.g. after Mark done) */
 .toast.show.has-undo{pointer-events:auto;display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px}
 .toast-undo{background:var(--gold,#e89908);color:#14213f;border:0;border-radius:8px;font:700 13px Montserrat,Inter,sans-serif;padding:8px 16px;min-height:36px;cursor:pointer}
+/* Event rows on phones: status on its own line, buttons below, nothing overlaps */
+@media (max-width:640px){
+ .li-act{flex-wrap:wrap;row-gap:8px}
+ .li-act .li-st{flex:1 1 100%;min-width:0}
+ .li-act .li-st .chip{white-space:nowrap}
+ .li-act>button.sm{padding:7px 12px;font-size:13px}
+}
