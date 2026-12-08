@@ -356,7 +356,7 @@ routes.home = async () => {
   const t = today(), tm = addDays(t, 1), hour = new Date(Date.now() + 8 * 3600e3).getUTCHours();
   const [fil, en] = GREET(hour), first = esc(nick());
   const doy = Math.floor((Date.parse(t) - Date.parse(t.slice(0, 4) + '-01-01')) / 864e5);
-  const [ev, pk, tk, , rn, ib, rs, cl, sc] = await Promise.all([db.rpc('events_board', { p_from: t, p_to: tm }).catch(() => null), homePokes(), homeTasks(), appCfg().catch(() => null), homeRuns(), homeInbox(), homeRes(), homeClean(), homeSched()]);
+  const [ev, pk, tk, , rn, ib, rs, cl, sc] = await Promise.all([db.rpc('events_board', { p_from: t, p_to: tm }).then(r => r.filter(e => !['done', 'closed'].includes(e.status))).catch(() => null), homePokes(), homeTasks(), appCfg().catch(() => null), homeRuns(), homeInbox(), homeRes(), homeClean(), homeSched()]);
   const nextGo = ev && CFG.v ? ev.map(e => ({ e, p: sendOff(e, e.travel_mins != null ? { mins: e.travel_mins, km: e.travel_km, source: e.travel_source } : null, CFG.v) })).filter(x => x.p?.leave && x.p.leave > Date.now() - 15 * 60000 && mnlParts(x.p.leave)[0] === t).sort((a, b) => a.p.leave - b.p.leave)[0] : null;
   const nToday = ev ? ev.filter(e => e.event_date === t).length : null, nTmr = ev ? ev.filter(e => e.event_date === tm).length : null;
   const next = ev?.find(e => e.event_date === t && e.serve_time && e.serve_time.slice(0, 5) >= new Date(Date.now() + 8 * 3600e3).toISOString().slice(11, 16));
@@ -429,7 +429,8 @@ routes.events = async () => {
   clearTimeout(S.evTimer); const tick = () => { if (!location.hash.startsWith('#/events')) return; if (document.querySelector('.modal') || document.querySelector('[data-evsearch]')?.value) { S.evTimer = setTimeout(tick, 30000); return; } refresh(); };
   S.evTimer = setTimeout(tick, 60000);   // new bookings show up within a minute
   const t = today(), tm = addDays(t, 1);
-  const [rows] = await Promise.all([db.rpc('events_board', { p_from: t, p_to: addDays(t, BOARD_DAYS) }), appCfg()]);
+  const [all] = await Promise.all([db.rpc('events_board', { p_from: t, p_to: addDays(t, BOARD_DAYS) }), appCfg()]);
+  const FIN = ['done', 'closed'], rows = all.filter(e => !FIN.includes(e.status)), fin = all.filter(e => FIN.includes(e.status));
   const on = d => rows.filter(e => e.event_date === d), later = rows.filter(e => e.event_date > tm);
   const sec = (cls, title, sub, list, open, empty) => `<section class="evb-sec ${cls}"><h2>${title} <span class="evb-n">${list.length}</span><span class="evb-d">${sub}</span></h2>
     ${list.length ? list.map(e => boardCard(e, open)).join('') : `<div class="evb-empty">${empty}</div>`}</section>`;
@@ -437,7 +438,8 @@ routes.events = async () => {
   return `<div class="row"><h1>Events</h1><span class="sp"></span><button class="ghost" data-act="daySum">Events summary</button>${member('catering') ? '<a class="btn ghost" href="#/c/events">Catering list</a>' : ''}</div>
     <p class="mut small" style="margin-top:-6px">What's coming up for the whole team — updates by itself every minute. Prices and client contact details aren't shown here.</p>
     <div class="ev-tools evb-tools"><div class="evs-box"><input type="search" class="evs-in" data-evsearch="board" placeholder="Search client, ref, venue, dish…" autocomplete="off" aria-label="Search upcoming events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
-    ${sec('today', 'Today', fmtLong(t), on(t), true, 'No events today.')}
+    ${sec('today', 'Today', fmtLong(t), on(t), true, fin.length ? 'All of today\'s events are done.' : 'No events today.')}
+    ${fin.length ? `<details class="card evb-fin"><summary>Done <span class="evb-n">${fin.length}</span> <span class="small mut">moved here once marked done${member('catering') ? ' · older ones are under <a href="#/c/events/past">Catering list → Past</a>' : ''}</span></summary>${fin.map(e => boardCard(e, false)).join('')}</details>` : ''}
     ${sec('tmr', 'Tomorrow', fmtLong(tm), on(tm), true, 'No events tomorrow.')}
     <section class="evb-sec later"><h2>Upcoming <span class="evb-n">${later.length}</span><span class="evb-d">next ${BOARD_DAYS - 1} days</span></h2>
     ${later.length ? days.map(d => `<h4 class="evb-day">${esc(fmtLong(d))}</h4>${later.filter(e => e.event_date === d).map(e => boardCard(e, false)).join('')}`).join('') : '<div class="evb-empty">Nothing booked yet.</div>'}</section>`;
@@ -537,7 +539,7 @@ routes['c/events'] = async arg => {
   const opts = { cols: 'id,ref,title,kind,event_type,event_date,serve_time,pax,status,venue,client_id,sheet', order: [['event_date', tab !== 'past']] };
   if (tab === 'upcoming') opts.gte = { event_date: t }; if (tab === 'past') opts.lte = { event_date: t };
   let ev = await db.select('events', opts);
-  if (tab === 'upcoming') ev = ev.filter(e => !['cancelled', 'closed'].includes(e.status));
+  if (tab === 'upcoming') ev = ev.filter(e => !['cancelled', 'closed', 'done'].includes(e.status));   // done events move to Past
   const cids = [...new Set(ev.map(e => e.client_id).filter(Boolean))], cl = {};
   if (cids.length) (await db.select('clients', { cols: 'id,name', in: { id: cids } })).forEach(c => cl[c.id] = c);
   const MM = canBill() ? await moneyOf(ev.map(e => e.id)) : {};
@@ -561,7 +563,7 @@ async function evsIndex(src) {
   src = src || 'cat';
   if (EVS.idx[src] && Date.now() - (EVS.at[src] || 0) < 60000) return EVS.idx[src];
   if (src === 'board') {   // the team board: upcoming events only, no client phones; menus are searchable too
-    const rows = await db.rpc('events_board', { p_from: today(), p_to: addDays(today(), BOARD_DAYS) });
+    const rows = (await db.rpc('events_board', { p_from: today(), p_to: addDays(today(), BOARD_DAYS) })).filter(e => !['done', 'closed'].includes(e.status));
     EVS.idx.board = rows.map(e => ({ e, name: e.client || e.title, href: '#evb-' + e.id,
       hay: evsNorm([e.client, e.title, e.ref, e.venue, e.event_type, KIND[e.kind], fmtD(e.event_date), ...(e.menu || []).map(m => m.name)].join(' · ')) }));
     EVS.at.board = Date.now(); return EVS.idx.board;

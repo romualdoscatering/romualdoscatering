@@ -1945,3 +1945,6 @@ form .oot-staff label.chk .small{margin-left:auto}
  .li-act .li-st .chip{white-space:nowrap}
  .li-act>button.sm{padding:7px 12px;font-size:13px}
 }
+/* Events board: finished events tucked away */
+.evb-fin{margin-top:14px;padding:10px 14px}.evb-fin>summary{cursor:pointer;font-weight:600;color:var(--mut)}
+.evb-fin>*:not(summary){opacity:.75;margin-top:10px}
