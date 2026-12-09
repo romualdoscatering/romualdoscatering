@@ -7541,40 +7541,61 @@ ACT.soaPdf = async el => {
   w.document.write('<!DOCTYPE html><title>Preparing PDF…</title><body style="font:15px Montserrat,Arial,sans-serif;color:#1A2C54;display:grid;place-items:center;height:90vh;margin:0">Preparing the statement…</body>');
   try {
     const id = el.dataset.id, [ev] = await db.select('events', { eq: { id } }), client = ev.client_id ? (await db.select('clients', { eq: { id: ev.client_id } }))[0] : null;
-    const [B, [set]] = await Promise.all([billBundle(ev, client), db.select('bill_settings', {})]);
+    const [B, [set], menu] = await Promise.all([billBundle(ev, client), db.select('bill_settings', {}), db.select('event_menu', { eq: { event_id: id } })]);
     if (!B.bill) { w.close(); return toast('Create the statement first.', true); }
+    B.menu = menu;
     if (!S.logoData) S.logoData = await fetch(new URL('../assets/logo.png', location.href)).then(r => r.blob()).then(b => new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(b); })).catch(() => '');
     w.document.open(); w.document.write(soaHtml(ev, B, set || {})); w.document.close();
   } catch (e) { w.close(); throw e; }
 };
 const SOA_CSS = `@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}
-:root{--ink:#14213F;--txt:#1F2433;--lab:#4A5265;--acc:#8A5A00;--rule:#9C9479;--wine:#631B1C}
-body{font-family:Montserrat,Arial,sans-serif;color:var(--txt);font-size:9.6pt;line-height:1.42;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#ECE8DA}
-h1,h2,.who{font-family:'Playfair Display',Georgia,serif}
-.page{width:210mm;min-height:297mm;margin:0 auto;padding:11mm 13mm 9mm;background:#fff;display:flex;flex-direction:column}
+:root{--ink:#14213F;--navy:#1A2C54;--txt:#1F2433;--lab:#4A5265;--acc:#8A5A00;--gold:#E89908;--rule:#B9B197;--wine:#631B1C;--cream:#F6F2E4}
+body{font-family:Montserrat,Arial,sans-serif;color:var(--txt);font-size:9.4pt;line-height:1.42;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#ECE8DA}
+h1,.who,.big{font-family:'Playfair Display',Georgia,serif}
+.page{width:210mm;min-height:297mm;margin:0 auto;padding:11mm 13mm 8mm;background:#fff;display:flex;flex-direction:column}
 .bar{display:flex;gap:10px;justify-content:center;padding:12px;background:#F7F4EA;border-bottom:1px solid #E4DFC8}
 .bar button{font:600 13px Montserrat;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;background:#1A2C54;color:#fff}.bar button.alt{background:#fff;color:#1A2C54;border:1px solid #CFC9B0}.bar span{align-self:center;font-size:12px;color:#5B6478}
-.bill-h{display:flex;align-items:center;gap:6mm;padding-bottom:3mm;border-bottom:1pt solid var(--rule)}.bill-h img{height:17mm}.bill-h .meta{margin-left:auto}
-.tag{font-size:7pt;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:var(--acc);white-space:nowrap}
-h1{font-weight:400;font-style:italic;font-size:22pt;line-height:1.1;margin:.8mm 0 .6mm;color:var(--ink)}.who{font-size:12.5pt;color:var(--ink)}
-.meta{text-align:right;font-size:8pt;color:var(--lab);line-height:1.75;white-space:nowrap}
-.status{display:inline-block;border:.8pt solid var(--wine);color:var(--wine);border-radius:20px;padding:0 2.5mm;font-size:7pt;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
-.addr{text-align:center;font-size:8pt;color:var(--lab);margin:2mm 0 0;line-height:1.6}
-.boxes{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin:4mm 0}.boxes div{border:.9pt solid var(--ink);border-radius:2mm;padding:3mm 4mm}
-.boxes h3{margin:0 0 1.5mm;font:600 6.8pt Montserrat,Arial,sans-serif;letter-spacing:.22em;text-transform:uppercase;color:var(--acc)}
-.boxes p{margin:.6mm 0;font-size:9.4pt}.boxes b{font-weight:600;color:var(--ink)}
-h2{font-weight:600;font-size:11.5pt;margin:2mm 0 1.5mm;letter-spacing:.02em;border-bottom:.8pt solid var(--rule);padding-bottom:1mm;color:var(--ink)}
-h2 small{font-family:Montserrat,Arial,sans-serif;font-weight:600;font-size:6.5pt;letter-spacing:.24em;text-transform:uppercase;color:var(--acc);margin-left:2mm}
-.am{text-align:center;margin:2mm 0 4mm}.am h2{border:0;text-align:center;font-size:14pt;font-style:italic;font-weight:400;margin:0 0 1mm}
-.am .c{font-size:7.2pt;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--acc);margin-top:2.6mm}.am .c i{font-style:normal;color:var(--wine);letter-spacing:.06em}.am .d{font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:11pt;line-height:1.3;color:var(--ink)}
-table.bd{width:100%;border-collapse:collapse;margin-top:1mm}.bd th{font-size:6.8pt;letter-spacing:.16em;text-transform:uppercase;color:var(--lab);font-weight:600;text-align:left;border-bottom:.9pt solid var(--ink);padding:1.2mm 1.5mm}
-.bd td{padding:1.5mm;border-bottom:.6pt solid #CFC8B0;vertical-align:top}.bd .r{text-align:right;white-space:nowrap}.bd td.l{font-weight:600;color:var(--ink)}.bd td.l small{display:block;font-weight:400;color:var(--lab);font-size:7.6pt}
-.bd tfoot td{border:0;padding:1mm 1.5mm}.bd tfoot .tt td{border-top:1.4pt solid var(--ink);font-size:12pt;font-weight:700;color:var(--ink);padding-top:2mm}.bd tfoot .bal td{font-size:11pt;font-weight:700;color:var(--wine)}.bd tfoot .pd td{font-size:8.6pt;color:var(--lab)}
-.pay{margin-top:4mm;border:.8pt dashed var(--rule);border-radius:2mm;padding:2.5mm 4mm;font-size:8.6pt;white-space:pre-wrap}.pay b{color:var(--ink);font-size:7pt;letter-spacing:.18em;text-transform:uppercase;display:block;margin-bottom:.8mm}
-.foot{margin-top:auto;padding-top:5mm}.sign{display:grid;grid-template-columns:1fr 1fr;gap:14mm}.sign div{border-top:.8pt solid var(--ink);padding-top:1.2mm;font-size:7.4pt;color:var(--lab)}.sign b{display:block;color:var(--ink);font-weight:600;font-size:8.6pt}
-footer{margin-top:4mm;text-align:center;font-size:7.2pt;color:var(--lab);letter-spacing:.03em;border-top:.8pt solid var(--rule);padding-top:2mm}
-@media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{body{background:#fff}.bar{display:none}}
+.lab{font:600 6.6pt Montserrat,Arial,sans-serif;letter-spacing:.24em;text-transform:uppercase;color:var(--acc)}
+.top{display:flex;align-items:flex-start;gap:5mm;padding-bottom:3mm;border-bottom:1.2pt solid var(--navy)}.top img{height:12mm;margin-top:2mm}
+.top .t{flex:1}h1{font-weight:400;font-style:italic;font-size:21pt;line-height:1.05;margin:1mm 0 .5mm;color:var(--ink);white-space:nowrap}.who{font-size:13pt;color:var(--ink)}
+.meta{text-align:right;font-size:8pt;color:var(--lab);line-height:1.7;white-space:nowrap}.meta b{color:var(--ink);font-size:9pt}
+.status{display:inline-block;border:.8pt solid var(--wine);color:var(--wine);border-radius:20px;padding:0 2.5mm;font-size:6.6pt;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+.hero{display:grid;grid-template-columns:1fr 1fr 1.25fr;margin:4mm 0;background:var(--navy);color:#fff;border-radius:2mm;overflow:hidden}
+.hero>div{padding:3mm 4.5mm}.hero>div+div{border-left:.6pt solid rgba(255,255,255,.25)}.hero .lab{color:#E5DEB2}.hero .big{font-size:13pt;margin-top:.8mm;line-height:1.2}.hero .amt{background:var(--gold);color:var(--ink)}.hero .amt .lab{color:var(--ink)}.hero .amt .big{font-family:Montserrat,Arial,sans-serif;font-weight:700;font-size:14pt}
+.boxes{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin:0 0 4mm}.boxes>div{border-top:.9pt solid var(--ink);padding-top:2mm}
+.kv{display:grid;grid-template-columns:27mm 1fr;gap:.6mm 2mm;margin-top:1.5mm;font-size:9pt}.kv span{font-size:6.6pt;letter-spacing:.14em;text-transform:uppercase;color:var(--lab);padding-top:.6mm}.kv b{font-weight:500;color:var(--ink)}
+table.bd{width:100%;border-collapse:collapse}.bd th{font-size:6.6pt;letter-spacing:.16em;text-transform:uppercase;color:var(--lab);font-weight:600;text-align:left;border-bottom:.9pt solid var(--ink);padding:1.3mm 1.5mm}
+.bd td{padding:2mm 1.5mm;border-bottom:.6pt solid #D9D2BA;vertical-align:top}.bd .r{text-align:right;white-space:nowrap}.bd .no{width:9mm;color:var(--acc);font-weight:600}.bd td.l{font-weight:600;color:var(--ink)}.bd td.l small{display:block;font-weight:400;color:var(--lab);font-size:7.8pt;margin-top:.5mm}
+.menu{margin:3.5mm 0 0;padding:3mm 4mm;background:var(--cream);border-radius:2mm}.menu .g{display:grid;grid-template-columns:30mm 1fr;gap:.9mm 3mm;margin-top:1.6mm;font-size:9pt}.menu .g span{font-size:6.6pt;letter-spacing:.14em;text-transform:uppercase;color:var(--lab);padding-top:.7mm}.menu .g b{font-weight:500;color:var(--ink)}
+.menu .sr{margin:2mm 0 0;font-size:8.4pt;color:var(--wine)}.menu .sr b{font-weight:600}
+.tot{margin:3.5mm 0 0 auto;width:92mm;font-size:9pt}.tot div{display:flex;justify-content:space-between;padding:.9mm 0}.tot .pd{color:var(--lab);font-size:8.4pt}
+.tot .due{border-top:1.4pt solid var(--ink);margin-top:1mm;padding-top:2mm;font-weight:700;font-size:12pt;color:var(--ink)}.tot .due.paid{color:#2F6B3A}.tot .words{display:block;text-align:right;font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:9.4pt;color:var(--lab);padding-top:0}
+.pay{margin-top:4mm;border:.8pt dashed var(--rule);border-radius:2mm;padding:2.6mm 4mm;font-size:8.8pt}.pay .txt{white-space:pre-wrap;margin-top:1.2mm;color:var(--ink)}.pay .ref{margin-top:1.6mm;font-size:8pt;color:var(--lab)}
+.note{margin:3mm 0 0;font-size:8.6pt;white-space:pre-wrap}
+.foot{margin-top:auto;padding-top:7mm}.sign{display:grid;grid-template-columns:1fr 1fr;gap:16mm}.sign div{border-top:.8pt solid var(--ink);padding-top:1.2mm;font-size:7.2pt;color:var(--lab)}.sign b{display:block;color:var(--ink);font-weight:600;font-size:8.6pt}
+.thanks{text-align:center;font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:11pt;color:var(--ink);margin:5mm 0 0}
+footer{margin-top:2.5mm;text-align:center;font-size:7pt;color:var(--lab);letter-spacing:.03em;border-top:.8pt solid var(--rule);padding-top:2mm}
+@media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{html,body{background:#fff;height:297mm;overflow:hidden}.bar{display:none}.page{margin:0}}
 `;
+// Amount in words for the statement: "Twenty-One Thousand Pesos Only" (centavos as "and 50/100")
+function pesoWords(n) {
+  const o = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const t = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const h = x => (x >= 100 ? o[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : '') + (x % 100 < 20 ? o[x % 100] : t[Math.floor(x % 100 / 10)] + (x % 10 ? '-' + o[x % 10] : ''));
+  const v = Math.round(Math.abs(num(n)) * 100), p = Math.floor(v / 100), c = v % 100;
+  if (!p && !c) return 'Zero Pesos Only';
+  const parts = []; [[1e9, 'Billion'], [1e6, 'Million'], [1e3, 'Thousand'], [1, '']].reduce((r, [d, w]) => { const q = Math.floor(r / d); if (q) parts.push(h(q) + (w ? ' ' + w : '')); return r % d; }, p);
+  return (p ? parts.join(' ') + (p === 1 ? ' Peso' : ' Pesos') : '') + (c ? (p ? ' and ' : '') + c + '/100' : '') + ' Only';
+}
+const php = n => (num(n) < 0 ? '− ' : '') + 'PHP ' + Math.abs(num(n)).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Menu for the statement, by course; mains split by meat (Chicken, Beef, Fish / Seafood…) like the client's menu
+function soaMenu(menu) {
+  const CAT = { Fish: 'Fish / Seafood', Vegetables: 'Vegetables', Noodles: 'Pasta / Noodles' }, g = {}, order = [];
+  sortMenu(menu).forEach(m => { const d = S.dishById[m.dish_id], c = m.course || 'Main';
+    const k = c === 'Main' && d?.category ? (CAT[d.category] || d.category) : c === 'Salad / appetizer' ? 'Appetizer' : c;
+    if (!g[k]) { g[k] = []; order.push([k, COURSES.indexOf(c) < 0 ? 98 : COURSES.indexOf(c)]); } g[k].push(d ? d.name : m.pack_id ? (S.packs.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : m.custom_name); });
+  return order.sort((a, b) => a[1] - b[1]).map(([k]) => [k, g[k].filter(Boolean)]);
+}
 const SOA_JS = `function fit(){var p=document.getElementById('pg'),H=p.offsetWidth*297/210*.97;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.55,H/h):1;p.style.zoom=z;p.style.minHeight=(H/z)+'px';}
 window.addEventListener('beforeprint',fit);
 window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(function(){fit();setTimeout(function(){window.print()},400)})});
@@ -7582,31 +7603,38 @@ window.addEventListener('load',function(){(document.fonts?document.fonts.ready:P
 function soaHtml(ev, B, set) {
   const { bill, lines, pays, client } = B, C = billCalc(bill, lines, pays, ev.pax), s = ev.sheet || {}, live = pays.filter(p => !p.voided_at);
   const st = PAY_ST[B.money?.status || 'unpaid'][0], who = bill.bill_to || client?.name || ev.title, logo = S.logoData || new URL('../assets/logo.png', location.href).href;
-  const lf = d => fmtLong(d).replace(/^\w+, /, ''), pr = (l, v) => v ? `<p><b>${l}:</b> ${esc(v)}</p>` : '';
-  const unitTxt = (l, q) => l.unit ? ' ' + l.unit + (q === 1 ? '' : 's') : '';
-  const menuLines = lines.filter(l => (l.items || '').trim() && ev.kind === 'buffet');
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(`Statement of Account ${bill.soa_no} - ${who}`)}</title>
+  const lf = d => fmtLong(d).replace(/^\w+, /, ''), kv = (l, v) => v ? `<span>${l}</span><b>${esc(v)}</b>` : '';
+  const cat = ev.kind === 'buffet', unitTxt = (l, q) => l.unit === 'head' ? ' pax' : l.unit ? ' ' + l.unit + (q === 1 ? '' : 's') : '';
+  const due = Math.max(0, C.balance), menu = cat ? soaMenu(B.menu || []) : [], ref = ev.ref || bill.soa_no;
+  const addr = !set.bill_address || /LPS|Nacilla|Ma-a/i.test(set.bill_address) ? '13 Juna Avenue, Juna Subdivision, Davao City' : set.bill_address;   // guests are never sent to the commissary
+  const special = [s.allergy, s.special].filter(x => (x || '').trim()).join(' · ');
+  const sub = l => { if (!cat) return (l.items || '').split('\n').filter(Boolean).join(' · ');
+    return [[ev.event_type, ev.event_date ? lf(ev.event_date) : ''].filter(Boolean).join(', '), s.staff ? `Inclusive of food and service staff (${s.staff})` : ''].filter(Boolean).join(' · '); };
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(`Statement of Account - ${who} - ${ev.event_date ? lf(ev.event_date) : bill.soa_no}`)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,500&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
 ${SOA_CSS}</style></head><body>
 <div class="bar"><button onclick="window.print()">Save as PDF / Print</button><button class="alt" onclick="window.close()">Close</button><span>Choose <b>Save as PDF</b> as the destination.</span></div>
 <div class="page" id="pg">
-<div class="bill-h"><img src="${logo}" alt="Romualdo's"><div><div class="tag">Catering Services · Davao City</div><h1>Statement of Account</h1><div class="who">${esc(who)}</div></div>
-<div class="meta">No. ${esc(bill.soa_no)}<br><span class="status">${esc(st)}</span><br>Issued ${esc(lf(bill.issued))}${bill.due ? '<br>Due ' + esc(lf(bill.due)) : ''}</div></div>
-<p class="addr">${esc(set.bill_address || '')}<br>${esc(set.bill_contact || '')}</p>
-<div class="boxes"><div><h3>Bill to</h3>${pr('Name / account', who + (s.contact ? ' – ' + s.contact : ''))}${pr('Address', bill.address)}${pr('Email', s.email || client?.email)}${pr('Mobile / tel.', s.mobile || client?.phone)}</div>
-<div><h3>${ev.kind === 'buffet' ? 'Event' : 'Order'}</h3>${pr(ev.kind === 'buffet' ? 'Date of event' : ev.kind === 'tasting' ? 'Tasting date' : s.fulfil === 'Delivery' ? 'Delivery date' : 'Pick-up date', ev.event_date ? fmtLong(ev.event_date) : '')}${pr(ev.kind === 'buffet' ? 'Time of event' : ev.kind === 'tasting' ? 'Tasting time' : 'Ready by', ev.serve_time ? fmtClock(ev.serve_time) : '')}${pr(ev.kind === 'buffet' ? 'Guaranteed pax' : 'Good for', ev.pax ? ev.pax + ' pax' : '')}${pr(ev.kind === 'buffet' || ev.kind === 'tasting' ? 'Venue' : s.fulfil === 'Delivery' ? 'Deliver to' : '', ev.venue)}${pr('Reference', ev.ref)}${pr('Food notes', s.allergy)}</div></div>
-${menuLines.length ? `<div class="am"><h2>Approved Menu</h2>${menuLines.map(l => `<div class="c">${esc(l.label)}${num(l.rate) ? ` <i>(${peso(l.rate)}/${esc(l.unit || 'head')})</i>` : ''}</div>${l.items.split('\n').filter(x => x.trim()).map(x => `<div class="d">${esc(x.trim())}</div>`).join('')}`).join('')}</div>` : ''}
-<h2>Breakdown<small>Billing</small></h2>
-<table class="bd"><thead><tr><th>Description</th><th class="r">Rate</th><th class="r">Qty</th><th class="r">Amount</th></tr></thead><tbody>
-${lines.map(l => { const q = l.qty === null ? num(ev.pax) : num(l.qty); return `<tr><td class="l">${esc(l.label)}${l.items && ev.kind !== 'buffet' ? `<small>${esc(l.items.split('\n').filter(Boolean).join(' · '))}</small>` : ''}</td><td class="r">${peso(l.rate)}</td><td class="r">${fq(q)}${esc(unitTxt(l, q))}</td><td class="r">${peso(lineAmt(l, ev.pax))}</td></tr>`; }).join('')}</tbody>
-<tfoot>${C.disc ? `<tr><td colspan="3" class="r">Subtotal</td><td class="r">${peso(C.sub)}</td></tr><tr><td colspan="3" class="r">Less discount</td><td class="r">− ${peso(C.disc)}</td></tr>` : ''}
-<tr class="tt"><td colspan="3">TOTAL</td><td class="r">${peso(C.total)}</td></tr>
-${live.map(p => `<tr class="pd"><td colspan="3" class="r">Less payment received ${esc(lf(p.paid_on))} · ${esc(payMethod(p.method))}${p.ref ? ' · ' + esc(p.ref) : ''}</td><td class="r">− ${peso(p.amount)}</td></tr>`).join('')}
-${live.length ? `<tr class="bal"><td colspan="3" class="r">${C.balance > 0 ? 'BALANCE DUE' : C.balance < 0 ? 'OVERPAID' : 'FULLY PAID'}</td><td class="r">${peso(Math.abs(C.balance))}</td></tr>` : ''}</tfoot></table>
-${set.pay_info ? `<div class="pay"><b>Payment details</b>${esc(set.pay_info)}</div>` : ''}${bill.notes ? `<p style="margin:3mm 0 0;font-size:8.8pt;white-space:pre-wrap">${esc(bill.notes)}</p>` : ''}
-<div class="foot"><div class="sign"><div><b>${esc(s.contact || who)}</b>Received by · signature over printed name · date</div><div><b>${esc(S.me.full_name || "Romualdo's Catering Services")}</b>Prepared by · Romualdo's Catering Services</div></div>
-<footer>Romualdo's Catering Services · ${esc(set.bill_address || '')} · romualdos.ph</footer></div>
+<div class="top"><img src="${logo}" alt="Romualdo's"><div class="t"><div class="lab">Catering Services · Davao City</div><h1>Statement of Account</h1><div class="who">${esc(who)}</div></div>
+<div class="meta"><b>Ref. ${esc(ref)}</b><br>SOA No. ${esc(bill.soa_no)}<br>Issued ${esc(lf(bill.issued))}${bill.due ? '<br>Due ' + esc(lf(bill.due)) : ''}<br><span class="status">${esc(st)}</span></div></div>
+<div class="hero"><div><div class="lab">${cat ? 'Event date' : ev.kind === 'tasting' ? 'Tasting date' : s.fulfil === 'Delivery' ? 'Delivery date' : 'Pick-up date'}</div><div class="big">${ev.event_date ? esc(fmtD(ev.event_date)) : '—'}</div></div>
+ <div><div class="lab">${cat ? 'Guests' : 'Good for'}</div><div class="big">${ev.pax ? ev.pax + ' pax' : '—'}</div></div>
+ <div class="amt"><div class="lab">${due > 0 || !C.total ? 'Amount due' : 'Balance'}</div><div class="big">${php(due)}</div></div></div>
+<div class="boxes"><div><div class="lab">Bill to</div><div class="kv">${kv('Client', who)}${s.contact && s.contact.trim().toLowerCase() !== String(who).trim().toLowerCase() ? kv('Contact', s.contact) : ''}${kv('Mobile', s.mobile || client?.phone)}${kv('Email', s.email || client?.email)}${kv('Address', bill.address)}</div></div>
+<div><div class="lab">${cat ? 'Event' : ev.kind === 'tasting' ? 'Food tasting' : 'Order'}</div><div class="kv">${kv('Occasion', ev.event_type)}${kv(cat ? 'Serving time' : ev.kind === 'tasting' ? 'Tasting time' : 'Ready by', ev.serve_time ? fmtClock(ev.serve_time) + (ev.event_date ? ', ' + fmtD(ev.event_date) : '') : '')}${kv(cat || ev.kind === 'tasting' ? 'Venue' : s.fulfil === 'Delivery' ? 'Deliver to' : 'Pick-up', ev.venue || (s.fulfil === 'Delivery' ? '' : "Romualdo's, 13 Juna Avenue"))}</div></div></div>
+<table class="bd"><thead><tr><th>No.</th><th>Description</th><th class="r">Rate</th><th class="r">Qty</th><th class="r">Amount</th></tr></thead><tbody>
+${lines.map((l, i) => { const q = l.qty === null ? num(ev.pax) : num(l.qty), d = sub(l); return `<tr><td class="no">${String(i + 1).padStart(2, '0')}</td><td class="l">${esc(l.label)}${d ? `<small>${esc(d)}</small>` : ''}</td><td class="r">${php(l.rate)}</td><td class="r">${fq(q)}${esc(unitTxt(l, q))}</td><td class="r">${php(lineAmt(l, ev.pax))}</td></tr>`; }).join('')}</tbody></table>
+${menu.length || special ? `<div class="menu"><div class="lab">Menu</div>${menu.length ? `<div class="g">${menu.map(([k, l]) => `<span>${esc(k)}</span><b>${esc(l.join(', '))}</b>`).join('')}</div>` : ''}${special ? `<p class="sr"><b>Special request noted:</b> ${esc(special)}</p>` : ''}</div>` : ''}
+<div class="tot"><div><span>Subtotal</span><span>${php(C.sub)}</span></div>${C.disc ? `<div><span>Less discount</span><span>− ${php(C.disc)}</span></div>` : ''}
+${live.length ? live.map(p => `<div class="pd"><span>Less payment ${esc(lf(p.paid_on))} · ${esc(payMethod(p.method))}${p.ref ? ' · ' + esc(p.ref) : ''}</span><span>− ${php(p.amount)}</span></div>`).join('') : `<div class="pd"><span>Less: payments received</span><span>${php(0)}</span></div>`}
+<div class="due${C.balance <= 0 && C.total ? ' paid' : ''}"><span>${C.balance > 0 || !C.total ? 'TOTAL AMOUNT DUE' : C.balance < 0 ? 'OVERPAID' : 'FULLY PAID'}</span><span>${php(Math.abs(C.balance))}</span></div>
+${C.balance > 0 ? `<div class="words">${esc(pesoWords(C.balance))}</div>` : ''}</div>
+${set.pay_info ? `<div class="pay"><div class="lab">Payment details</div><div class="txt">${esc(set.pay_info)}</div><div class="ref">Please send proof of payment${set.bill_contact ? ' to ' + esc(set.bill_contact) : ''}, with reference <b>${esc(ref)}</b>.</div></div>` : ''}
+${bill.notes ? `<p class="note">${esc(bill.notes)}</p>` : ''}
+<div class="foot"><div class="sign"><div><b>${esc(s.contact || who)}</b>Received by · Signature over printed name · Date</div><div><b>Romualdo's Catering Services</b>Authorized signature</div></div>
+<p class="thanks">Thank you for choosing Romualdo's.</p>
+<footer>Romualdo's Catering Services · ${esc(addr)} · ${set.bill_contact ? esc(set.bill_contact) + ' · ' : ''}romualdos.ph</footer></div>
 </div><script>
 ${SOA_JS}<\/script></body></html>`;
 }
