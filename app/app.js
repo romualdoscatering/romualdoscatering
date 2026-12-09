@@ -437,7 +437,7 @@ routes.events = async () => {
   const days = [...new Set(later.map(e => e.event_date))];
   return `<div class="row"><h1>Events</h1><span class="sp"></span><button class="ghost" data-act="daySum">Events summary</button>${member('catering') ? '<a class="btn ghost" href="#/c/events">Catering list</a>' : ''}</div>
     <p class="mut small" style="margin-top:-6px">What's coming up for the whole team — updates by itself every minute. Prices and client contact details aren't shown here.</p>
-    <div class="ev-tools evb-tools"><div class="evs-box"><input type="search" class="evs-in" data-evsearch="board" placeholder="Search client, ref, venue, dish…" autocomplete="off" aria-label="Search upcoming events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
+    <div class="ev-tools evb-tools"><div class="evs-box"><input type="search" class="evs-in" data-evsearch="board" placeholder="Search client, date (dec 20), venue, dish…" autocomplete="off" aria-label="Search upcoming events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
     ${sec('today', 'Today', fmtLong(t), on(t), true, fin.length ? 'All of today\'s events are done.' : 'No events today.')}
     ${fin.length ? `<details class="card evb-fin"><summary>Done <span class="evb-n">${fin.length}</span> <span class="small mut">moved here once marked done${member('catering') ? ' · older ones are under <a href="#/c/events/past">Catering list → Past</a>' : ''}</span></summary>${fin.map(e => boardCard(e, false)).join('')}</details>` : ''}
     ${sec('tmr', 'Tomorrow', fmtLong(tm), on(tm), true, 'No events tomorrow.')}
@@ -548,7 +548,7 @@ routes['c/events'] = async arg => {
   return `<div class="row"><h1>Events</h1><span class="sp"></span><button class="ghost" data-act="daySum">Events summary</button>${can('catering', 'event_specialist', 'manager') ? '<a class="btn pri" href="#/c/event-new">＋ New event</a>' : ''}</div>
    ${dups.length ? `<a class="hw-inbox" href="#/c/duplicates"><b>${dups.length}</b><span>possible duplicate event${dups.length > 1 ? 's' : ''} (same client, same day)</span><em>Review →</em></a>` : ''}
    <div class="ev-tools"><div class="seg">${tabs.map(([k, l]) => `<a href="#/c/events/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
-     <div class="evs-box"><input type="search" class="evs-in" data-evsearch placeholder="Search client, ref, venue, phone…" autocomplete="off" aria-label="Search events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
+     <div class="evs-box"><input type="search" class="evs-in" data-evsearch placeholder="Search client, date (dec 20), ref, venue…" autocomplete="off" aria-label="Search events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
    ${ev.length ? (tab === 'upcoming' ? [['Today', ev.filter(e => e.event_date === t)], ['Tomorrow', ev.filter(e => e.event_date === addDays(t, 1))], ['Upcoming', ev.filter(e => e.event_date > addDays(t, 1))]] : [['', ev]])
       .filter(([h, g]) => g.length || h === 'Today').map(([h, g]) => `${h ? `<h2 class="ev-grp">${h} <span class="evb-n">${g.length}</span></h2>` : ''}${g.length ? `<div class="list">${g.map(e => `<a class="li" href="#/c/event/${e.id}"><div class="li-date"><b>${esc(fmtD(e.event_date).split(',')[0])}</b><span>${esc(fmtD(e.event_date).split(',').slice(1).join(','))}</span></div>
       <div class="li-main"><b>${esc(evClient(e, cl[e.client_id]))}</b><span class="mut small">${evSub(e, cl[e.client_id]) ? esc(evSub(e, cl[e.client_id])) + ' · ' : ''}${esc(e.ref)} · ${KIND[e.kind]}${e.pax ? ' · ' + e.pax + ' guests' : ''}${e.serve_time ? ' · ' + fmtClock(e.serve_time) : ''}${e.venue ? ' · ' + esc(e.venue) : ''}</span></div>
@@ -576,12 +576,30 @@ async function evsIndex(src) {
     return { e, name, href: '#/c/event/' + e.id, hay: evsNorm([name, e.title, e.ref, e.venue, e.event_type, sh.contact, phone, phone.replace(/\D/g, ''), KIND[e.kind], fmtD(e.event_date)].join(' · ')) }; });
   EVS.at.cat = Date.now(); return (EVS.idx.cat = EVS.list);
 }
+// Dates in the search: "dec 20", "december 20", "20 dec", "12/20", "2026-12-20", "today", "tomorrow", or a month alone ("december")
+const EVS_MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const EVS_MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+function evsDate(q) {
+  const p2 = n => String(n).padStart(2, '0'), mon = m => EVS_MON.indexOf(m.slice(0, 3)) + 1;
+  const md = (m, d, y) => { if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null; const k = p2(m) + '-' + p2(d); y = y && String(y).length === 2 ? '20' + y : y; return y ? (x => x === `${y}-${k}`) : (x => x.slice(5) === k); };
+  const R = [
+    [/\b(today|tomorrow|yesterday)\b/, m => { const d = addDays(today(), { today: 0, tomorrow: 1, yesterday: -1 }[m[1]]); return x => x === d; }],
+    [/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, m => md(+m[2], +m[3], m[1])],
+    [new RegExp('\\b' + EVS_MONTH + '\\.?\\s*(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b'), m => md(mon(m[1]), +m[2], m[3])],
+    [new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+' + EVS_MONTH + '\\b(?:,?\\s+(\\d{4}))?'), m => md(mon(m[2]), +m[1], m[3])],
+    [/\b(\d{1,2})[\/.](\d{1,2})(?:[\/.](\d{2}|\d{4}))?\b/, m => md(+m[1], +m[2], m[3])],
+    [new RegExp('^' + EVS_MONTH + '$|^' + EVS_MONTH + '\\s+(\\d{4})$'), m => { const k = p2(mon(m[1] || m[2])); return m[3] ? (x => x.slice(0, 7) === m[3] + '-' + k) : (x => x.slice(5, 7) === k); }],
+  ];
+  for (const [re, f] of R) { const m = q.match(re); if (m) { const test = f(m); if (test) return { test, rest: (q.slice(0, m.index) + ' ' + q.slice(m.index + m[0].length)).trim() }; } }
+  return null;
+}
 function evsFind(q, src) {
-  const words = evsNorm(q).split(/\s+/).filter(Boolean); if (!words.length) return [];
+  q = evsNorm(q).trim(); if (!q) return [];
+  const dt = evsDate(q), words = (dt ? dt.rest : q).split(/\s+/).filter(Boolean);
   const t = today();
-  return (EVS.idx[src || 'cat'] || []).filter(x => words.every(w => x.hay.includes(w.replace(/^0/, '')) || x.hay.includes(w)))
-    .map(x => { const n = evsNorm(x.name); const score = (n.startsWith(words[0]) ? 0 : n.split(/\s+/).some(p => p.startsWith(words[0])) ? 1 : 2) * 1e9 + Math.abs(Date.parse(x.e.event_date) - Date.parse(t)) / 864e5 + (x.e.event_date < t ? 1e5 : 0); return { ...x, score }; })
-    .sort((a, b) => a.score - b.score).slice(0, 8);
+  return (EVS.idx[src || 'cat'] || []).filter(x => (!dt || dt.test(x.e.event_date)) && words.every(w => x.hay.includes(w.replace(/^0/, '')) || x.hay.includes(w)))
+    .map(x => { const n = evsNorm(x.name); const score = (dt || !words.length ? 0 : n.startsWith(words[0]) ? 0 : n.split(/\s+/).some(p => p.startsWith(words[0])) ? 1 : 2) * 1e9 + Math.abs(Date.parse(x.e.event_date) - Date.parse(t)) / 864e5 + (x.e.event_date < t ? 1e5 : 0); return { ...x, score }; })
+    .sort((a, b) => dt ? (a.e.event_date.localeCompare(b.e.event_date) || String(a.e.serve_time || '').localeCompare(String(b.e.serve_time || ''))) : a.score - b.score).slice(0, dt ? 30 : 8);
 }
 const evsMark = (txt, q) => { let h = esc(txt); evsNorm(q).split(/\s+/).filter(w => w.length > 1).forEach(w => { const i = evsNorm(txt).indexOf(w); if (i >= 0 && evsNorm(txt).length === txt.length) h = esc(txt.slice(0, i)) + '<mark>' + esc(txt.slice(i, i + w.length)) + '</mark>' + esc(txt.slice(i + w.length)); }); return h; };
 function evsShow(inp) {
