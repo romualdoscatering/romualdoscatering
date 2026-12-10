@@ -7120,7 +7120,7 @@ async function pokesSeen(list) {
 // "done / replied" on pokes I sent, since I last looked at Sent
 function pokeNews(sent) {
   const out = [];
-  for (const p of sent || []) if (!p.cancelled_at) for (const r of p.recipients || [])
+  for (const p of sent || []) if (!p.cancelled_at && !p.auto) for (const r of p.recipients || [])
     if (r.done_at && r.done_at > (p.sender_seen_at || p.created_at)) out.push({ p, r });
   return out.sort((a, b) => b.r.done_at.localeCompare(a.r.done_at));
 }
@@ -7143,7 +7143,7 @@ routes.pokes = async arg => {
   const doneL = d.inbox.filter(p => p.done_at || p.cancelled_at).sort((a, b) => String(b.done_at || b.cancelled_at).localeCompare(String(a.done_at || a.cancelled_at)));
   // Messages = notes from a person; Updates = bookings, reminders and other automatic notices
   const open = d.inbox.filter(p => !p.done_at && !p.cancelled_at);
-  const lists = { in: open.filter(p => !pokeIsAuto(p)), auto: open.filter(pokeIsAuto), done: doneL, sent: d.sent, all: d.all || [] }, nOpen = lists[tab === 'auto' ? 'auto' : 'in'].length;
+  const lists = { in: open.filter(p => !pokeIsAuto(p)), auto: open.filter(pokeIsAuto), done: doneL, sent: d.sent.filter(p => !p.auto), all: d.all || [] }, nOpen = lists[tab === 'auto' ? 'auto' : 'in'].length;
   if ((tab === 'in' || tab === 'auto') && !compose) setTimeout(() => pokesSeen(lists[tab]), 800);
   if (compose) setTimeout(() => { const f = $('form[data-form="sendPoke"]'); if (f) pkSummary(f); }, 0);
   const nNews = pokeNews(d.sent).length;
