@@ -8,7 +8,7 @@ const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; }
 const peso = n => (num(n) < 0 ? '−' : '') + '₱' + Math.abs(num(n)).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fq = n => (Math.round(num(n) * 1000) / 1000).toLocaleString('en-PH', { maximumFractionDigits: 3 });
 const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);   // Manila date
-const fmtD = s => s ? new Date(s.slice(0, 10) + 'T00:00').toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '';
+const fmtD = s => s ? new Date(s.slice(0, 10) + 'T00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '';
 const fmtT = s => s ? new Date(s).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const fmtClock = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const opt = (v, l, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(l)}</option>`;
@@ -466,7 +466,7 @@ routes['c/after'] = async id => {
   evs = evs.filter(e => !['inquiry', 'draft', 'cancelled', 'for_client_approval'].includes(e.status));
   const done = Object.fromEntries(checks.map(c => [c.event_id, c])), nm = await evClientNames(evs);
   const card = e => { const c = done[e.id], future = e.event_date > t;
-    return `<a class="ac-row${c ? ' ok' : future ? '' : ' need'}" href="#/c/after/${e.id}"><div class="ac-d"><b>${new Date(e.event_date + 'T00:00:00+08:00').toLocaleDateString('en-PH', { day: 'numeric' })}</b><span>${new Date(e.event_date + 'T00:00:00+08:00').toLocaleDateString('en-PH', { month: 'short' })}</span></div>
+    return `<a class="ac-row${c ? ' ok' : future ? '' : ' need'}" href="#/c/after/${e.id}"><div class="ac-d"><b>${new Date(e.event_date + 'T00:00:00+08:00').toLocaleDateString('en-US', { day: 'numeric' })}</b><span>${new Date(e.event_date + 'T00:00:00+08:00').toLocaleDateString('en-US', { month: 'short' })}</span></div>
       <div class="ac-m"><b>${esc(nm(e))}</b><span>${[e.serve_time ? fmtHM(atMnl(e.event_date, e.serve_time.slice(0, 5))) : '', e.venue, e.pax ? e.pax + ' guests' : ''].filter(Boolean).map(esc).join(' · ')}</span></div>
       <span class="ac-s">${c ? `Done${c.served_pax != null ? ' · ' + c.served_pax + ' served' : ''}` : future ? 'Tomorrow' : 'Fill in'}</span></a>`; };
   const need = evs.filter(e => !done[e.id] && e.event_date <= t), rest = evs.filter(e => done[e.id] || e.event_date > t);
@@ -671,7 +671,7 @@ FORMS.newEvent = async f => {
 
 /* ================= who changed an event, live refresh, no silent overwrites (same as /ops Event sheets) ================= */
 const whenFull = t => t ? new Date(t).toLocaleString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-const clockOf = t => new Date(t || Date.now()).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+const clockOf = t => new Date(t || Date.now()).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const NAMES = {};
 async function namesOf(ids) {
   const want = [...new Set(ids.filter(x => x && !(x in NAMES)))];
@@ -887,7 +887,7 @@ const SHEET_KEYS = ['contact', 'mobile', 'email', 'source', 'call', 'pull', 'coo
 /* ================= EVENT SHEET (1-page PDF for the kitchen and the client — same layout as /ops) ================= */
 const SHEET_ST = { inquiry: 'Inquiry', draft: 'Draft', for_client_approval: 'For client approval', confirmed: 'Approved by client', in_prep: 'Approved by client', done: 'Approved by client', closed: 'Approved by client', cancelled: 'Cancelled' };
 const DRINK_RE = /\b(water|juice|soda|soft ?drinks?|coke|sprite|royal|pepsi|7.?up|mountain dew|iced tea|tea|coffee|lemonade|drinks?|beverages?|c2|zesto|milk ?tea|shakes?|calamansi)\b/i;
-const fmtLong = s => s ? new Date(s.slice(0, 10) + 'T00:00').toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : '';
+const fmtLong = s => s ? new Date(s.slice(0, 10) + 'T00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : '';
 function sheetFields(ev, client) {
   const s = ev.sheet || {}, cat = ev.kind === 'buffet', v = k => esc(s[k] ?? '');
   const inp = (k, l, ph = '', t = 'text') => `<label>${l}<input name="${k}" type="${t}" value="${v(k)}" placeholder="${esc(ph)}"></label>`;
@@ -922,7 +922,7 @@ function sheetHtml(ev, menuRows, client, money) {
   const times = cat ? [['Call time', d.call], ['Serving', ev.serve_time], ['Pull-out', d.pull]].filter(x => x[1]) : [];
   const setup = cat ? [['Motif / theme', d.motif], ['Table setup', d.setup], ['Service staff', d.staff], ['Equipment', d.equip]] : [];
   const notes = [['Allergies & dietary', d.allergy], ['Special requests', d.special]];
-  const issued = new Date().toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
+  const issued = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   const menuHtml = !menuRows.length ? '' : cat
     ? `<div class="menu"><h2>The Menu</h2>${courses.map(([c, l]) => `<div class="c">${esc(c === 'Main' ? (l.length > 1 ? 'Main dishes' : 'Main dish') : c)}</div>${l.map(m => `<div class="d">${esc(name(m))}</div>${m.note ? `<div class="n">${esc(m.note)}</div>` : ''}`).join('')}`).join('')}</div>`
     : `<div class="menu" style="text-align:left"><h2>The Order</h2><table class="items"><thead><tr><th>Item</th><th class="q">Qty</th></tr></thead><tbody>${[['main', k === 'packs' ? 'Meal packs' : k === 'tasting' ? 'Tasting portions' : 'Trays'], ['drink', 'Drinks'], ['addon', 'Add-ons']].filter(([t]) => grp(t).length).map(([t, h]) => `<tr><td colspan="2" class="gh">${h} · ${fq(sum(t))}</td></tr>` + grp(t).map(l => `<tr><td><div class="d">${esc(l.n)}</div>${l.note ? `<div class="n">${esc(l.note)}</div>` : ''}</td><td class="q">${fq(l.q)}</td></tr>`).join('')).join('')}</tbody></table></div>`;
@@ -934,7 +934,7 @@ function sheetHtml(ev, menuRows, client, money) {
 :root{--ink:#14213F;--txt:#1F2433;--lab:#4A5265;--acc:#8A5A00;--rule:#9C9479;--wine:#631B1C}
 body{font-family:Montserrat,Arial,sans-serif;color:var(--txt);font-size:9.6pt;line-height:1.42;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#ECE8DA}
 h1,h2,.who,.hero b,.times b,.menu .d,.items .d{font-family:'Playfair Display',Georgia,serif}
-.page{width:210mm;min-height:297mm;margin:0 auto;padding:11mm 13mm 9mm;background:#fff;display:flex;flex-direction:column}
+.page{width:210mm;min-height:279mm;margin:0 auto;padding:11mm 13mm 9mm;background:#fff;display:flex;flex-direction:column}
 .bar{display:flex;gap:10px;justify-content:center;padding:12px;background:#F7F4EA;border-bottom:1px solid #E4DFC8}
 .bar button{font:600 13px Montserrat;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;background:#1A2C54;color:#fff}.bar button.alt{background:#fff;color:#1A2C54;border:1px solid #CFC9B0}.bar span{align-self:center;font-size:12px;color:#5B6478}
 header{display:flex;align-items:center;gap:6mm;padding-bottom:3.5mm;border-bottom:1pt solid var(--rule)}header img{height:17mm}
@@ -962,7 +962,7 @@ section{margin:0 0 3.5mm}table.kv{width:100%;border-collapse:collapse}
 .foot{margin-top:auto;padding-top:4mm}.ack{font-size:8pt;color:var(--lab);text-align:center;margin:0 0 7mm}
 .sign{display:grid;grid-template-columns:1fr 1fr;gap:14mm}.sign div{border-top:.8pt solid var(--ink);padding-top:1.2mm;font-size:7.4pt;color:var(--lab)}.sign b{display:block;color:var(--ink);font-weight:600;font-size:8.6pt}
 footer{margin-top:4mm;text-align:center;font-size:7.2pt;color:var(--lab);letter-spacing:.03em;border-top:.8pt solid var(--rule);padding-top:2mm}
-@media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{html,body{background:#fff;height:297mm;overflow:hidden}.bar{display:none}.page{margin:0;break-after:avoid;page-break-after:avoid}}
+@media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{html,body{background:#fff}.bar{display:none}.page{margin:0;break-after:avoid;page-break-after:avoid;max-height:279mm;overflow:hidden}}
 </style></head><body>
 <div class="bar"><button onclick="window.print()">Save as PDF / Print</button><button class="alt" onclick="window.close()">Close</button><span>Choose <b>Save as PDF</b> as the destination.</span></div>
 <div class="page" id="pg">
@@ -981,7 +981,7 @@ ${notes.some(x => x[1]) ? `<section><h2>Notes<small>Please note</small></h2><tab
 <div class="sign"><div><b>${esc(who)}</b>Client signature over printed name · Date</div><div><b>${esc(d.preparedBy || S.me.full_name || "Romualdo's Catering Services")}</b>Prepared by · Romualdo's Catering Services</div></div>
 <footer>${esc(contactLine())}</footer></div>
 </div><script>
-function fit(){var p=document.getElementById('pg'),H=p.offsetWidth*297/210*.97;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.55,H/h):1;p.style.zoom=z;p.style.minHeight=(H/z)+'px';}
+function fit(){var p=document.getElementById('pg'),H=p.offsetWidth*279/210*.97;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.55,H/h):1;p.style.zoom=z;p.style.minHeight=(H/z)+'px';}
 window.addEventListener('beforeprint',fit);
 window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(function(){fit();setTimeout(function(){window.print()},400)})});
 <\/script></body></html>`;
@@ -1194,7 +1194,7 @@ function kitchenDoc(title, sheets) {
 :root{--ink:#14213F;--txt:#1F2433;--lab:#4A5265;--acc:#8A5A00;--rule:#9C9479;--wine:#631B1C}
 body{font-family:Montserrat,Arial,sans-serif;color:var(--txt);font-size:9.6pt;line-height:1.42;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#ECE8DA}
 h1,h2,.who,.hero b,.times b,.items .d{font-family:'Playfair Display',Georgia,serif}
-.page{width:210mm;min-height:297mm;margin:0 auto;padding:11mm 13mm 9mm;background:#fff;display:flex;flex-direction:column}.page+.page{break-before:page}
+.page{width:210mm;min-height:279mm;margin:0 auto;padding:11mm 13mm 9mm;background:#fff;display:flex;flex-direction:column}.page+.page{break-before:page}
 .bar{display:flex;gap:10px;justify-content:center;padding:12px;background:#F7F4EA;border-bottom:1px solid #E4DFC8}
 .bar button{font:600 13px Montserrat;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;background:#1A2C54;color:#fff}.bar button.alt{background:#fff;color:#1A2C54;border:1px solid #CFC9B0}
 header{display:flex;align-items:center;gap:6mm;padding-bottom:3.5mm;border-bottom:1pt solid var(--rule)}header img{height:17mm}
@@ -1225,7 +1225,7 @@ table.kv{width:100%;border-collapse:collapse}.kv th{width:31mm;text-align:left;v
 footer{margin-top:4mm;text-align:center;font-size:7pt;color:var(--lab);border-top:.8pt solid var(--rule);padding-top:2mm}
 footer{margin-top:auto}@media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{body{background:#fff}.bar{display:none}}
 </style></head><body><div class="bar"><button onclick="window.print()">Save as PDF / Print</button><button class="alt" onclick="window.close()">Close</button></div>${sheets.join('')}
-<script>function fit(){document.querySelectorAll('.page').forEach(function(p){var H=p.offsetWidth*297/210;p.style.zoom=1;p.style.minHeight='0';var L=H*.98,h=p.scrollHeight,z=h>L?Math.max(.5,L/h):1;p.style.zoom=z;p.style.minHeight=(L/z)+'px';})}
+<script>function fit(){document.querySelectorAll('.page').forEach(function(p){var H=p.offsetWidth*279/210;p.style.zoom=1;p.style.minHeight='0';var L=H*.98,h=p.scrollHeight,z=h>L?Math.max(.5,L/h):1;p.style.zoom=z;p.style.minHeight=(L/z)+'px';})}
 window.addEventListener('beforeprint',fit);window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(function(){fit();setTimeout(function(){window.print()},400)})})<\/script></body></html>`;
 }
 async function kitchenOpen(label, ids) {
@@ -1325,7 +1325,7 @@ function sumDoc(rows, from, to, withMenu) {
 <style>*{box-sizing:border-box}body{margin:0;background:#ECE8DA;font-family:Montserrat,Arial,sans-serif;color:#1F2433;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .bar{display:flex;gap:10px;justify-content:center;padding:12px;background:#F7F4EA;border-bottom:1px solid #E4DFC8}.bar button{font:600 13px Montserrat;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;background:#1A2C54;color:#fff}.bar button.alt{background:#fff;color:#1A2C54;border:1px solid #CFC9B0}
 .hint{text-align:center;font-size:12px;color:#4A5265;margin:8px 12px 0}
-.sheet{width:210mm;min-height:297mm;margin:14px auto 24px;background:#fff;padding:12mm 12mm 10mm;box-shadow:0 2px 14px rgba(0,0,0,.12);transform-origin:top left}
+.sheet{width:210mm;min-height:279mm;margin:14px auto 24px;background:#fff;padding:12mm 12mm 10mm;box-shadow:0 2px 14px rgba(0,0,0,.12);transform-origin:top left}
 .evs{display:grid;grid-template-columns:1fr 1fr;gap:0 6mm;align-items:start}.evs .ev{margin:0 0 8px}
 header{border-bottom:2px solid #1A2C54;padding-bottom:10px}header img{height:30px;display:block;margin-bottom:8px}
 .tag{font-size:10px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:#631B1C}h1{font-family:'Playfair Display',Georgia,serif;font-weight:400;font-style:italic;font-size:25px;margin:2px 0 0;color:#14213F;line-height:1.15}
@@ -1347,7 +1347,7 @@ footer{text-align:center;font-size:10.5px;color:#4A5265;border-top:1px solid #9C
 <div class="sheet"><header><img src="${logo}" alt="Romualdo's"><div><div class="tag">Events summary · Internal</div><h1>${esc(title)}</h1><div class="cnt">${rows.length} booking${rows.length > 1 ? 's' : ''}</div></div></header>
 ${sumGroups(rows).map(([d, list]) => `${from !== to ? `<h2>${esc(fmtLong(d))}</h2>` : ''}<div class="evs${list.length < 2 ? ' one' : ''}">${list.map(card).join('')}</div>`).join('')}
 <footer>Details and kitchen sheets in the staff app · romualdos.ph/app</footer></div>
-<script>function fit(){var p=document.querySelector('.sheet');p.style.zoom=1;p.style.minHeight='';var H=p.offsetWidth*297/210,L=H*.98,h=p.scrollHeight;var z=h>L?Math.max(.62,L/h):1;p.style.zoom=z;p.style.minHeight=(Math.ceil(h*z/L)*L/z)+'px';
+<script>function fit(){var p=document.querySelector('.sheet');p.style.zoom=1;p.style.minHeight='';var H=p.offsetWidth*279/210,L=H*.98,h=p.scrollHeight;var z=h>L?Math.max(.62,L/h):1;p.style.zoom=z;p.style.minHeight=(Math.ceil(h*z/L)*L/z)+'px';
 var vw=document.documentElement.clientWidth;document.body.classList.toggle('narrow',vw<p.offsetWidth*z+20);}
 window.addEventListener('beforeprint',function(){document.body.classList.remove('narrow');fit()});window.addEventListener('resize',fit);
 window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(fit)})<\/script></body></html>`;
@@ -1641,7 +1641,7 @@ body.pp{font-size:11.5px}.pp .page{width:192mm;max-width:none;margin:0;padding:0
 <div class="bar"><span>Tap an item to tick it off</span><span class="sp"></span><button onclick="window.print()">Print / PDF</button><button class="alt" onclick="window.close()">Close</button></div>
 <div class="page" id="pg">
 <header><img src="${logo}" alt="Romualdo's"><div class="hd"><div class="tag">${p.ws === 'restaurant' ? 'Restaurant' : 'Catering'} · Purchasing</div><h1>Purchase List</h1></div>
-<div class="meta"><b>${esc(p.pr_no)}</b><span class="st">${esc(PR_STATUS[p.status] || p.status)}</span><br>${rows.length} items · printed ${esc(new Date().toLocaleDateString('en-PH', { month: 'short', day: 'numeric' }))}</div></header>
+<div class="meta"><b>${esc(p.pr_no)}</b><span class="st">${esc(PR_STATUS[p.status] || p.status)}</span><br>${rows.length} items · printed ${esc(new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))}</div></header>
 <div class="info">${info.map(([l, v]) => `<div><span>${l}</span><b class="${v === 'Urgent' ? 'urg' : l === 'Est. total' ? 'tot' : ''}">${esc(v)}</b></div>`).join('')}</div>
 ${multi ? `<div class="evs">${evs.map(e => `<div>${tag(e.key)}<span>${esc(e.ref)} · ${esc(e.title)}<small>${esc([e.date ? fmtD(e.date) : '', e.pax].filter(Boolean).join(' · '))}</small></span></div>`).join('')}</div>` : ''}
 ${rows.length ? `<div class="cols">${body}</div>` : '<p>No items on this request yet.</p>'}
@@ -2561,7 +2561,7 @@ ACT.recipeCard = el => {
    <h1>${esc(d.name)}</h1><div class="m">${esc(d.category)} · ${esc(d.course)} · for ${amt}</div>
    <h2>Ingredients</h2><table>${rows.map(x => `<tr><td>${esc(itemName(x.id))}</td><td class="n">${fq(+x.qty.toFixed(3))} ${esc(itemUnit(x.id))}</td></tr>`).join('')}</table>
    ${method.trim() ? `<h2>Method</h2><div class="pre">${esc(method)}</div>` : ''}
-   <div class="c"><span>Ingredient cost ${peso(cost)}</span>${price ? `<span>Price ${peso(price)}</span><span>Food cost ${(cost / price * 100).toFixed(1)}%</span>` : ''}<span>Printed ${esc(new Date().toLocaleDateString('en-PH'))}</span></div></body></html>`);
+   <div class="c"><span>Ingredient cost ${peso(cost)}</span>${price ? `<span>Price ${peso(price)}</span><span>Food cost ${(cost / price * 100).toFixed(1)}%</span>` : ''}<span>Printed ${esc(new Date().toLocaleDateString('en-US'))}</span></div></body></html>`);
   w.document.close();
 };
 // The recipe row is made the first time something is added — no separate "Start recipe" step
@@ -2926,7 +2926,7 @@ async function kSetAside() {
 function k86Html(rows, last, who, d) {
   const out = rows.filter(r => kEnd(r) <= 0), low = rows.filter(r => kEnd(r) > 0 && kEnd(r) < num(r.min_level)).sort((a, b) => kEnd(a) - kEnd(b));
   const tile = (r, isOut) => `<div class="k86t ${isOut ? 'out' : 'low'}"><span class="k86n">${esc(r.name)}</span><span class="k86v">${isOut ? '86' : fq(kEnd(r))}<small>${isOut ? 'out' : 'left'}</small></span></div>`;
-  const when = last ? `${fmtD(last.count_date)}${last.saved_at && last.count_date === d ? ', ' + new Date(last.saved_at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : ''}` : '';
+  const when = last ? `${fmtD(last.count_date)}${last.saved_at && last.count_date === d ? ', ' + new Date(last.saved_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''}` : '';
   clearTimeout(S.k86Timer); S.k86Timer = setTimeout(() => { if (location.hash === '#/r/kitchen' || location.hash.startsWith('#/r/kitchen/board') || (!kCounts() && location.hash.startsWith('#/r/kitchen'))) refresh(); }, 60000);
   return `<div class="k86sum"><span class="k86c out"><b>${out.length}</b> out</span><span class="k86c low"><b>${low.length}</b> running low</span><span class="k86c ok"><b>${rows.length - out.length - low.length}</b> OK</span></div>
    <p class="small mut k86when">Stockist's count${when ? ` · ${esc(when)}` : ''}${who ? ` · ${esc(who)}` : ''}${last && d !== last.count_date ? ' · plus today\'s POS sales' : ''} · updates every minute</p>
@@ -3609,7 +3609,7 @@ ACT.kSlip = () => { try { localStorage.setItem('rom-kslip', kSlipOn() ? '0' : '1
 function posTicket(o, lines, tag) {   // one slip per station (hot kitchen first, then drinks & desserts), on one print
   const stOf = l => POS.menu.find(m => m.dish_id === l.dish_id)?.station || 'kitchen';
   if (lines.length && kSlipOn()) posPrint(['kitchen', 'bar'].map(stn => lines.filter(l => stOf(l) === stn)).filter(g => g.length).map((g, i) => `${i ? '<div style="page-break-before:always"></div>' : ''}
-    <h2>${tag ? tag + ' · ' : ''}${stOf(g[0]) === 'bar' ? 'DRINKS & DESSERTS' : 'KITCHEN'} · ${o.table_no ? 'Table ' + esc(o.table_no) : KIND_L[o.kind]}</h2><p>Order #${o.order_no} · ${new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })} · ${esc(who())}</p><hr>
+    <h2>${tag ? tag + ' · ' : ''}${stOf(g[0]) === 'bar' ? 'DRINKS & DESSERTS' : 'KITCHEN'} · ${o.table_no ? 'Table ' + esc(o.table_no) : KIND_L[o.kind]}</h2><p>Order #${o.order_no} · ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ${esc(who())}</p><hr>
     ${g.map(l => `<div class="tk"><b>${fq(l.qty)} × ${esc(l.name)}</b>${l.note ? `<div>→ ${esc(l.note)}</div>` : ''}</div>`).join('')}`).join(''));
 }
 ACT.posSend = async () => {
@@ -3722,7 +3722,7 @@ async function kLoad() { const b = await db.rpc('kitchen_board', { p_recent: 45 
 function kTicket(t, i) {
   const m = kMin(t.sent_at), tone = kTone(m);
   return `<div class="kd ${tone}${t.addon ? ' add' : ''}${i === 0 ? ' first' : ''}" data-kt="${esc(kKey(t))}">
-    <div class="kd-q"><b>${i + 1}</b><span>${i === 0 ? 'NEXT UP' : kOrd(i + 1).toUpperCase()}</span><span class="sp"></span><span>Sent ${new Date(t.sent_at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}</span></div>
+    <div class="kd-q"><b>${i + 1}</b><span>${i === 0 ? 'NEXT UP' : kOrd(i + 1).toUpperCase()}</span><span class="sp"></span><span>Sent ${new Date(t.sent_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span></div>
     <div class="kd-h"><b>${kWho(t)}</b>${t.addon ? '<span class="kd-tag">ADD-ON</span>' : ''}${t.kind !== 'dine_in' ? `<span class="kd-tag ko">${KIND_L[t.kind].toUpperCase()}</span>` : ''}${(!kStation() || kStation() === 'all') && t.station === 'bar' ? '<span class="kd-tag br">DRINKS & DESSERTS</span>' : ''}
       <span class="sp"></span><span class="kd-age" data-since="${esc(t.sent_at)}">${kClock(t.sent_at)}</span></div>
     <div class="kd-m">Order #${t.order_no}${t.by ? ' · ' + esc(t.by) : ''}${t.kind === 'dine_in' && t.pax ? ` · ${t.pax} guest${t.pax > 1 ? 's' : ''}` : ''}</div>
@@ -3743,7 +3743,7 @@ function kdsHtml() {
   return `<div class="kds">
    <div class="kds-bar"><b class="kds-t">${all ? 'All stations' : STATION[st]}</b><button type="button" class="kb" data-act="kdsSwitch">Switch</button><span class="kds-c"><b>${cooking.length}</b> cooking</span><span class="kds-c rd"><b>${ready.length}</b> ready</span><span class="kds-leg"><i class="fresh"></i>under ${kTimes().warn} min<i class="warn"></i>${kTimes().warn}–${kTimes().late}<i class="late"></i>${kTimes().late}+ min</span>${isAdmin() || can('restaurant', 'manager', 'head_chef') ? '<button type="button" class="kb" data-act="kdsTimes">Times</button><button type="button" class="kb" data-act="kdsSections">Stations</button>' : ''}
     ${KDS.err ? '<span class="kds-off">Connection lost, retrying…</span>' : ''}<span class="sp"></span>
-    <span class="kds-clock" id="kdsClock">${new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}</span>
+    <span class="kds-clock" id="kdsClock">${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>
     <button type="button" class="kb" data-act="kdsSound">${KDS.sound ? 'Sound on' : 'Sound off'}</button>
     <button type="button" class="kb${KDS.recent ? ' on' : ''}" data-act="kdsRecent">Served (${done.length})</button>
     <a class="kb" href="#/">Exit</a></div>
@@ -3775,7 +3775,7 @@ function kdsRun() {
     if (current !== 'r/kds') return kdsStop();
     document.querySelectorAll('.kd-age[data-since]').forEach(el => { el.textContent = kClock(el.dataset.since); const card = el.closest('.kd'); if (!card) return; const tone = kTone(kMin(el.dataset.since));
       ['fresh', 'warn', 'late', 'over'].forEach(c => card.classList.toggle(c, tone.split(' ').includes(c))); });
-    const c = $('#kdsClock'); if (c) c.textContent = new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+    const c = $('#kdsClock'); if (c) c.textContent = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   }, 1000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && current === 'r/kds' && KDS.started) { kdsLock(); kdsPoll(); } });
@@ -4211,7 +4211,7 @@ routes['r/sales'] = async arg => {
      <tr><td>Service charge</td><td class="n">${peso(z.service_charge)}</td></tr><tr><td>Senior/PWD discounts</td><td class="n">−${peso(z.discounts)}</td></tr><tr><td><b>Net sales</b></td><td class="n"><b>${peso(z.net)}</b></td></tr>
      <tr><td>Cash</td><td class="n">${peso(z.cash)}</td></tr><tr><td>GCash</td><td class="n">${peso(z.gcash)}</td></tr><tr><td>Card</td><td class="n">${peso(z.card)}</td></tr><tr><td>Charge (to collect)</td><td class="n">${peso(z.charge)}</td></tr>
      <tr><td>Voids</td><td class="n ${voids.length ? 'warn-t' : ''}">${voids.length}</td></tr></tbody></table></section>
-    <section class="card"><h2>Cash drawer</h2>${dayShifts.length ? dayShifts.map(s => `<div class="mline"><span>${esc(fmtT(s.opened_at))}${s.closed_at ? ' – ' + esc(new Date(s.closed_at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })) : ' · <b>open</b>'}<br><small class="mut">by ${esc(people[s.opened_by] || '')}${s.closed_by ? ' · closed by ' + esc(people[s.closed_by] || '') : ''}</small></span><span class="sp"></span>
+    <section class="card"><h2>Cash drawer</h2>${dayShifts.length ? dayShifts.map(s => `<div class="mline"><span>${esc(fmtT(s.opened_at))}${s.closed_at ? ' – ' + esc(new Date(s.closed_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) : ' · <b>open</b>'}<br><small class="mut">by ${esc(people[s.opened_by] || '')}${s.closed_by ? ' · closed by ' + esc(people[s.closed_by] || '') : ''}</small></span><span class="sp"></span>
        ${s.closed_at ? `<span class="n">expected ${peso(s.expected_cash)}<br>counted ${peso(s.counted_cash)} · ${num(s.over_short) === 0 ? '<span class="ok-t">exact</span>' : `<b class="${num(s.over_short) < 0 ? 'bad-t' : 'warn-t'}">${num(s.over_short) < 0 ? 'short' : 'over'} ${peso(Math.abs(num(s.over_short)))}</b>`}</span>` : `start ${peso(s.opening_cash)}`}</div>`).join('') : '<p class="mut">No drawer opened.</p>'}
      ${openShift && can('restaurant', 'cashier', 'manager') ? '<div class="row end"><button class="pri" data-act="posCloseShift">Close the drawer (count cash)</button></div>' : ''}</section></div>
    ${top.length ? `<section class="card tw"><h2>Sold today</h2><table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Amount</th></tr></thead><tbody>${top.map(x => `<tr><td>${esc(x.name)}</td><td class="n">${fq(x.qty)}</td><td class="n">${peso(x.amt)}</td></tr>`).join('')}</tbody></table><p class="small mut">Counted dishes were added to Kitchen stocks → Sold automatically.</p></section>` : ''}
@@ -4219,13 +4219,13 @@ routes['r/sales'] = async arg => {
    ${zForm}
    ${recentHtml}
    ${orders.length ? `<details class="card"${canVoidPaid && paid.length ? ' open' : ''}><summary>All orders (${orders.length})</summary>${canVoidPaid && paid.length ? '<p class="small mut">To undo a paid sale (wrong item, customer cancelled), tap <b>Void</b> on its row.</p>' : ''}<div class="tw"><table><thead><tr><th>#</th><th>Type</th><th>Time</th><th class="n">Total</th><th>Paid by</th><th>Status</th>${canVoidPaid ? '<th></th>' : ''}</tr></thead><tbody>
-     ${orders.map(o => `<tr><td>${o.order_no}</td><td>${KIND_L[o.kind]}${o.table_no ? ' · T' + esc(o.table_no) : ''}</td><td>${o.paid_at ? esc(new Date(o.paid_at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })) : ''}</td><td class="n">${peso(o.total)}</td><td>${['cash', 'gcash', 'card', 'charge'].filter(k => num(o['paid_' + k])).join(' + ')}${o.invoice_no ? `<div class="small mut">inv ${esc(o.invoice_no)}</div>` : ''}</td><td>${chip(o.status, o.status === 'paid' ? 'ok' : o.status === 'void' ? 'bad' : 'warn')}</td>${canVoidPaid ? `<td>${o.status === 'paid' ? `<button type="button" class="ghost sm danger" data-act="salesVoid" data-id="${o.id}" data-no="${o.order_no}" data-total="${num(o.total)}" data-cash="${num(o.paid_cash)}" data-open="${o.shift_id && o.shift_id === openShift?.id ? 1 : ''}">Void</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div></details>` : ''}`;
+     ${orders.map(o => `<tr><td>${o.order_no}</td><td>${KIND_L[o.kind]}${o.table_no ? ' · T' + esc(o.table_no) : ''}</td><td>${o.paid_at ? esc(new Date(o.paid_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) : ''}</td><td class="n">${peso(o.total)}</td><td>${['cash', 'gcash', 'card', 'charge'].filter(k => num(o['paid_' + k])).join(' + ')}${o.invoice_no ? `<div class="small mut">inv ${esc(o.invoice_no)}</div>` : ''}</td><td>${chip(o.status, o.status === 'paid' ? 'ok' : o.status === 'void' ? 'bad' : 'warn')}</td>${canVoidPaid ? `<td>${o.status === 'paid' ? `<button type="button" class="ghost sm danger" data-act="salesVoid" data-id="${o.id}" data-no="${o.order_no}" data-total="${num(o.total)}" data-cash="${num(o.paid_cash)}" data-open="${o.shift_id && o.shift_id === openShift?.id ? 1 : ''}">Void</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div></details>` : ''}`;
 };
 // One-page end-of-day report: sales by payment, drawer, voids, discounts, kitchen leftovers, signatures
 let SALES = null;
 ACT.closingReport = () => {
   const X = SALES; if (!X) return; const z = X.z, d = X.d;
-  const t = s => s ? new Date(s).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '';
+  const t = s => s ? new Date(s).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
   const disc = X.paid.filter(o => num(o.discount) > 0), card = X.paid.filter(o => num(o.paid_card) || num(o.paid_gcash) || num(o.paid_charge));
   const kit = (X.kitchen || []).filter(k => num(k.beginning) || num(k.produced) || num(k.sold) || num(k.ending));
   const row = (k, v, b) => `<tr><td>${b ? '<b>' + k + '</b>' : k}</td><td class="n">${b ? '<b>' + v + '</b>' : v}</td></tr>`;
@@ -4529,7 +4529,7 @@ const tkWhen = t => {
   if (!t.due_date) return '';
   const t0 = today(), d = t.due_date, tm = t.due_time ? ' ' + fmtClock(t.due_time) : '';
   const day = d === t0 ? 'Today' : d === addDays(t0, 1) ? 'Tomorrow' : d === addDays(t0, -1) ? 'Yesterday'
-    : new Date(d + 'T00:00:00').toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' });
+    : new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   return day + tm;
 };
 const tkLate = t => !t.done_at && t.due_date && (t.due_date < today() || (t.due_date === today() && t.due_time && mnl(t.due_date, t.due_time) < new Date()));
@@ -4754,8 +4754,8 @@ function sendOff(e, travel, cfg) {
   const arrive = new Date(serve.getTime() - setupOf(e, cfg) * 60000), leave = new Date(arrive.getTime() - t.mins * 60000);
   return { out: true, serve, pinned, kitchen: K, arrive, leave, load: new Date(leave.getTime() - cfg.load * 60000), ...t };
 }
-const clk = d => d.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' });
-const dayWord = (d, ref) => { const a = mnlParts(d)[0]; return a === ref ? '' : a === addDays(ref, -1) ? ' (day before)' : ' (' + new Date(a + 'T00:00:00').toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' }) + ')'; };
+const clk = d => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' });
+const dayWord = (d, ref) => { const a = mnlParts(d)[0]; return a === ref ? '' : a === addDays(ref, -1) ? ' (day before)' : ' (' + new Date(a + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ')'; };
 const gmapsLink = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
 const gmapsDir = (o, d) => `https://www.google.com/maps/dir/?api=1&origin=${o.lat},${o.lng}&destination=${d.lat},${d.lng}&travelmode=driving`;
 
@@ -5168,7 +5168,7 @@ routes.dash = async () => {
   const tile = (href, label, big, sub, tone) => `<a class="db-t${tone ? ' ' + tone : ''}" href="${href}"><span>${label}</span><b>${big}</b><small>${sub}</small></a>`;
   return `<div class="row"><h1>Dashboard</h1><span class="sp"></span><span class="mut small">${esc(fmtLong(d.today))}</span></div>
     <div class="db-grid">
-      ${tile('#/r/sales', 'Restaurant today', peso(st.net || 0), `${st.orders || 0} orders · ${st.guests || 0} guests ${trend(pct(num(st.net), num(lw.net)))} vs last ${new Date(d.today + 'T00:00').toLocaleDateString('en-PH', { weekday: 'short' })}`)}
+      ${tile('#/r/sales', 'Restaurant today', peso(st.net || 0), `${st.orders || 0} orders · ${st.guests || 0} guests ${trend(pct(num(st.net), num(lw.net)))} vs last ${new Date(d.today + 'T00:00').toLocaleDateString('en-US', { weekday: 'short' })}`)}
       ${tile('#/r/sales', 'Last 7 days', peso(d.sales_7), `${trend(pct(num(d.sales_7), num(d.sales_prev7)))} vs the 7 days before`)}
       ${tile('#/events', 'Events next 7 days', d.events_week.length, `${evGuests} buffet guests`)}
       ${tile('#/c/billing', 'Unpaid balances', peso(owed), `${d.balances.length} event${d.balances.length === 1 ? '' : 's'}${overdue.length ? ` · <b class="bad-t">${overdue.length} overdue</b>` : ''}`, overdue.length ? 'bad' : '')}
@@ -5179,7 +5179,7 @@ routes.dash = async () => {
       ${tile('#/c/inquiries', 'New inquiries', d.inquiries, d.inquiries ? 'Not contacted yet' : 'All handled', d.inquiries ? 'warn' : '')}
     </div>
     <div class="db-two">
-      <section class="card"><h2>Restaurant sales, last 14 days</h2><div class="db-bars">${d.sales_days.map(x => `<div title="${esc(fmtD(x.d))}: ${peso(x.net)}"><i style="height:${Math.max(2, Math.round(num(x.net) / max * 100))}%"${x.d === d.today ? ' class="now"' : ''}></i><span>${new Date(x.d + 'T00:00').toLocaleDateString('en-PH', { weekday: 'narrow' })}</span></div>`).join('')}</div></section>
+      <section class="card"><h2>Restaurant sales, last 14 days</h2><div class="db-bars">${d.sales_days.map(x => `<div title="${esc(fmtD(x.d))}: ${peso(x.net)}"><i style="height:${Math.max(2, Math.round(num(x.net) / max * 100))}%"${x.d === d.today ? ' class="now"' : ''}></i><span>${new Date(x.d + 'T00:00').toLocaleDateString('en-US', { weekday: 'narrow' })}</span></div>`).join('')}</div></section>
       <section class="card"><h2>Send-offs today</h2>${sends.length ? `<div class="list">${sends.map(({ e, p }) => `<a class="li" href="#/c/event/${e.id}"><div class="li-main"><b>${esc(e.client)}</b><span class="mut small">${p.leave ? 'leave ' + clk(p.leave) : p.ready ? 'pick-up ready ' + clk(p.ready) : 'serve ' + fmtClock(e.serve_time)}${e.run_status && e.run_status !== 'planned' ? ' · ' + esc(RUN_LABEL[e.run_status]) : ''}</span></div></a>`).join('')}</div>` : '<p class="mut small">Nothing going out today.</p>'}</section>
     </div>
     <div class="db-two">
@@ -5783,7 +5783,7 @@ const mnlDate = t => new Date(new Date(t).getTime() + 8 * 3600e3).toISOString().
 const mnlMin = t => { const d = new Date(new Date(t).getTime() + 8 * 3600e3); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
 const atMnl = (day, hhmm) => new Date(`${day}T${hhmm.length === 5 ? hhmm + ':00' : hhmm}+08:00`);
 const dow = day => new Date(day + 'T00:00:00Z').getUTCDay();
-const fmtHM = t => t ? new Date(t).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' }) : '—';
+const fmtHM = t => t ? new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' }) : '—';
 const hrsTxt = m => m ? (m / 60).toFixed(2).replace(/\.?0+$/, '') : '0';
 // Cut-offs: 26th–10th (paid the 15th) and 11th–25th (paid the last day), named by their last day
 function cutoffOf(day) {
@@ -6752,7 +6752,7 @@ routes.schedule = async arg => {
   const month = SCH.view === 'month', step = month ? 31 : 7;
   let mode = month ? 'grid' : (SCH.mode || (() => { try { return localStorage.getItem('rom-sch-mode'); } catch (e) { return null; } })() || 'day');
   if (!days.includes(SCH.day)) SCH.day = days.includes(today()) ? today() : days[0];
-  const title = month ? new Date(r.from + 'T00:00').toLocaleDateString('en-PH', { month: 'long', year: 'numeric' }) : `${fmtD(r.from).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} – ${fmtD(r.to).replace(/^\w+, /, '')}`;
+  const title = month ? new Date(r.from + 'T00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : `${fmtD(r.from).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} – ${fmtD(r.to).replace(/^\w+, /, '')}`;
   const nav = `<div class="row sch-nav"><a class="btn ghost sm" href="#/schedule/${addDays(r.from, -step).slice(0, month ? 8 : 10)}${month ? '01' : ''}" aria-label="Earlier">‹</a><b>${title}</b><a class="btn ghost sm" href="#/schedule/${addDays(month ? r.to : r.from, month ? 1 : 7)}" aria-label="Later">›</a>${days.includes(today()) ? '' : `<a class="small" href="#/schedule/${today()}">This week</a>`}</div>`;
   const working = (id, d) => schCell(id, d)?.kind !== 'off';
   // My schedule: one line per day, with the full times
@@ -7020,7 +7020,7 @@ function seenText(t) {
   const ms = Date.now() - new Date(t);
   if (ms < ONLINE_MS) return ['In the app now', 'on'];
   if (ms < 864e5) return ['Active ' + ago(t), 'today'];
-  return ['Last in ' + new Date(t).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' }), 'old'];
+  return ['Last in ' + new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), 'old'];
 }
 function teamHtml(team) {
   if (!team) return '<section class="card mt"><h2>My teammates</h2><p class="small mut">Needs the latest database update.</p></section>';
@@ -7057,8 +7057,8 @@ const POKE = { unread: { open: 0, unseen: 0, replies: 0 }, lastId: null, lastRep
 const pokeDue = d => {
   if (!d) return '';
   const t = new Date(d), now = new Date(), day = x => x.toDateString(), tm = new Date(now.getTime() + 864e5);
-  const clock = t.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
-  return day(t) === day(now) ? `by ${clock} today` : day(t) === day(tm) ? `by ${clock} tomorrow` : `by ${t.toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' })}, ${clock}`;
+  const clock = t.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return day(t) === day(now) ? `by ${clock} today` : day(t) === day(tm) ? `by ${clock} tomorrow` : `by ${t.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${clock}`;
 };
 const pokeLate = p => p.due_at && !p.done_at && new Date(p.due_at) < new Date();
 // Message layout for quick reading: "Headline: part · part · part (EV-…)" → bold headline, one detail per line, times in bold, ref small
@@ -7590,7 +7590,7 @@ const SOA_CSS = `@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin
 :root{--ink:#14213F;--navy:#1A2C54;--txt:#1F2433;--lab:#4A5265;--acc:#8A5A00;--gold:#E89908;--rule:#B9B197;--wine:#631B1C;--cream:#F6F2E4}
 body{font-family:Montserrat,Arial,sans-serif;color:var(--txt);font-size:9.4pt;line-height:1.42;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#ECE8DA}
 h1,.who,.big{font-family:'Playfair Display',Georgia,serif}
-.page{width:210mm;min-height:297mm;margin:0 auto;padding:11mm 13mm 8mm;background:#fff;display:flex;flex-direction:column}
+.page{width:210mm;min-height:279mm;margin:0 auto;padding:11mm 13mm 8mm;background:#fff;display:flex;flex-direction:column}
 .bar{display:flex;gap:10px;justify-content:center;padding:12px;background:#F7F4EA;border-bottom:1px solid #E4DFC8}
 .bar button{font:600 13px Montserrat;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;background:#1A2C54;color:#fff}.bar button.alt{background:#fff;color:#1A2C54;border:1px solid #CFC9B0}.bar span{align-self:center;font-size:12px;color:#5B6478}
 .lab{font:600 6.6pt Montserrat,Arial,sans-serif;letter-spacing:.24em;text-transform:uppercase;color:var(--acc)}
@@ -7613,7 +7613,7 @@ table.bd{width:100%;border-collapse:collapse}.bd th{font-size:6.6pt;letter-spaci
 .foot{margin-top:auto;padding-top:7mm}.sign{display:grid;grid-template-columns:1fr 1fr;gap:16mm}.sign div{border-top:.8pt solid var(--ink);padding-top:1.2mm;font-size:7.2pt;color:var(--lab)}.sign b{display:block;color:var(--ink);font-weight:600;font-size:8.6pt}
 .thanks{text-align:center;font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:11pt;color:var(--ink);margin:5mm 0 0}
 footer{margin-top:2.5mm;text-align:center;font-size:7pt;color:var(--lab);letter-spacing:.03em;border-top:.8pt solid var(--rule);padding-top:2mm}
-@media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{html,body{background:#fff;height:297mm;overflow:hidden}.bar{display:none}.page{margin:0}}
+@media screen{.page{margin:16px auto;box-shadow:0 2px 14px rgba(0,0,0,.12)}}@media print{html,body{background:#fff}.bar{display:none}.page{margin:0;max-height:279mm;overflow:hidden}}
 `;
 // Amount in words for the statement: "Twenty-One Thousand Pesos Only" (centavos as "and 50/100")
 function pesoWords(n) {
@@ -7634,7 +7634,7 @@ function soaMenu(menu) {
     if (!g[k]) { g[k] = []; order.push([k, COURSES.indexOf(c) < 0 ? 98 : COURSES.indexOf(c)]); } g[k].push(d ? d.name : m.pack_id ? (S.packs.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : m.custom_name); });
   return order.sort((a, b) => a[1] - b[1]).map(([k]) => [k, g[k].filter(Boolean)]);
 }
-const SOA_JS = `function fit(){var p=document.getElementById('pg'),H=p.offsetWidth*297/210*.97;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.55,H/h):1;p.style.zoom=z;p.style.minHeight=(H/z)+'px';}
+const SOA_JS = `function fit(){var p=document.getElementById('pg'),H=p.offsetWidth*279/210*.97;p.style.zoom=1;p.style.minHeight='0';var h=p.scrollHeight,z=h>H?Math.max(.55,H/h):1;p.style.zoom=z;p.style.minHeight=(H/z)+'px';}
 window.addEventListener('beforeprint',fit);
 window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(function(){fit();setTimeout(function(){window.print()},400)})});
 `;
