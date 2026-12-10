@@ -4421,12 +4421,14 @@ function audWhat(e, nameOf) {
   else if (n.posted_at && !o.posted_at) verb = 'posted';
   else if (n.verified_at && !o.verified_at) verb = 'verified';
   else if (n.sent_at && !o.sent_at && changes.length === 1) verb = 'sent to the kitchen';
+  else if (e.tbl === 'events' && n.status === 'done' && o.status !== 'done') verb = 'marked done';
+  else if (e.tbl === 'events' && o.status === 'done' && n.status !== 'done') verb = 'undid done on';
   const SHEET_L = { contact: 'contact person', mobile: 'mobile', email: 'email', source: 'how they found us', call: 'call time', pull: 'pull-out time', coord: 'venue coordinator', pkg: 'package', motif: 'motif', setup: 'table setup', staff: 'service staff', equip: 'equipment', fulfil: 'pick-up or delivery', allergy: 'allergies', special: 'special requests', approvedOn: 'approved on', preparedBy: 'prepared by' };
   const out = [];
   changes.forEach(k => { if (k === 'sheet' && (o.sheet || n.sheet) && typeof (o.sheet || n.sheet) === 'object') {
-      const a = o.sheet || {}, b = n.sheet || {}; [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(x => JSON.stringify(a[x]) !== JSON.stringify(b[x]))
+      const a = o.sheet || {}, b = n.sheet || {}; [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(x => !['done_at', 'done_by', 'pre_done'].includes(x) && !x.startsWith('_') && JSON.stringify(a[x]) !== JSON.stringify(b[x]))
         .forEach(x => out.push(`${SHEET_L[x] || x}: ${audVal(a[x])} → ${audVal(b[x])}`)); }
-    else if (!/^alert_|_poked_at$/.test(k)) out.push(`${k.replace(/_/g, ' ')}: ${shown(k, o[k])} → ${shown(k, n[k])}`); });
+    else if (!/^alert_|_poked_at$|^ops_ref$/.test(k) && k !== 'updated_by') out.push(k === 'status' && e.tbl === 'events' ? `status: ${EVENT_STATUS[o.status] || audVal(o.status)} → ${EVENT_STATUS[n.status] || audVal(n.status)}` : `${k.replace(/_/g, ' ')}: ${shown(k, o[k])} → ${shown(k, n[k])}`); });
   return { verb, changes: out };
 }
 const dayIso = (d, end) => new Date(`${d}T${end ? '23:59:59.999' : '00:00:00'}+08:00`).toISOString();
@@ -4455,7 +4457,7 @@ routes.activity = async arg => {
     return `<div class="li"><div class="li-main"><span><b>${esc(e.actor ? nameOf[e.actor] || 'Someone (removed account)' : 'Supabase dashboard / system')}</b> ${esc(w.verb)} ${esc(AUD_NOUN[e.tbl] || e.tbl)}${lbl ? ' <b>' + esc(lbl) + '</b>' : ''}</span>
       ${w.changes.length ? `<span class="small">${w.changes.slice(0, 6).map(esc).join(' · ')}${w.changes.length > 6 ? ` · +${w.changes.length - 6} more` : ''}</span>` : ''}
       ${n0(row?.void_reason) ? `<span class="small">Reason: ${esc(row.void_reason)}</span>` : ''}${n0(row?.decision_note) && w.verb !== 'changed' ? `<span class="small">Note: ${esc(row.decision_note)}</span>` : ''}
-      <span class="mut small">${fmtT(e.at)} · <a href="#/activity/${encodeURIComponent(['', '', '', e.tbl, e.row_id].join('|'))}">history of this record</a></span></div></div>`;
+      <span class="mut small">${fmtT(e.at)}${tbl === 'event' ? '' : ` · <a href="#/activity/${encodeURIComponent(['', '', '', e.tbl, e.row_id].join('|'))}">history of this record</a>`}</span></div></div>`;
   }).join('');
   return `<h1>Activity</h1>
   <p class="mut small">Every creation, change, approval, void and deletion in the app is recorded here with who did it and when. Entries can't be edited or deleted.</p>
