@@ -1948,3 +1948,8 @@ form .oot-staff label.chk .small{margin-left:auto}
 /* Events board: finished events tucked away */
 .evb-fin{margin-top:14px;padding:10px 14px}.evb-fin>summary{cursor:pointer;font-weight:600;color:var(--mut)}
 .evb-fin>*:not(summary){opacity:.75;margin-top:10px}
+/* Daily summary pokes: one line per booking */
+.pk-sum{font-size:14px;color:var(--mut);margin:1px 0 4px}
+.pk-list{list-style:none;margin:0;padding:0}
+.pk-list li{padding:4px 0;border-top:1px dashed #e7e1d3;font-size:15px;line-height:1.35}
+.pk-list li:first-child{border-top:0}

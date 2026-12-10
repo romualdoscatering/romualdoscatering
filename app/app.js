@@ -7068,6 +7068,10 @@ const POKE_GO = [[/^(You are past your shift end|Past your shift end)/, '#/team/
   [/^Overtime (approved|not approved)/, '#/team/time', 'My attendance'], [/^(Leave approved|Leave not approved)/, '#/team/leave', 'My leave']];
 const pokeGo = p => { const g = POKE_GO.find(([re, , , ok]) => re.test(p.body || '') && (!ok || ok())); return g ? `<a class="btn pri" href="${g[1]}">${g[2]}</a>` : ''; };
 function pokeBody(body) {
+  if (/\n/.test(body || '')) {   // daily summary: "Today, Thu Dec 10: 3 bookings" then one line per booking
+    const [first, ...lines] = String(body).split('\n'), ci = first.indexOf(': '), hi = t => esc(t).replace(/^(\d{1,2}:\d{2} ?(?:AM|PM))/, '<b>$1</b>');
+    return `<div class="pk-b pk-fmt"><div class="pk-hd">${esc(ci > 0 ? first.slice(0, ci) : first)}</div>${ci > 0 ? `<div class="pk-sum">${esc(first.slice(ci + 2))}</div>` : ''}<ul class="pk-list">${lines.filter(Boolean).map(l => `<li>${hi(l)}</li>`).join('')}</ul></div>`;
+  }
   const b = String(body || ''), ref = (b.match(/\s*\(((?:EV|RS)-\d{4}-\d{3,5})\)\s*$/) || [])[1], core = ref ? b.replace(/\s*\((?:EV|RS)-\d{4}-\d{3,5}\)\s*$/, '') : b;
   const ci = core.indexOf(': '), parts = core.split(' · ');
   // plain messages from people (no "Headline:" and no " · " parts) stay as written
