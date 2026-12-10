@@ -682,7 +682,8 @@ const nameOf = id => id === S.me?.id ? 'You' : (NAMES[id] || 'Someone');
 function changedLine(ev) {
   const t = ev.updated_at && ev.updated_at !== ev.created_at ? `Last changed by <b>${esc(nameOf(ev.updated_by))}</b> · ${esc(whenFull(ev.updated_at))}` : '';
   const c = ev.created_at ? `${t ? ' <span class="mut">· ' : ''}created by ${esc(nameOf(ev.created_by))}, ${esc(whenFull(ev.created_at))}${t ? '</span>' : ''}` : '';
-  return t || c ? `<div class="small mut changed">✎ ${t}${c}</div>` : '';
+  const h = (isAdmin() || isMgr()) && ev.id ? ` · <a href="#/activity/${encodeURIComponent(['', '', '', 'event', ev.id].join('|'))}">Edit history</a>` : '';
+  return t || c ? `<div class="small mut changed">✎ ${t}${c}${h}</div>` : '';
 }
 // What each form was showing when the page opened: a save only stops if someone else changed that same part since.
 const DETAIL_KEYS = [['status', 'Status'], ['client_id', 'Client'], ['title', 'Event name'], ['kind', 'Order type'], ['event_type', 'Occasion'], ['event_date', 'Date'], ['serve_time', 'Serving time'], ['pax', 'Guests'], ['venue', 'Venue']];
@@ -4389,12 +4390,12 @@ const AUD_NOUN = { events: 'event', event_menu: 'event menu dish', event_extra_n
   stock_moves: 'stock movement', stock_counts: 'stock count', stock_count_lines: 'count line', dishes: 'dish', dish_aliases: 'dish name', recipes: 'recipe', recipe_lines: 'recipe line',
   restaurant_menu: 'POS menu item', course_rules: 'course rule', pack_sets: 'pack set', pack_components: 'pack item', pos_orders: 'POS order', pos_lines: 'POS order line',
   pos_shifts: 'cash drawer', pos_settings: 'POS settings', pos_devices: 'POS tablet', daily_sales: 'daily sales / Z-reading', kitchen_days: 'kitchen day', dish_day_counts: 'kitchen count',
-  bills: 'billing statement', bill_lines: 'statement line', payments: 'payment', bill_settings: 'statement settings', profiles: 'person', memberships: 'role',
+  bills: 'billing statement', event_bills: 'statement of account', bill_lines: 'statement line', payments: 'payment', event_payments: 'payment', event_equipment: 'event equipment', event_checks: 'after-event check', kitchen_moves: 'kitchen pull-out', bill_settings: 'statement settings', profiles: 'person', memberships: 'role',
   pokes: 'poke', poke_to: 'poke', avatars: 'profile photo', app_config: 'app setting', employees: 'employee', time_punches: 'time punch', 'auth.users': 'login' };
 const AUD_SKIP = new Set(['updated_at', 'created_at', 'last_seen', 'token_hash']);
 function audLabel(e, row, evById) {
   const r = row || {}, dish = S.dishById[r.dish_id]?.name, item = S.itemsById?.[r.item_id]?.name, ev = evById[r.event_id];
-  const own = r.ref || r.pr_no || r.po_no || r.bill_no || (r.order_no != null && e.tbl.startsWith('pos_') ? '#' + r.order_no : '') || r.title || r.name || r.full_name || r.username || '';
+  const own = r.ref || r.pr_no || r.po_no || r.bill_no || r.custom_name || (r.order_no != null && e.tbl.startsWith('pos_') ? '#' + r.order_no : '') || r.title || r.name || r.full_name || r.username || '';
   const bits = [own, dish && dish !== own ? dish : '', item && item !== own ? item : '', e.tbl === 'memberships' && r.role ? `${r.ws} · ${r.role}` : '',
     ev && e.tbl !== 'events' ? `for ${ev.ref || ''} ${ev.title || ''}`.trim() : ''].filter(Boolean);
   return bits.join(' · ');
@@ -4420,7 +4421,13 @@ function audWhat(e, nameOf) {
   else if (n.posted_at && !o.posted_at) verb = 'posted';
   else if (n.verified_at && !o.verified_at) verb = 'verified';
   else if (n.sent_at && !o.sent_at && changes.length === 1) verb = 'sent to the kitchen';
-  return { verb, changes: changes.map(k => `${k.replace(/_/g, ' ')}: ${shown(k, o[k])} → ${shown(k, n[k])}`) };
+  const SHEET_L = { contact: 'contact person', mobile: 'mobile', email: 'email', source: 'how they found us', call: 'call time', pull: 'pull-out time', coord: 'venue coordinator', pkg: 'package', motif: 'motif', setup: 'table setup', staff: 'service staff', equip: 'equipment', fulfil: 'pick-up or delivery', allergy: 'allergies', special: 'special requests', approvedOn: 'approved on', preparedBy: 'prepared by' };
+  const out = [];
+  changes.forEach(k => { if (k === 'sheet' && (o.sheet || n.sheet) && typeof (o.sheet || n.sheet) === 'object') {
+      const a = o.sheet || {}, b = n.sheet || {}; [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(x => JSON.stringify(a[x]) !== JSON.stringify(b[x]))
+        .forEach(x => out.push(`${SHEET_L[x] || x}: ${audVal(a[x])} → ${audVal(b[x])}`)); }
+    else if (!/^alert_|_poked_at$/.test(k)) out.push(`${k.replace(/_/g, ' ')}: ${shown(k, o[k])} → ${shown(k, n[k])}`); });
+  return { verb, changes: out };
 }
 const dayIso = (d, end) => new Date(`${d}T${end ? '23:59:59.999' : '00:00:00'}+08:00`).toISOString();
 routes.activity = async arg => {
@@ -4431,7 +4438,13 @@ routes.activity = async arg => {
   if (rowId) opts.eq = { tbl, row_id: rowId }; else { opts.gte = { at: dayIso(day) }; opts.lte = { at: dayIso(day, true) }; }
   if (actor) opts.eq = { ...(opts.eq || {}), actor };
   if (area && !rowId) opts.in = { tbl: AUD_AREA[area] || [] };
-  const [rows, people] = await Promise.all([db.select('audit_log', opts), isAdmin() ? db.rpc('admin_people') : db.select('profiles', { cols: 'id,full_name', order: [['full_name']] })]);
+  // One event's full story: the event itself plus its menu, off-menu ingredients, contract price, equipment and billing
+  const EV_KIDS = ['event_menu', 'event_extra_needs', 'event_finance', 'event_equipment', 'stock_reservations', 'event_bills', 'bill_lines', 'event_payments', 'event_checks', 'kitchen_moves'];
+  const evRows = async id => { const [a, b, c] = await Promise.all([db.select('audit_log', { eq: { tbl: 'events', row_id: id }, order: [['at', false]], limit: 400 }),
+      db.select('audit_log', { in: { tbl: EV_KIDS }, eq: { 'new_row->>event_id': id }, order: [['at', false]], limit: 400 }),
+      db.select('audit_log', { in: { tbl: EV_KIDS }, eq: { action: 'DELETE', 'old_row->>event_id': id }, order: [['at', false]], limit: 200 })]);
+    const seen = new Set(); return [...a, ...b, ...c].filter(e => !seen.has(e.id) && seen.add(e.id)).sort((x, y) => y.at.localeCompare(x.at)); };
+  const [rows, people] = await Promise.all([tbl === 'event' ? evRows(rowId) : db.select('audit_log', opts), isAdmin() ? db.rpc('admin_people') : db.select('profiles', { cols: 'id,full_name', order: [['full_name']] })]);
   const nameOf = Object.fromEntries(people.map(p => [p.id, p.full_name || p.email]));
   const evIds = [...new Set(rows.map(e => (e.new_row || e.old_row || {}).event_id).filter(Boolean))];
   const evs = evIds.length ? await db.select('events', { cols: 'id,ref,title', in: { id: evIds } }).catch(() => []) : [];
@@ -4446,7 +4459,8 @@ routes.activity = async arg => {
   }).join('');
   return `<h1>Activity</h1>
   <p class="mut small">Every creation, change, approval, void and deletion in the app is recorded here with who did it and when. Entries can't be edited or deleted.</p>
-  ${rowId ? `<div class="alert info small">History of one ${esc(AUD_NOUN[tbl] || tbl)} — <a href="#/activity">back to all activity</a></div>`
+  ${tbl === 'event' ? `<div class="alert info small">Every change to this event, its menu, ingredients, price and billing, newest first — <a href="#/c/event/${esc(rowId)}">back to the event</a></div>`
+    : rowId ? `<div class="alert info small">History of one ${esc(AUD_NOUN[tbl] || tbl)} — <a href="#/activity">back to all activity</a></div>`
     : `<form class="card row" data-form="audFilter" style="flex-wrap:wrap;gap:10px;align-items:end">
       <label>Day<input type="date" name="day" value="${day}" max="${today()}"></label>
       <label>Person<select name="actor">${opt('', 'Everyone')}${people.map(p => opt(p.id, p.full_name || p.email, p.id === actor)).join('')}</select></label>

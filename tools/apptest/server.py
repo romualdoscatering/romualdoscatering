@@ -11,7 +11,10 @@ ROOT = sys.argv[1]
 ID = re.compile(r'^[a-z_][a-z0-9_]*$')
 _fn = {}
 
+JP = re.compile(r'^([a-z_][a-z0-9_]*)->>([a-z_][a-z0-9_]*)$')   # PostgREST json path filter, e.g. new_row->>event_id
 def ident(s):
+    m = JP.match(s or '')
+    if m: return f"{m.group(1)}->>'{m.group(2)}'"
     if not ID.match(s or ''): raise ValueError('bad identifier ' + str(s))
     return s
 
