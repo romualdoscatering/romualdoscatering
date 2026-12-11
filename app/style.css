@@ -1960,3 +1960,11 @@ form .oot-staff label.chk .small{margin-left:auto}
 .us-areas{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--mut);margin-bottom:6px}.us-areas b{color:var(--ink)}
 .us-flags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 @media (max-width:560px){.us-stats{grid-template-columns:repeat(2,1fr)}}
+/* Home: "Your work" shortcuts for each role */
+.hw-jobs{margin:0 0 18px}.hw-jobs h2{font-size:19px;margin:0 0 10px}
+.hj-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.hj{display:flex;flex-direction:column;gap:3px;background:#fff;border:1px solid #ebe5d6;border-left:4px solid var(--gold);border-radius:14px;padding:13px 14px;text-decoration:none;color:var(--ink);min-height:64px;box-shadow:0 3px 10px #14213f0a}
+.hj b{font-size:16px;color:var(--navy)}.hj span{font-size:13px;color:var(--mut)}
+.hj span.hj-warn{color:var(--warn);font-weight:600}.hj span.hj-ok{color:var(--ok);font-weight:600}
+.hj:active{transform:scale(.99)}
+@media (max-width:560px){.hj-grid{grid-template-columns:1fr 1fr}.hj{padding:11px 12px}.hj b{font-size:15px}}

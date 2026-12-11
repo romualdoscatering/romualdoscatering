@@ -356,7 +356,7 @@ routes.home = async () => {
   const t = today(), tm = addDays(t, 1), hour = new Date(Date.now() + 8 * 3600e3).getUTCHours();
   const [fil, en] = GREET(hour), first = esc(nick());
   const doy = Math.floor((Date.parse(t) - Date.parse(t.slice(0, 4) + '-01-01')) / 864e5);
-  const [ev, pk, tk, , rn, ib, rs, cl, sc] = await Promise.all([db.rpc('events_board', { p_from: t, p_to: tm }).then(r => r.filter(e => !['done', 'closed'].includes(e.status))).catch(() => null), homePokes(), homeTasks(), appCfg().catch(() => null), homeRuns(), homeInbox(), homeRes(), homeClean(), homeSched()]);
+  const [ev, pk, tk, , rn, ib, rs, cl, sc] = await Promise.all([db.rpc('events_board', { p_from: t, p_to: tm }).then(r => r.filter(e => !['done', 'closed'].includes(e.status))).catch(() => null), homePokes(), homeTasks(), appCfg().catch(() => null), homeRuns(), homeInbox(), homeRes(), homeClean(), homeSched()]), jobs = await homeJobs().catch(() => '');
   const nextGo = ev && CFG.v ? ev.map(e => ({ e, p: sendOff(e, e.travel_mins != null ? { mins: e.travel_mins, km: e.travel_km, source: e.travel_source } : null, CFG.v) })).filter(x => x.p?.leave && x.p.leave > Date.now() - 15 * 60000 && mnlParts(x.p.leave)[0] === t).sort((a, b) => a.p.leave - b.p.leave)[0] : null;
   const nToday = ev ? ev.filter(e => e.event_date === t).length : null, nTmr = ev ? ev.filter(e => e.event_date === tm).length : null;
   const next = ev?.find(e => e.event_date === t && e.serve_time && e.serve_time.slice(0, 5) >= new Date(Date.now() + 8 * 3600e3).toISOString().slice(11, 16));
@@ -375,7 +375,7 @@ routes.home = async () => {
         ${nextGo ? `<a href="#/events"><b>${esc(clk(nextGo.p.leave))}</b><span>send-off: ${esc(nextGo.e.client || nextGo.e.title)}</span></a>` : next ? `<a href="#/events"><b>${esc(fmtClock(next.serve_time))}</b><span>next: ${esc(next.client || next.title)}</span></a>` : ''}
       </div>` : ''}
     </section>
-    ${ib}${sc || ''}
+    ${jobs}${ib}${sc || ''}
     <div class="hw-today${[pk, tk, rn, rs, cl].filter(Boolean).length === 2 ? '' : ' one'}${[pk, tk, rn, rs, cl].filter(Boolean).length >= 3 ? ' three' : ''}">${cl}${rs}${rn}${pk}${tk}</div>
     <h2 class="hw-where">Where are you working today?</h2>
     <div class="hw-grid">${cards.join('')}</div>
@@ -4495,23 +4495,27 @@ routes.usage = async arg => {
     else if (q >= 3) flags.push(chip(`Not in the app for ${q} days`, 'warn'));
     if (r.last_seen && !r.actions) flags.push(chip(`Opens the app but did nothing in ${days} days`, 'warn'));
     miss.forEach(a => flags.push(chip(`Nothing in ${a} yet`, 'warn')));
+    const owner = isAdmin() && r.id === S.user?.id;
+    if (!roles.length && !owner) flags.push(chip('No role yet: sees almost nothing', 'warn'));
+    if (r.on_clock === false && !owner) flags.push(chip('Not linked to the time clock', 'warn'));
     return `<div class="card us-card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline">
         <b class="us-name">${esc(r.full_name)}</b><span class="small mut">${roles.length ? roles.map(k => esc(roleName(k))).join(', ') : (isAdmin() && r.id === S.user?.id ? 'Owner' : 'No role yet')}</span></div>
       <div class="us-stats">
         <div><span class="mut small">Last in the app</span><b>${r.last_seen ? esc(ago(r.last_seen)) : 'Never'}</b></div>
         <div><span class="mut small">Things done</span><b>${r.actions}</b></div>
         <div><span class="mut small">Days used</span><b>${r.days_active} of ${days}</b></div>
-        <div><span class="mut small">Time clock</span><b>${r.clock_days} day${r.clock_days === 1 ? '' : 's'}</b></div></div>
+        <div><span class="mut small">Time clock</span><b>${r.on_clock === false ? 'Not linked' : r.clock_days + ' day' + (r.clock_days === 1 ? '' : 's')}</b></div></div>
       ${areas.length ? `<div class="small us-areas">${areas.map(([a, n]) => `<span>${esc(a)} <b>${n}</b></span>`).join('')}</div>` : ''}
       ${flags.length ? `<div class="us-flags">${flags.join('')}</div>` : ''}
       ${r.last_day ? `<a class="small" href="#/activity/${encodeURIComponent([r.last_day, r.id, ''].join('|'))}">See ${esc(r.full_name.split(' ')[0])}'s last day of activity</a>` : ''}</div>`;
   };
   const using = staff.filter(r => r.actions), idle = staff.filter(r => !r.actions);
-  const needHelp = staff.filter(r => !r.last_seen || quietDays(r) >= 3 || !r.actions || (r.roles || []).some(x => USE_EXPECT[x.role] && !(r.areas || {})[USE_EXPECT[x.role]])).length;
+  const needHelp = staff.filter(r => !(isAdmin() && r.id === S.user?.id) && (!r.last_seen || quietDays(r) >= 3 || !r.actions || !(r.roles || []).length || r.on_clock === false
+    || (r.roles || []).some(x => USE_EXPECT[x.role] && !(r.areas || {})[USE_EXPECT[x.role]]))).length;
   return `<a class="lnk" href="#/activity">‹ Activity</a>
     <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h1 style="margin:0">Team app usage</h1>
       <div class="seg">${[7, 14, 30].map(d => `<a class="btn ${d === days ? 'pri' : 'ghost'}" href="#/usage/${d}">${d} days</a>`).join('')}</div></div>
-    <p class="mut small">What each person did in the app over the last ${days} days. Only things people did themselves are counted; reminders and system jobs are left out.
+    <p class="mut small">What each person did in the app over the last ${days} days. Only work people did themselves is counted: sending a poke or marking one done counts, just opening the bell doesn't. Reminders and system jobs are left out.
       ${needHelp ? `<b>${needHelp} ${needHelp === 1 ? 'person needs' : 'people need'} a check-in</b> (marked below).` : 'Everyone is using the app.'}</p>
     <input class="search" placeholder="Search a name or role…" data-filter="#usList .us-card">
     <div id="usList">${using.map(card).join('')}
@@ -7171,16 +7175,42 @@ function pokeNews(sent) {
   return out.sort((a, b) => b.r.done_at.localeCompare(a.r.done_at));
 }
 const newsLine = ({ p, r }) => `<a class="pk-nl" href="#/pokes/sent">${av(r.id, r.name, 'sm')}<span><b>${esc(r.name)}</b> ${r.reply ? `replied: “${esc(r.reply)}”` : 'marked it done ✓'}<small>re: ${esc(p.body.slice(0, 90))}${p.body.length > 90 ? '…' : ''} · ${ago(r.done_at)}</small></span></a>`;
+/* "Your work" on home: one tap to the pages each role uses, with a status where it helps.
+   Built after the Dec 11 check-up: most of the team only read pokes because their own pages were three taps deep. */
+async function homeJobs() {
+  if (isAdmin() || onCallOnly()) return '';
+  const J = [], t = today(), has = r => (S.me?.roles || []).some(x => x.role === r);
+  if (kCounts()) {
+    const d = (await db.select('kitchen_days', { cols: 'count_date', eq: { count_date: t } }).catch(() => [])).length;
+    J.push(['#/r/kitchen', 'Kitchen stocks', d ? "Today's count is saved" : "Today's count isn't saved yet", d ? 'ok' : 'warn']);
+  }
+  if (member('restaurant') && !kCounts()) J.push(['#/r/kitchen/board', '86 & running low', 'What the kitchen is out of or low on']);
+  if (can('restaurant', 'cashier', 'staff') && !isMgr()) J.push(['#/r/pos', 'POS', 'Take orders and payments']);
+  if (can('restaurant', 'cashier')) J.push(['#/r/sales', 'Sales', "Close the day: enter the Z-reading"]);
+  if (has('event_specialist') || has('coordinator')) J.push(['#/c/inquiries', 'Inquiries', 'New website inquiries to answer'], ['#/c/events', 'Events', 'Create and update bookings']);
+  if (has('chef') || has('head_chef') || has('rnd_chef') || has('storekeeper')) if (canProd()) J.push(['#/c/production', 'Production sheet', "Tomorrow's cooking list for events"]);
+  if (has('rnd_chef') || has('head_chef')) J.push(['#/c/recipes', 'Recipes', 'Write and cost recipes']);
+  if (has('purchaser')) J.push([member('catering') ? '#/c/requests' : '#/r/requests', 'Purchasing', 'Requests to buy and deliveries to receive']);
+  if (has('storekeeper') && member('catering')) J.push(['#/c/stock', 'Store & stock', 'Receive deliveries and count the store']);
+  if (has('driver')) J.push(['#/c/runs', 'Runs', "Today's deliveries"]);
+  if (utilityOnly()) J.push([`#/${member('restaurant') ? 'r' : 'c'}/clean`, 'Cleaning', "Today's cleaning list"]);
+  if (!J.length) return '';
+  const seen = new Set(), list = J.filter(j => !seen.has(j[0]) && seen.add(j[0]));
+  return `<section class="hw-jobs"><h2>Your work</h2><div class="hj-grid">${list.map(([h, b, sub, tone]) =>
+    `<a class="hj" href="${h}"><b>${esc(b)}</b><span class="${tone ? 'hj-' + tone : ''}">${esc(sub)}</span></a>`).join('')}</div></section>`;
+}
 async function homePokes() {
   const d = await db.rpc('my_pokes').catch(() => null); if (!d) return '';
-  const open = d.inbox.filter(p => !p.done_at);
+  const all = d.inbox.filter(p => !p.done_at), cut = Date.now() - 3 * 864e5;
+  const open = all.filter(p => new Date(p.created_at) >= cut), older = all.length - open.length;   // week-old endorsements bury today's work
   setTimeout(() => pokesSeen(open), 1200);
   const news = pokeNews(d.sent);
   return `<section class="hw-panel"><div class="hp-h"><span class="hp-ic pk">${IC.msg(18)}</span><h2>Pokes for you</h2>${open.length ? `<span class="hp-n">${open.length}</span>` : ''}<span class="sp"></span>
       <a class="hp-a" href="#/pokes/new" title="Poke someone">＋ Poke</a></div>
     ${news.length ? `<div class="hp-news">${news.slice(0, 3).map(newsLine).join('')}${news.length > 3 ? `<a class="small" href="#/pokes/sent">+ ${news.length - 3} more updates</a>` : ''}</div>` : ''}
     ${open.length ? open.slice(0, 4).map(p => pokeCard(p, 'in')).join('') + (open.length > 4 ? `<a class="hp-more" href="#/pokes">See all ${open.length} →</a>` : '')
-      : `<div class="hp-empty"><div><b>All clear</b><small>No endorsements waiting for you.</small></div></div>`}</section>`;
+      : `<div class="hp-empty"><div><b>All clear</b><small>No new endorsements in the last 3 days.</small></div></div>`}
+    ${older ? `<a class="hp-more" href="#/pokes">${older} older poke${older > 1 ? 's' : ''} in the bell →</a>` : ''}</section>`;
 }
 routes.pokes = async arg => {
   const tab = ['sent', 'all', 'done', 'auto'].includes(arg) ? arg : 'in', compose = (arg || '').startsWith('new'), preTo = (arg || '').split('~')[1] || '';
