@@ -99,12 +99,13 @@ export const db = {
     const c = await supa(); const { error } = await c.auth.updateUser({ password: pw }); if (error) fail(error);
   },
   // ---------- reading & writing ----------
-  // opts: { cols, eq:{col:val}, in:{col:[..]}, gte:{}, lte:{}, neq:{}, order:[['col', asc]], limit }
+  // opts: { cols, eq:{col:val}, in:{col:[..]}, gte:{}, lte:{}, neq:{}, nn:[col] (not null), order:[['col', asc]], limit }
   async select(table, opts = {}) {
     if (TEST) return t('select', { table, opts });
     const { data, error } = await call(c => { let q = c.from(table).select(opts.cols || '*');
       for (const [k, v] of Object.entries(opts.eq || {})) q = v === null ? q.is(k, null) : q.eq(k, v);
       for (const [k, v] of Object.entries(opts.neq || {})) q = q.neq(k, v);
+      for (const k of (opts.nn || [])) q = q.not(k, 'is', null);
       for (const [k, v] of Object.entries(opts.in || {})) q = q.in(k, v);
       for (const [k, v] of Object.entries(opts.gte || {})) q = q.gte(k, v);
       for (const [k, v] of Object.entries(opts.lte || {})) q = q.lte(k, v);

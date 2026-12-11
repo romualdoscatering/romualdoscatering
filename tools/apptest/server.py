@@ -46,6 +46,7 @@ def where(o):
     for k, v in (o.get('in') or {}).items(): w.append(f"{ident(k)} in ({','.join(lit(x) for x in v) or 'NULL'})")
     for k, v in (o.get('gte') or {}).items(): w.append(f"{ident(k)} >= {lit(v)}")
     for k, v in (o.get('lte') or {}).items(): w.append(f"{ident(k)} <= {lit(v)}")
+    for k in (o.get('nn') or []): w.append(f"{ident(k)} is not null")
     return (' where ' + ' and '.join(w)) if w else ''
 
 def handle(b):

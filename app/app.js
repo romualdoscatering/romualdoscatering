@@ -4435,11 +4435,12 @@ function audWhat(e, nameOf) {
 const dayIso = (d, end) => new Date(`${d}T${end ? '23:59:59.999' : '00:00:00'}+08:00`).toISOString();
 routes.activity = async arg => {
   if (!isAdmin() && !isMgr()) return '<div class="card">Only the owner and managers can see the activity log.</div>';
-  const [d0, who0, area0, tbl0, row0] = decodeURIComponent(arg || '').split('|');
+  const [d0, who0, area0, tbl0, row0, sys0] = decodeURIComponent(arg || '').split('|'), sys = sys0 === '1';
   const day = d0 || today(), area = area0 || '', actor = who0 || '', tbl = tbl0 || '', rowId = row0 || '';
   const opts = { order: [['at', false]], limit: 400 };
   if (rowId) opts.eq = { tbl, row_id: rowId }; else { opts.gte = { at: dayIso(day) }; opts.lte = { at: dayIso(day, true) }; }
   if (actor) opts.eq = { ...(opts.eq || {}), actor };
+  else if (!rowId && !sys) opts.nn = ['actor'];   // system jobs (reminders, tidy-ups, imports) hidden unless asked for
   if (area && !rowId) opts.in = { tbl: AUD_AREA[area] || [] };
   // One event's full story: the event itself plus its menu, off-menu ingredients, contract price, equipment and billing
   const EV_KIDS = ['event_menu', 'event_extra_needs', 'event_finance', 'event_equipment', 'stock_reservations', 'event_bills', 'bill_lines', 'event_payments', 'event_checks', 'kitchen_moves'];
@@ -4460,7 +4461,7 @@ routes.activity = async arg => {
       ${n0(row?.void_reason) ? `<span class="small">Reason: ${esc(row.void_reason)}</span>` : ''}${n0(row?.decision_note) && w.verb !== 'changed' ? `<span class="small">Note: ${esc(row.decision_note)}</span>` : ''}
       <span class="mut small">${fmtT(e.at)}${tbl === 'event' ? '' : ` · <a href="#/activity/${encodeURIComponent(['', '', '', e.tbl, e.row_id].join('|'))}">history of this record</a>`}</span></div></div>`;
   }).join('');
-  return `<h1>Activity</h1>
+  return `<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h1 style="margin:0">Activity</h1>${rowId ? '' : '<a class="btn" href="#/team">Team summary</a>'}</div>
   <p class="mut small">Every creation, change, approval, void and deletion in the app is recorded here with who did it and when. Entries can't be edited or deleted.</p>
   ${tbl === 'event' ? `<div class="alert info small">Every change to this event, its menu, ingredients, price and billing, newest first — <a href="#/c/event/${esc(rowId)}">back to the event</a></div>`
     : rowId ? `<div class="alert info small">History of one ${esc(AUD_NOUN[tbl] || tbl)} — <a href="#/activity">back to all activity</a></div>`
@@ -4468,12 +4469,55 @@ routes.activity = async arg => {
       <label>Day<input type="date" name="day" value="${day}" max="${today()}"></label>
       <label>Person<select name="actor">${opt('', 'Everyone')}${people.map(p => opt(p.id, p.full_name || p.email, p.id === actor)).join('')}</select></label>
       <label>Area<select name="area">${opt('', 'Everything')}${Object.keys(AUD_AREA).map(a => opt(a, a, a === area)).join('')}</select></label>
+      <label class="row" style="gap:6px;align-items:center"><input type="checkbox" name="sys" value="1" ${sys ? 'checked' : ''}> Include system entries</label>
       <button class="pri">Show</button></form>`}
   ${rows.length ? `<input class="search mt" placeholder="Search these entries…" data-filter="#audList .li"><div class="list" id="audList">${list}</div>${rows.length === 400 ? '<p class="small mut">Showing the latest 400 — narrow it with Person or Area.</p>' : ''}`
     : '<div class="card mt">Nothing recorded for this choice.</div>'}`;
 };
 const n0 = v => v != null && String(v).trim() !== '';
-FORMS.audFilter = async f => go('#/activity/' + encodeURIComponent([f.day, f.actor, f.area].join('|')));
+
+/* ================= TEAM APP USAGE (owner and managers): who uses the app, for what, and who needs help ================= */
+// The areas each role is expected to work in, so the page can point out who hasn't started using their part yet
+const USE_EXPECT = { event_specialist: 'Catering events', coordinator: 'Catering events', storekeeper: 'Kitchen stocks', cashier: 'POS & sales',
+  waiter: 'POS & sales', purchaser: 'Purchasing', head_chef: 'Menu & recipes', rnd_chef: 'Menu & recipes' };
+routes.usage = async arg => {
+  if (!isAdmin() && !isMgr()) return '<div class="card">Only the owner and managers can see this.</div>';
+  const days = [7, 14, 30].includes(+arg) ? +arg : 7;
+  const rows = await db.rpc('team_activity', { p_days: days }).catch(e => { if (/team_activity/.test(e.message)) return null; throw e; });
+  if (!rows) return '<a class="lnk" href="#/activity">‹ Activity</a><h1>Team app usage</h1><div class="alert warn">One database update is needed first (SQL 84, team activity). Ask the owner to run it in Supabase.</div>';
+  const staff = rows;
+  const quietDays = r => r.last_seen ? Math.floor((Date.now() - new Date(r.last_seen)) / 864e5) : null;
+  const card = r => {
+    const roles = [...new Set((r.roles || []).map(x => x.role))], areas = Object.entries(r.areas || {}).sort((a, b) => b[1] - a[1]);
+    const miss = [...new Set(roles.map(k => USE_EXPECT[k]).filter(Boolean))].filter(a => !(r.areas || {})[a]);
+    const q = quietDays(r), flags = [];
+    if (!r.last_seen) flags.push(chip('Never opened the app', 'bad'));
+    else if (q >= 3) flags.push(chip(`Not in the app for ${q} days`, 'warn'));
+    if (r.last_seen && !r.actions) flags.push(chip(`Opens the app but did nothing in ${days} days`, 'warn'));
+    miss.forEach(a => flags.push(chip(`Nothing in ${a} yet`, 'warn')));
+    return `<div class="card us-card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline">
+        <b class="us-name">${esc(r.full_name)}</b><span class="small mut">${roles.length ? roles.map(k => esc(roleName(k))).join(', ') : (isAdmin() && r.id === S.user?.id ? 'Owner' : 'No role yet')}</span></div>
+      <div class="us-stats">
+        <div><span class="mut small">Last in the app</span><b>${r.last_seen ? esc(ago(r.last_seen)) : 'Never'}</b></div>
+        <div><span class="mut small">Things done</span><b>${r.actions}</b></div>
+        <div><span class="mut small">Days used</span><b>${r.days_active} of ${days}</b></div>
+        <div><span class="mut small">Time clock</span><b>${r.clock_days} day${r.clock_days === 1 ? '' : 's'}</b></div></div>
+      ${areas.length ? `<div class="small us-areas">${areas.map(([a, n]) => `<span>${esc(a)} <b>${n}</b></span>`).join('')}</div>` : ''}
+      ${flags.length ? `<div class="us-flags">${flags.join('')}</div>` : ''}
+      ${r.last_day ? `<a class="small" href="#/activity/${encodeURIComponent([r.last_day, r.id, ''].join('|'))}">See ${esc(r.full_name.split(' ')[0])}'s last day of activity</a>` : ''}</div>`;
+  };
+  const using = staff.filter(r => r.actions), idle = staff.filter(r => !r.actions);
+  const needHelp = staff.filter(r => !r.last_seen || quietDays(r) >= 3 || !r.actions || (r.roles || []).some(x => USE_EXPECT[x.role] && !(r.areas || {})[USE_EXPECT[x.role]])).length;
+  return `<a class="lnk" href="#/activity">‹ Activity</a>
+    <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h1 style="margin:0">Team app usage</h1>
+      <div class="seg">${[7, 14, 30].map(d => `<a class="btn ${d === days ? 'pri' : 'ghost'}" href="#/usage/${d}">${d} days</a>`).join('')}</div></div>
+    <p class="mut small">What each person did in the app over the last ${days} days. Only things people did themselves are counted; reminders and system jobs are left out.
+      ${needHelp ? `<b>${needHelp} ${needHelp === 1 ? 'person needs' : 'people need'} a check-in</b> (marked below).` : 'Everyone is using the app.'}</p>
+    <input class="search" placeholder="Search a name or role…" data-filter="#usList .us-card">
+    <div id="usList">${using.map(card).join('')}
+    ${idle.length ? `<h2 class="tm-h">Did nothing in the app in ${days} days (${idle.length})</h2>${idle.map(card).join('')}` : ''}</div>`;
+};
+FORMS.audFilter = async f => go('#/activity/' + encodeURIComponent([f.day, f.actor, f.area, '', '', f.sys ? '1' : ''].join('|')));
 
 /* ================= MY TASKS (private to-do list for each person) ================= */
 // Quick add understands: "Order eggs tomorrow 8am !" → tomorrow 8:00 AM, important. "#Prep" puts it in your Prep list.
@@ -6728,6 +6772,7 @@ routes.team = async arg => {
               teamTile('#/hr/ded', 'Cash advances', 'Loans and deductions', IC.note(20)),
               teamTile('#/hr/settings', 'Payroll settings', 'Wage order, shift hours, grace and overtime rules', IC.note(20))] : []),
     ...(canInbox() ? [teamTile('#/approvals', 'Approvals', 'Everything waiting for a manager', IC.bell(20), INBOX.n || 0)] : []),
+    ...(isAdmin() || isMgr() ? [teamTile('#/usage', 'Team app usage', 'Who uses the app, for what, and who needs help', IC.users ? IC.users(20) : IC.note(20))] : []),
     ...(isAdmin() ? [teamTile('#/people', 'People & roles', 'App accounts, roles and access', IC.users ? IC.users(20) : IC.note(20))] : [])] : [];
   return `<div class="row"><h1>Team &amp; HR</h1></div>
     <p class="mut">Everything about your work schedule, time and requests in one place.</p>

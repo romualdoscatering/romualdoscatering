@@ -1953,3 +1953,10 @@ form .oot-staff label.chk .small{margin-left:auto}
 .pk-list{list-style:none;margin:0;padding:0}
 .pk-list li{padding:4px 0;border-top:1px dashed #e7e1d3;font-size:15px;line-height:1.35}
 .pk-list li:first-child{border-top:0}
+/* Team app usage */
+.us-card{margin-top:10px}.us-name{font-size:16px}
+.us-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0 6px}
+.us-stats>div{display:flex;flex-direction:column;gap:2px}.us-stats b{font-size:15px}
+.us-areas{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--mut);margin-bottom:6px}.us-areas b{color:var(--ink)}
+.us-flags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+@media (max-width:560px){.us-stats{grid-template-columns:repeat(2,1fr)}}
