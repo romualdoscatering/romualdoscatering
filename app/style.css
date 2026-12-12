@@ -1968,3 +1968,18 @@ form .oot-staff label.chk .small{margin-left:auto}
 .hj span.hj-warn{color:var(--warn);font-weight:600}.hj span.hj-ok{color:var(--ok);font-weight:600}
 .hj:active{transform:scale(.99)}
 @media (max-width:560px){.hj-grid{grid-template-columns:1fr 1fr}.hj{padding:11px 12px}.hj b{font-size:15px}}
+/* Events list: one block per day so each day's clients stand out */
+.evd{margin:14px 0 18px;border-radius:16px;overflow:hidden;border:1px solid #e3dccb;background:#fffdf8;box-shadow:0 4px 14px #14213f0d}
+.evd-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;background:var(--navy);color:#fff;padding:11px 16px}
+.evd-h .evd-dow{color:var(--gold);font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-size:13px}
+.evd-h b{font-family:Georgia,'Playfair Display',serif;font-size:19px;font-weight:700}
+.evd-h .evd-sum{margin-left:auto;font-size:13px;color:#dfe3ec}
+.evd .list{margin:0;padding:8px;display:flex;flex-direction:column;gap:8px}
+.evd .li{margin:0;box-shadow:none}
+.evd .li-date{display:none}
+.ev-grp .evd-sum{font-size:13px;font-weight:400;color:var(--mut);margin-left:4px}
+@media (max-width:640px){
+ .evd-h{padding:10px 12px}.evd-h b{font-size:17px}.evd-h .evd-sum{margin-left:0;flex-basis:100%}
+ .evd .li:has(.li-date){grid-template-columns:1fr}.evd .li-act{grid-column:1}
+}
+@media print{.evd-h{background:none;color:var(--navy);border-bottom:1.5pt solid var(--navy)}.evd-h .evd-sum{color:var(--mut)}}
