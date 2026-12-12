@@ -2137,7 +2137,7 @@ Laurel Leaves - approx 4-5 pcs
 Oxtail - 50g cooked"></textarea>
     <div class="row end mt">${prepItemOf(id) ? '' : `<button type="button" class="ghost" data-act="makePrep" data-id="${id}" title="For sauces, pastes and marinades used inside other dishes">Use ${esc(d.name)} as an ingredient</button>`}<button type="button" class="pri" data-act="pasteRead" data-id="${id}">Read it</button></div>
     <div id="pastePrev"></div></details>` : ''}
-  ${lines.length && sc ? costingCard(d, r, lines, serves, edit) : ''}
+  ${lines.length && sc ? (prepItemOf(id) ? await prepCostCard(d, r, cost) : costingCard(d, r, lines, serves, edit)) : ''}
   ${edit || r?.method ? `<section class="card"><h2>Method &amp; notes</h2>${edit ? `<textarea id="recipeMethod" data-dish="${id}" rows="5" placeholder="Prep and cooking steps, yields, plating, what to watch out for…">${esc(r?.method || '')}</textarea><p class="small mut">Saves when you click away. Printed on the recipe card.</p>` : `<p class="pre">${esc(r.method)}</p>`}</section>` : ''}`}`;
 };
 /* ---- House pricing (Romualdo's) ----
@@ -2511,6 +2511,14 @@ document.addEventListener('click', e => {
 });
 
 /* ---- Costing on the recipe page: house prices, what-ifs, and a check for swapped quantity/price ---- */
+// A prep recipe is not sold: its cost per kg (or L, pc) becomes the price of its ingredient, so every dish that uses it is costed
+async function prepCostCard(d, r, cost) {
+  const it = S.itemsById[prepItemOf(d.id)], makes = num(r?.batch_serves), unit = it?.stock_unit || 'kg';
+  const per = makes > 0 ? Math.round(cost / makes * 100) / 100 : 0;
+  if (it && makes > 0 && Math.abs(num(it.last_cost) - per) >= 0.01) { try { await db.update('items', { last_cost: per }, { id: it.id }); it.last_cost = per; } catch (e) {} }
+  return `<section class="card costing"><div class="row"><h2>Costing</h2><span class="small mut">prep recipe · inside the app only</span></div>
+   <div class="kpis"><div><span>Ingredient cost per batch</span><b>${peso(cost)}</b></div><div><span>One batch makes</span><b>${fq(makes)} ${esc(unit)}</b></div><div><span>Cost per ${esc(unit)}</span><b>${makes > 0 ? peso(per) : '—'}</b><small>used as the price of ${esc(d.name)} in other recipes</small></div></div></section>`;
+}
 function costingCard(d, r, lines, serves, edit) {
   return `<section class="card costing" id="costing" data-dish="${d.id}" data-serves="${serves}" data-now="${num(d.tray_price)}">
    <div class="row"><h2>Costing</h2><span class="small mut">house formula · inside the app only</span><span class="sp"></span><button type="button" class="ghost sm" data-act="recipeCard" data-id="${d.id}">Recipe card</button></div>
