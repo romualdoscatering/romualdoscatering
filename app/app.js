@@ -103,7 +103,7 @@ async function loadMaster() {
 const itemName = id => S.itemsById[id]?.name || '(item)';
 const itemUnit = id => S.itemsById[id]?.stock_unit || '';
 const itemDatalist = () => `<datalist id="dl-items">${S.items.map(i => `<option value="${esc(i.name)}">${esc(i.category)} · ${esc(i.stock_unit)}</option>`).join('')}</datalist>`;
-const cateringDish = d => !(d.sold_as && d.sold_as.length === 1 && d.sold_as[0] === 'restaurant');
+const cateringDish = d => !(d.sold_as && ((d.sold_as.length === 1 && d.sold_as[0] === 'restaurant') || (!d.sold_as.length && d.category === 'Prep (made in-house)')));   // prep recipes are not offered on catering menus
 const dishOptions = (course, cat) => S.dishes.filter(d => d.active && cateringDish(d) && (!course || d.course === course) && (!cat || d.category === cat))
   .map(d => `<option value="${esc(d.name)}"${course === 'Main' && !cat ? ` label="${esc(d.category)}"` : ''}>`).join('');
 const mainCats = () => [...new Set(S.dishes.filter(d => d.active && cateringDish(d) && d.course === 'Main').map(d => d.category))].sort();
@@ -2027,6 +2027,11 @@ routes['c/recipes'] = async arg => {
   const list = S.dishes.filter(d => d.active).filter(d => tab === 'all' || (tab === 'standard' ? d.standard : tab === 'none' ? !recipes[d.id] && d.standard : recipes[d.id]?.status === tab));
   return `<h1>Dishes & recipes</h1><p class="lede">A dish's recipe lists what to buy for one batch and how many buffet guests it feeds. House rule: 1 to 1.2 kg raw protein feeds 10 guests, per dish, for the full headcount. Only <b>verified</b> recipes are used for purchase requests.</p>
    <div class="seg">${tabs.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${(k === 'standard' ? isDish : tab === k) ? 'on' : ''}">${l}</a>`).join('')}</div>
+   ${isDish && canEditMenu() ? `<details class="card newprep"><summary><b>New prep recipe</b> <span class="small mut">a sauce, base, stock or marinade used inside other dishes</span></summary>
+     <form data-form="newPrep" class="grid mt"><label>Name<input name="name" required placeholder="e.g. Kare-Kare Sauce"></label>
+      <label>Measured in<select name="unit"><option value="kg">kg</option><option value="L">L</option><option value="pc">pc</option></select></label>
+      <label>One batch makes<input name="makes" type="number" step="any" min="0" placeholder="e.g. 5"></label>
+      <div class="row end"><button class="pri">Create</button></div></form></details>` : ''}
    ${tab === 'cleanup' ? await cleanupHtml() : tab === 'costing' ? costSheetCard() + (await tierCardHtml()) + costingTab(recipes, rl) : `<div class="seg rfil"><span class="mut small">Show</span>${filters.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><input class="search" placeholder="Search dishes…" data-filter=".dgroup .li">
    ${(g => g.length > 2 ? `<div class="jump">${g.map(([head], i) => `<button type="button" data-jump="g${i}">${esc(head.replace('Main · ', ''))}</button>`).join('')}</div>` : '')(dishGroups(list))}
    ${dishGroups(list).map(([head, ds], i) => `<section class="dgroup" data-group id="g${i}"><h3>${esc(head)} <span class="cnt">${ds.length}</span></h3><div class="list">${ds.map(d => `<a class="li" href="#/c/recipe/${d.id}"><div class="li-main"><b>${esc(d.name)}</b><span class="mut small">chosen ${d.times_booked}×${d.tray_price ? ' · tray ' + peso(d.tray_price) : ''}${costTag(d)}</span></div>${recipes[d.id] ? chip(recipes[d.id].status === 'verified' ? 'Verified' : 'Draft', recipes[d.id].status === 'verified' ? 'ok' : 'warn') : chip('No recipe', 'mut')}</a>`).join('')}</div></section>`).join('') || '<div class="empty">None.</div>'}`}`;
@@ -2924,6 +2929,21 @@ FORMS.pasteSave = async (f, el) => {
   S.paste = null; await loadMaster(); toast(`Recipe saved: ${rows.length} ingredients${rows.some(r => !r.qty) ? ' (some quantities still empty)' : ''}`); refresh();
 };
 // Prep recipe: the dish becomes an ingredient other recipes can use (Kare-Kare Sauce, garlic paste, marinades)
+// A prep recipe that is not sold: no POS, no daily count, not on catering menus (sold_as empty)
+FORMS.newPrep = async f => {
+  const name = f.name.trim().replace(/\s+/g, ' '), unit = f.unit || 'kg', makes = num(f.makes);
+  if (!name) return toast('Type the name.', true);
+  let id = S.dishes.find(d => d.name.toLowerCase() === name.toLowerCase())?.id;
+  if (!id) id = (await db.insert('dishes', { name, category: 'Prep (made in-house)', course: 'Main', sold_as: [] }))[0].id;
+  const row = { name, category: 'Prep (made in-house)', stock_unit: unit, purchase_unit: unit, units_per_purchase: 1, last_cost: 0, prep_dish: id };
+  try { await db.insert('items', row); } catch (err) {
+    if (!/duplicate|unique/i.test(err.message || '')) throw err;
+    const [old] = await db.select('items', { cols: 'id', eq: { name } }); if (old) await db.update('items', { prep_dish: id, active: true }, { id: old.id }); }
+  const [r] = await db.select('recipes', { cols: 'dish_id', eq: { dish_id: id } });
+  if (!r) await db.insert('recipes', { dish_id: id, batch_serves: makes > 0 ? makes : 1, status: 'draft' });
+  else if (makes > 0) await db.update('recipes', { batch_serves: makes }, { dish_id: id });
+  await loadMaster(); toast(`${name} created. Paste its ingredients.`); location.hash = `#/c/recipe/${id}`;
+};
 ACT.makePrep = async el => {
   const d = S.dishById[el.dataset.id]; if (!d) return;
   const unit = (prompt(`${d.name} will be an ingredient other recipes can use.\n\nWhat unit is it measured in? (kg, L or pc)`, 'kg') || '').trim(); if (!unit) return;
