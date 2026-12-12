@@ -1983,3 +1983,20 @@ form .oot-staff label.chk .small{margin-left:auto}
  .evd .li:has(.li-date){grid-template-columns:1fr}.evd .li-act{grid-column:1}
 }
 @media print{.evd-h{background:none;color:var(--navy);border-bottom:1.5pt solid var(--navy)}.evd-h .evd-sum{color:var(--mut)}}
+/* Simple home (chefs, on-call): big tap targets, little text */
+.hs{max-width:720px;margin:0 auto}
+.hs-hi span{font-size:14px;color:var(--gold);font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.hs-hi h1{margin:4px 0 14px;font-size:28px}
+.hs h2{font-size:20px;margin:22px 0 10px;display:flex;align-items:center;gap:8px}
+.hs-pokes{display:block;background:var(--navy);color:#fff;border-radius:14px;padding:16px 18px;font-size:17px;text-decoration:none}
+.hs-pokes b{color:var(--gold);font-size:20px;margin-right:4px}
+.hs-btns{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hs-btn{display:flex;flex-direction:column;justify-content:center;gap:4px;min-height:92px;padding:16px;background:#fff;border:1px solid #e6dfcd;border-left:5px solid var(--gold);border-radius:16px;text-decoration:none;color:var(--ink);box-shadow:0 3px 10px #14213f0d}
+.hs-btn b{font-size:19px;color:var(--navy);line-height:1.2}.hs-btn span{font-size:14px;color:var(--mut)}
+.hs-btn:active{transform:scale(.98)}
+.hs-evs{display:flex;flex-direction:column;gap:10px}
+.hs-ev{display:flex;align-items:center;gap:14px;background:#fff;border:1px solid #e6dfcd;border-radius:14px;padding:14px 16px;text-decoration:none;color:var(--ink);min-height:64px}
+.hs-t{flex:0 0 84px;font-size:18px;font-weight:700;color:var(--navy)}
+.hs-m{display:flex;flex-direction:column;gap:3px;min-width:0}.hs-m b{font-size:17px}.hs-m small{font-size:14px;color:var(--mut)}
+.hs-none{padding:18px;text-align:center;color:var(--mut);font-size:16px;background:#fff;border-radius:14px;border:1px dashed #e0d8c4}
+@media (max-width:380px){.hs-btns{grid-template-columns:1fr}.hs-t{flex-basis:70px;font-size:16px}}

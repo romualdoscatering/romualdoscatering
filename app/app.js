@@ -195,14 +195,23 @@ function afterRender() {
   document.querySelectorAll('[data-show-if]').forEach(el => { const [name, val] = el.dataset.showIf.split('='); const src = document.querySelector(`[name="${name}"]`); const upd = () => el.hidden = src?.value !== val; src?.addEventListener('change', upd); upd(); });
 }
 
+/* Menu: pages only the roles that use them see (owner and managers see everything; the pages still open from links).
+   From the Dec 11 usage check: Borrowing, Equipment, Cleaning, Stock and Recipes had little or no use outside these roles. */
+const NAV_ROLES = { borrow: ['storekeeper', 'head_chef'], equipment: ['storekeeper', 'coordinator', 'driver', 'utility'],
+  clean: ['utility', 'head_chef'], stock: ['storekeeper', 'purchaser', 'head_chef'], recipes: ['rnd_chef', 'head_chef'],
+  inquiries: ['event_specialist', 'coordinator', 'finance'] };
+const navKeep = k => { const want = NAV_ROLES[k.split('/').pop()]; if (!want || isAdmin() || isMgr() || utilityOnly()) return true;
+  return (S.me?.roles || []).some(r => want.includes(r.role)); };
 /* ================= shell ================= */
 function renderShell(key) {
   requestAnimationFrame(fitHeader);
   const resPg = key === 'reservations', inRes = key.startsWith('r/') || (resPg && member('restaurant')), inCat = key.startsWith('c/') || (resPg && !inRes && member('catering'));
-  const nav = utilityOnly() ? [[P() + '/clean', 'Cleaning'], [P() + '/equipment', 'Equipment'], [P() + '/supplies', 'Supplies']] : inCat ? (waiterOnly() ? [['reservations', 'Reservations'], ['events', 'Events']] : onCallOnly() ? [['c/after', 'After-event checks'], ['c/runs', 'Runs'], ['events', 'Events board']] : driverOnly() ? [['c/runs', 'Runs'], ['events', 'Events board'], ['c/equipment', 'Equipment'], ['c/production', 'Production']] : [['c/events', 'Events'], ...(runTeam() ? [['c/runs', 'Runs']] : []), ['c/production', 'Production'], ['c/borrow', 'Borrowing'], ['c/inquiries', 'Inquiries'], ...(resEditor() && !member('restaurant') ? [['reservations', 'Reservations']] : []), ['c/requests', 'Purchasing'], ['c/stock', 'Stock'], ['c/equipment', 'Equipment'], ['c/clean', 'Cleaning'], ['c/recipes', 'Recipes'], ...(can('catering', 'manager', 'finance') ? [['c/billing', 'Billing & archive']] : [])])
+  let nav = utilityOnly() ? [[P() + '/clean', 'Cleaning'], [P() + '/equipment', 'Equipment'], [P() + '/supplies', 'Supplies']] : inCat ? (waiterOnly() ? [['reservations', 'Reservations'], ['events', 'Events']] : onCallOnly() ? [['c/after', 'After-event checks'], ['c/runs', 'Runs'], ['events', 'Events board']] : driverOnly() ? [['c/runs', 'Runs'], ['events', 'Events board'], ['c/equipment', 'Equipment'], ['c/production', 'Production']] : [['c/events', 'Events'], ...(runTeam() ? [['c/runs', 'Runs']] : []), ['c/production', 'Production'], ['c/borrow', 'Borrowing'], ['c/inquiries', 'Inquiries'], ...(resEditor() && !member('restaurant') ? [['reservations', 'Reservations']] : []), ['c/requests', 'Purchasing'], ['c/stock', 'Stock'], ['c/equipment', 'Equipment'], ['c/clean', 'Cleaning'], ['c/recipes', 'Recipes'], ...(can('catering', 'manager', 'finance') ? [['c/billing', 'Billing & archive']] : [])])
     : inRes ? (waiterOnly() ? [['reservations', 'Reservations'], ['r/kitchen', '86 & running low']]
       : resFront() ? [...(can('restaurant', 'cashier', 'staff') ? [['r/pos', 'POS']] : []), ...(can('restaurant', 'cashier') ? [['r/sales', 'Sales']] : []), ['reservations', 'Reservations'], ['r/kitchen', '86 & running low'], ['r/clean', 'Cleaning'], ...(can('restaurant', 'cashier', 'staff') ? [['r/requests', 'Requests']] : [])]
       : [['|', 'Service'], ['r/pos', 'POS'], ['r/kds', 'Kitchen screen'], ['r/sales', 'Sales'], ['reservations', 'Reservations'], ['|', 'Kitchen'], ['r/kitchen', 'Kitchen stocks'], ['r/borrow', 'Borrowing'], ...(canProd() ? [['c/production', 'Production']] : []), ['r/clean', 'Cleaning'], ['|', 'Store'], ['r/requests', 'Purchasing'], ['r/stock', 'Store & par'], ['r/equipment', 'Equipment']]) : [];
+  const navAll = nav.filter(([k]) => k === '|' || navKeep(k));
+  nav = navAll.filter(([k], i) => k !== '|' || (navAll[i + 1] && navAll[i + 1][0] !== '|'));   // drop a group heading left with nothing under it
   $('#top').innerHTML = `<div class="bar"><a class="brand" href="#/"><img src="../assets/logo.png" alt="Romualdo's"><em>${inCat ? 'Catering' : inRes ? 'Restaurant' : 'Staff'}</em></a>
     <div class="who">${[['tasks', 'Tasks'], ['events', 'Events'], ['schedule', 'Schedule']].map(([k, l]) => `<a href="#/${k}" class="hn${key === k ? ' on' : ''}">${l}</a>`).join('')}<span class="bell-slot">${bellHtml()}</span>${acctMenu(key)}</div>
     ${mobileMenu(key, nav, inCat, inRes)}</div>
@@ -352,7 +361,7 @@ const ICONS = {
   evs: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="M8 14h3v3H8z"/></svg>'
 };
 routes.home = async () => {
-  if (onCallOnly()) { setTimeout(() => location.replace('#/c/after'), 0); return ''; }
+  if (simpleHome()) return homeSimple();
   const t = today(), tm = addDays(t, 1), hour = new Date(Date.now() + 8 * 3600e3).getUTCHours();
   const [fil, en] = GREET(hour), first = esc(nick());
   const doy = Math.floor((Date.parse(t) - Date.parse(t.slice(0, 4) + '-01-01')) / 864e5);
@@ -382,6 +391,35 @@ routes.home = async () => {
     ${!member('restaurant') && !member('catering') ? `<div class="card mt"><p>You don't have a workspace yet — ask the owner to give you a role. Meanwhile you can see the Events board.</p></div>` : ''}
     `;
 };
+
+/* Simple home for chefs and on-call staff, who use the app on a phone in the kitchen or on site:
+   big buttons for their own work, today's events, and a one-line link to new pokes. Nothing else. */
+const SIMPLE_ROLES = ['chef', 'staff', 'on_call'];
+const simpleHome = () => !isAdmin() && !isMgr() && (S.me?.roles || []).length > 0 && (S.me.roles || []).every(r => SIMPLE_ROLES.includes(r.role))
+  && (S.me.roles || []).some(r => r.role !== 'staff');
+async function homeSimple() {
+  const t = today(), hour = new Date(Date.now() + 8 * 3600e3).getUTCHours(), [fil] = GREET(hour);
+  const [ev, inbox] = await Promise.all([
+    db.rpc('events_board', { p_from: t, p_to: t }).then(r => r.filter(e => e.event_date === t && !['done', 'closed', 'cancelled'].includes(e.status))).catch(() => []),
+    db.rpc('my_pokes').catch(() => null)]);
+  const cut = Date.now() - 3 * 864e5, newPokes = (inbox?.inbox || []).filter(p => !p.done_at && new Date(p.created_at) >= cut).length;
+  const B = [];
+  if (onlyRole('on_call') || can('catering', 'on_call')) B.push(['#/c/after', 'After-event check', 'Report how the event went']);
+  if (canProd()) B.push(['#/c/production', 'Production sheet', "What to cook for events"]);
+  if (member('restaurant')) B.push(['#/r/kds', 'Kitchen screen', 'Orders to cook now'], ['#/r/kitchen', '86 & running low', 'Out of stock or low']);
+  if (can('catering', 'on_call')) B.push(['#/c/runs', 'Runs', "Today's deliveries"]);
+  B.push(['#/events', 'Events board', 'Everything coming up']);
+  const row = e => `<a class="hs-ev" href="#/events"><span class="hs-t">${e.serve_time ? esc(fmtClock(e.serve_time)) : '—'}</span><span class="hs-m"><b>${esc(e.client || e.title)}</b><small>${[KIND[e.kind], e.pax ? e.pax + ' guests' : '', e.venue ? split1(e.venue) : ''].filter(Boolean).map(esc).join(' · ')}</small></span></a>`;
+  return `<section class="hs">
+    <div class="hs-hi"><span>${esc(fmtLong(t))}</span><h1>${fil}, ${esc(nick())}!</h1></div>
+    ${newPokes ? `<a class="hs-pokes" href="#/pokes"><b>${newPokes}</b> new poke${newPokes > 1 ? 's' : ''} for you →</a>` : ''}
+    <h2>Your work</h2>
+    <div class="hs-btns">${B.map(([h, b, sub]) => `<a class="hs-btn" href="${h}"><b>${esc(b)}</b><span>${esc(sub)}</span></a>`).join('')}</div>
+    <h2>Today's events <span class="evb-n">${ev.length}</span></h2>
+    ${ev.length ? `<div class="hs-evs">${ev.sort((a, b) => String(a.serve_time || '99').localeCompare(String(b.serve_time || '99'))).map(row).join('')}</div>` : '<div class="hs-none">No events today.</div>'}
+  </section>`;
+}
+const split1 = v => String(v || '').split(',')[0].trim();
 
 /* ================= EVENTS BOARD (everyone, read-only) ================= */
 // The whole team sees what's coming (like the 86 board); only catering roles open and edit events.
@@ -7188,8 +7226,8 @@ async function homeJobs() {
   if (isAdmin() || onCallOnly()) return '';
   const J = [], t = today(), has = r => (S.me?.roles || []).some(x => x.role === r);
   if (kCounts()) {
-    const d = (await db.select('kitchen_days', { cols: 'count_date', eq: { count_date: t } }).catch(() => [])).length;
-    J.push(['#/r/kitchen', 'Kitchen stocks', d ? "Today's count is saved" : "Today's count isn't saved yet", d ? 'ok' : 'warn']);
+    const d = (await db.select('dish_day_counts', { cols: 'dish_id', eq: { count_date: t }, gte: { sold: 0.01 }, limit: 1 }).catch(() => [])).length;
+    J.push(['#/r/kitchen', 'Kitchen stocks', d ? "Tonight's count has started" : "Tonight's count isn't in yet", d ? 'ok' : 'warn']);
   }
   if (member('restaurant') && !kCounts()) J.push(['#/r/kitchen/board', '86 & running low', 'What the kitchen is out of or low on']);
   if (can('restaurant', 'cashier', 'staff') && !isMgr()) J.push(['#/r/pos', 'POS', 'Take orders and payments']);
