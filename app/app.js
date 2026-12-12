@@ -2025,7 +2025,7 @@ routes['c/recipes'] = async arg => {
   const filters = [['standard', 'Standard list'], ['draft', 'Draft'], ['verified', 'Verified'], ['none', 'No recipe'], ['all', 'All dishes']];
   const isDish = !['costing', 'cleanup'].includes(tab);
   const list = S.dishes.filter(d => d.active).filter(d => tab === 'all' || (tab === 'standard' ? d.standard : tab === 'none' ? !recipes[d.id] && d.standard : recipes[d.id]?.status === tab));
-  return `<h1>Dishes & recipes</h1><p class="lede">A dish's recipe lists what to buy for one batch: one large tray (10–12 guests, planned at 10), or one guest for rice, drinks and fruit. Only <b>verified</b> recipes are used for purchase requests.</p>
+  return `<h1>Dishes & recipes</h1><p class="lede">A dish's recipe lists what to buy for one batch and how many buffet guests it feeds. House rule: 1 to 1.2 kg raw protein feeds 10 guests, per dish, for the full headcount. Only <b>verified</b> recipes are used for purchase requests.</p>
    <div class="seg">${tabs.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${(k === 'standard' ? isDish : tab === k) ? 'on' : ''}">${l}</a>`).join('')}</div>
    ${tab === 'cleanup' ? await cleanupHtml() : tab === 'costing' ? costSheetCard() + (await tierCardHtml()) + costingTab(recipes, rl) : `<div class="seg rfil"><span class="mut small">Show</span>${filters.map(([k, l]) => `<a href="#/c/recipes/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><input class="search" placeholder="Search dishes…" data-filter=".dgroup .li">
    ${(g => g.length > 2 ? `<div class="jump">${g.map(([head], i) => `<button type="button" data-jump="g${i}">${esc(head.replace('Main · ', ''))}</button>`).join('')}</div>` : '')(dishGroups(list))}
@@ -2072,7 +2072,7 @@ routes['c/recipe'] = async id => {
   const rank0 = recipeRank; const recipeRankD = itemId => noMain && named(itemId) ? 0 : rank0(itemId);
   lines.sort((a, b) => recipeRankD(a.item_id) - recipeRankD(b.item_id) || (isToTaste(a.item_id) - isToTaste(b.item_id)) || num(b.qty) - num(a.qty) || itemName(a.item_id).localeCompare(itemName(b.item_id)));
   let lastG = -1; const head = itemId => { const g = recipeRankD(itemId); if (g === lastG) return ''; lastG = g; return `<tr class="grp"><td colspan="5">${g === 1 && !lines.some(l => recipeRankD(l.item_id) === 0) ? 'Ingredients' : RECIPE_HEADS[g]}</td></tr>`; };
-  const batchSel = (cur) => `<select name="serves" data-recipeserves="${id}" aria-label="One batch is for">${opt('10', 'one large tray (10–12 guests)', String(cur) === '10')}${opt('1', 'one guest (rice, drinks, fruit)', String(cur) === '1')}${cur && !['1', '10'].includes(String(cur)) ? opt(String(cur), `one batch (${fq(cur)} guests)`, true) : ''}</select>`;
+  const batchSel = (cur) => `<input type="number" step="any" min="0.1" name="serves" class="qty" data-recipeserves="${id}" value="${cur}" aria-label="Guests one batch feeds" title="Buffet guests one batch feeds. 10 = one large tray, 1 = one guest (rice, drinks, fruit)"> <span class="small mut">guests <span title="House rule: 1 to 1.2 kg raw protein feeds 10 guests">(1 tray = 10)</span></span>`;
   const serves = r ? num(r.batch_serves) : 10, trayP = d.tray_price && serves > 1 ? num(d.tray_price) : 0;
   const DISH_CATS = [...new Set(['Chicken', 'Pork', 'Beef', 'Seafood', 'Vegetables', 'Pasta & noodles', 'Salads', 'Soup', 'Rice', 'Desserts', 'Drinks', ...Object.values(S.dishById).map(x => x.category)])];
   return `<div class="row"><a href="#/c/recipes" class="back">‹ Dishes</a></div>
@@ -2090,7 +2090,7 @@ routes['c/recipe'] = async id => {
   ${!edit && !r ? '<div class="card">No recipe yet. The head chef or R&D chef can add it.</div>' : `
   <form class="card" data-form="${edit ? 'saveRecipe' : 'none'}" data-id="${id}">
    ${prepItemOf(id) ? `<div class="row rhead"><h2>One batch makes</h2>${edit ? `<input type="number" step="any" min="0" class="qty" data-prepmakes="${id}" value="${serves}">` : `<b>${fq(serves)}</b>`} <b>${esc(S.itemsById[prepItemOf(id)]?.stock_unit || '')}</b> <span class="small mut">prep recipe: other dishes use ${esc(d.name)} as an ingredient</span></div>`
-   : `<div class="row rhead"><h2>Ingredients for</h2>${edit ? batchSel(serves) : `<b>${serves === 1 ? 'one guest' : serves === 10 ? 'one tray (10–12 guests)' : `one batch (${fq(serves)} guests)`}</b>`}</div>
+   : `<div class="row rhead"><h2>One batch feeds</h2>${edit ? batchSel(serves) : `<b>${serves === 1 ? 'one guest' : serves === 10 ? 'one tray (10 guests)' : `one batch (${fq(serves)} guests)`}</b>`}</div>
    ${'orders_per_batch' in (r || { orders_per_batch: null }) ? `<div class="row rhead small"><span>Restaurant orders one batch makes</span>${edit ? `<input type="number" step="any" min="0" class="qty" data-ordersbatch="${id}" value="${r?.orders_per_batch ?? ''}" placeholder="e.g. 11">` : `<b>${r?.orders_per_batch ? fq(r.orders_per_batch) : '—'}</b>`}<span class="mut">used for the commissary order${r && !r.orders_per_batch ? `; until set, ${fq(Math.round(serves * HOUSE.servingsPerTray / HOUSE.pax * 10) / 10)} orders (a third of a tray each)` : ''}</span></div>` : ''}`}
    ${lines.length ? `<div class="tw"><table class="rtable"><thead><tr><th>Ingredient</th><th class="n">Qty</th>${sc ? '<th class="n">Price per unit</th><th class="n">Cost</th>' : ''}${edit ? '<th></th>' : ''}</tr></thead><tbody>
    ${lines.map(l => { const it = S.itemsById[l.item_id] || {}, u = esc(itemUnit(l.item_id)); return `${head(l.item_id)}<tr><td>${esc(itemName(l.item_id))}</td>
@@ -2870,11 +2870,15 @@ function pastePreview(dishId) {
       <td class="small">${c.note ? esc(c.note) : ''}${c.est ? ' <span class="chip warn">estimate</span>' : ''}</td>
       <td><label class="small"><input type="checkbox" name="pk_${i}" ${l.cooked || (l.cookedAll && it && !it.prep_dish && (it.cooked_yield || /meat|beef|pork|poultry|chicken|seafood|fish/i.test(it.category + ' ' + it.name))) ? 'checked' : ''}> cooked</label><input type="hidden" name="pw_${i}" value="${esc(l.written)}"></td></tr>`; }).join('');
   const mk = P.makes;
+  // house rule: 1 to 1.2 kg raw protein feeds 10 guests → about 120 g per guest
+  const PROT = /poultry|meat|beef|pork|seafood|chicken|fish/i, protKg = P.lines.reduce((a, l) => { const id = l.item || prMatch(l.name), it = id && S.itemsById[id]; if (!it || !PROT.test(it.category + ' ' + it.name)) return a;
+    const c = prConvert(it, l.qty, l.u, l.name), su = String(it.stock_unit).toLowerCase(); return a + (c.q == null ? 0 : su === 'kg' ? c.q : su === 'g' ? c.q / 1000 : num(it.unit_g) ? c.q * num(it.unit_g) / 1000 : 0); }, 0);
+  const guessGuests = protKg > 0 ? Math.max(1, Math.round(protKg / 0.12)) : mk ? Math.round(mk * HOUSE.pax / HOUSE.servingsPerTray) : '';
   return `<form data-form="pasteSave" data-id="${dishId}" class="mt">
     <div class="grid">${isPrep ? `<label>One batch makes<input name="makes" type="number" step="any" min="0" value="${mk ?? ''}" placeholder="e.g. 5"> <span class="small mut">${esc(S.itemsById[prepItemOf(dishId)]?.stock_unit || 'kg')} of ${esc(S.itemsById[prepItemOf(dishId)]?.name || '')}</span></label>`
       : `<label>Restaurant orders one batch makes<input name="makes" type="number" step="any" min="0" value="${mk ?? ''}" placeholder="e.g. 11"></label>
-         <label>Buffet guests one batch serves<input name="guests" type="number" step="any" min="0" value="${mk ? Math.round(mk * HOUSE.pax / HOUSE.servingsPerTray) : ''}" placeholder="from the orders"></label>`}</div>
-    ${isPrep ? '' : '<p class="small mut">Guests follow the house rule (1 restaurant order ≈ a third of a 10-guest tray). Change it if this dish portions differently on a buffet.</p>'}
+         <label>Buffet guests one batch serves<input name="guests" type="number" step="any" min="0" value="${guessGuests}" placeholder="guests"></label>`}</div>
+    ${isPrep ? '' : `<p class="small mut">${protKg > 0 ? `Guests follow the house rule: ${fq(Math.round(protKg * 100) / 100)} kg raw protein at about 120 g per guest (1 to 1.2 kg feeds 10). Saucy boneless dishes go further (100 g per guest); bone-heavy cuts less (150 g).` : 'No meat or seafood found, so guests follow the restaurant orders (1 order ≈ a third of a 10-guest tray).'} Change it if needed.</p>`}
     <div class="tw"><table class="pp"><thead><tr><th>As written</th><th>Ingredient</th><th>Qty in the ingredient's unit</th><th>How it was worked out</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="small mut">Cups and spoons are US (1 cup = 240 ml). Estimates use standard weights until the ingredient has its own. "Cooked" lines are cooked weight; purchasing buys the raw weight using the ingredient's cooked yield.</p>
     <div class="row end"><button type="button" class="ghost" data-act="pasteCancel">Cancel</button><button class="pri">Save as this recipe</button></div></form>`;
@@ -2912,7 +2916,7 @@ FORMS.pasteSave = async (f, el) => {
   const isPrep = !!prepItemOf(dish), makes = num(f.makes), guests = num(f.guests);
   const patch = { status: 'draft', verified_by: null, verified_at: null };
   if (isPrep && makes > 0) patch.batch_serves = makes;
-  if (!isPrep && makes > 0) { patch.orders_per_batch = makes; patch.batch_serves = guests > 0 ? guests : Math.round(makes * HOUSE.pax / HOUSE.servingsPerTray); }
+  if (!isPrep && makes > 0) { patch.orders_per_batch = makes; if (guests > 0) patch.batch_serves = guests; }
   else if (!isPrep && guests > 0) patch.batch_serves = guests;
   await db.update('recipes', patch, { dish_id: dish });
   await db.remove('recipe_lines', { dish_id: dish });
