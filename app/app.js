@@ -2142,7 +2142,7 @@ Oxtail - 50g cooked"></textarea>
    Restaurant serving (3–4 guests ≈ ⅓ of a tray) = tray price ÷ 3
    Shown inside the app only (chef, manager, finance). Change the numbers here and every screen follows. */
 // trayCost: the large disposable tray, added on top of every tray price (not to buffet or restaurant prices)
-const HOUSE = { markup: 3, pax: 10, servingsPerTray: 3, trayCost: 45, get buffetLess() { return buffetLessPct() / 100; } };
+const HOUSE = { markup: 3, pax: 10, servingsPerTray: 3, trayCost: 50, get buffetLess() { return buffetLessPct() / 100; } };
 // Buffet deduction: 40% by default, up to 50% for volume events (kept per device)
 const buffetLessPct = () => { try { const v = num(localStorage.getItem('rom-buffet-less')); return v >= 35 && v <= 50 ? v : 40; } catch (e) { return 40; } };
 const pkgPax = () => { try { const v = num(localStorage.getItem('rom-pkg-pax')); return v >= 1 ? Math.round(v) : 50; } catch (e) { return 50; } };
