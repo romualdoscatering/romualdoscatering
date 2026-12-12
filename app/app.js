@@ -2857,12 +2857,16 @@ function pastePreview(dishId) {
   const rows = P.lines.map((l, i) => {
     const id = l.item || prMatch(l.name), it = id ? S.itemsById[id] : null;
     const c = it ? prConvert(it, l.qty, l.u, l.name) : { q: l.qty, note: 'new ingredient', est: false };
-    const unit = it ? it.stock_unit : (l.u?.k === 'g' ? 'kg' : l.u?.k === 'ml' ? 'L' : 'pc');
-    const q = it ? c.q : (l.qty == null ? null : l.u?.k === 'g' ? +(l.qty * l.u.f / 1000).toFixed(4) : l.u?.k === 'ml' ? +(l.qty * l.u.f / 1000).toFixed(4) : l.qty);
+    // a new ingredient: liquids in L; spices, sugar and other dry things measured by the spoon or cup go in kg
+    const liquid = /vinegar|suka|soy|toyo|sauce|patis|oil|milk|water|juice|broth|stock|cream|wine|syrup|gata|honey/i.test(l.name);
+    const dryMl = !it && l.u?.k === 'ml' && !liquid, dd = prGuess(PR_DENS, l.name) || 0.6;
+    const unit = it ? it.stock_unit : (l.u?.k === 'g' || dryMl ? 'kg' : l.u?.k === 'ml' ? 'L' : 'pc');
+    const q = it ? c.q : (l.qty == null ? null : l.u?.k === 'g' ? +(l.qty * l.u.f / 1000).toFixed(4) : dryMl ? +(l.qty * l.u.f * dd / 1000).toFixed(4) : l.u?.k === 'ml' ? +(l.qty * l.u.f / 1000).toFixed(4) : l.qty);
+    if (dryMl && l.qty != null) c.note = `${fq(l.qty)} ${l.u.word} ≈ ${fq(Math.round(l.qty * l.u.f * dd * 10) / 10)} g`, c.est = true;
     return `<tr class="${it ? '' : 'pp-new'}"><td class="small">${esc(l.written)}</td>
       <td><input name="pn_${i}" value="${esc(it ? it.name : l.name)}" list="dl-items" autocomplete="off">${it ? '' : '<div class="small warn-t">New ingredient: pick the unit and category</div>'}</td>
       <td class="nowrap"><input name="pq_${i}" type="number" step="any" min="0" value="${q ?? ''}" class="qty${q == null ? ' need' : ''}"> ${it ? esc(unit) : `<input name="pu_${i}" value="${esc(unit)}" list="dl-units" class="qty">`}
-        ${it ? '' : `<input name="pc_${i}" list="dl-cats" placeholder="Category" class="qty">`}</td>
+        ${it ? '' : `<input name="pc_${i}" list="dl-cats" placeholder="Category" class="qty" value="${/pepper|salt|laurel|bay|spice|powder|seasoning|aji|sauce|vinegar|soy/i.test(l.name) ? 'Condiments & spices' : ''}">`}</td>
       <td class="small">${c.note ? esc(c.note) : ''}${c.est ? ' <span class="chip warn">estimate</span>' : ''}</td>
       <td><label class="small"><input type="checkbox" name="pk_${i}" ${l.cooked || (l.cookedAll && it && !it.prep_dish && (it.cooked_yield || /meat|beef|pork|poultry|chicken|seafood|fish/i.test(it.category + ' ' + it.name))) ? 'checked' : ''}> cooked</label><input type="hidden" name="pw_${i}" value="${esc(l.written)}"></td></tr>`; }).join('');
   const mk = P.makes;
