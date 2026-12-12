@@ -88,7 +88,8 @@ const nick = () => (S.me?.nickname || '').trim() || (S.me?.full_name || '').spli
 
 async function loadMaster() {
   const [items, dishes, aliases, packs] = await Promise.all([
-    db.select('items', { cols: 'id,name,category,stock_unit,purchase_unit,units_per_purchase,last_cost,waste_pct,active', eq: { active: true }, order: [['category'], ['name']] }),
+    db.select('items', { cols: 'id,name,category,stock_unit,purchase_unit,units_per_purchase,last_cost,waste_pct,active,unit_g,g_per_ml,cooked_yield,yield_estimate,prep_dish', eq: { active: true }, order: [['category'], ['name']] })
+      .catch(() => db.select('items', { cols: 'id,name,category,stock_unit,purchase_unit,units_per_purchase,last_cost,waste_pct,active', eq: { active: true }, order: [['category'], ['name']] })),
     db.select('dishes', { cols: 'id,name,category,course,tray_price,tray_serves,standard,times_booked,active,sold_as,tier,price_tier', order: [['times_booked', false], ['name']] })
       .catch(() => db.select('dishes', { cols: 'id,name,category,course,tray_price,tray_serves,standard,times_booked,active,sold_as', order: [['times_booked', false], ['name']] })),
     db.select('dish_aliases', { cols: 'alias,dish_id' }),
@@ -2088,17 +2089,22 @@ routes['c/recipe'] = async id => {
     <div class="row end">${canEditMenu() ? `<button type="button" class="ghost danger" data-act="archDish" data-id="${id}" data-on="${d.active ? 1 : 0}" title="${d.active ? 'Hide from the POS and new event menus; history is kept' : ''}">${d.active ? 'Take off the menu' : 'Put back on the menu'}</button><button type="button" class="ghost danger" data-act="delDish" data-id="${id}" data-name="${esc(d.name)}">Delete dish</button><span class="sp"></span>` : ''}<button type="button" class="ghost" data-act="toggleDishEdit">Cancel</button><button class="pri">Save dish</button></div></form>` : ''}
   ${!edit && !r ? '<div class="card">No recipe yet. The head chef or R&D chef can add it.</div>' : `
   <form class="card" data-form="${edit ? 'saveRecipe' : 'none'}" data-id="${id}">
-   <div class="row rhead"><h2>Ingredients for</h2>${edit ? batchSel(serves) : `<b>${serves === 1 ? 'one guest' : serves === 10 ? 'one tray (10–12 guests)' : `one batch (${fq(serves)} guests)`}</b>`}</div>
+   ${prepItemOf(id) ? `<div class="row rhead"><h2>One batch makes</h2>${edit ? `<input type="number" step="any" min="0" class="qty" data-prepmakes="${id}" value="${serves}">` : `<b>${fq(serves)}</b>`} <b>${esc(S.itemsById[prepItemOf(id)]?.stock_unit || '')}</b> <span class="small mut">prep recipe: other dishes use ${esc(d.name)} as an ingredient</span></div>`
+   : `<div class="row rhead"><h2>Ingredients for</h2>${edit ? batchSel(serves) : `<b>${serves === 1 ? 'one guest' : serves === 10 ? 'one tray (10–12 guests)' : `one batch (${fq(serves)} guests)`}</b>`}</div>
+   ${'orders_per_batch' in (r || { orders_per_batch: null }) ? `<div class="row rhead small"><span>Restaurant orders one batch makes</span>${edit ? `<input type="number" step="any" min="0" class="qty" data-ordersbatch="${id}" value="${r?.orders_per_batch ?? ''}" placeholder="e.g. 11">` : `<b>${r?.orders_per_batch ? fq(r.orders_per_batch) : '—'}</b>`}<span class="mut">used for the commissary order${r && !r.orders_per_batch ? `; until set, ${fq(Math.round(serves * HOUSE.servingsPerTray / HOUSE.pax * 10) / 10)} orders (a third of a tray each)` : ''}</span></div>` : ''}`}
    ${lines.length ? `<div class="tw"><table class="rtable"><thead><tr><th>Ingredient</th><th class="n">Qty</th>${sc ? '<th class="n">Price per unit</th><th class="n">Cost</th>' : ''}${edit ? '<th></th>' : ''}</tr></thead><tbody>
    ${lines.map(l => { const it = S.itemsById[l.item_id] || {}, u = esc(itemUnit(l.item_id)); return `${head(l.item_id)}<tr><td>${esc(itemName(l.item_id))}</td>
-     <td class="n nowrap">${edit ? `<input name="q_${l.item_id}" type="number" step="any" min="0" value="${num(l.qty) || ''}" placeholder="qty?" class="qty${num(l.qty) ? '' : ' need'}">` : num(l.qty) ? fq(l.qty) : '<span class="warn-t small">qty?</span>'} ${u}</td>
+     <td class="n nowrap">${edit ? `<input name="q_${l.item_id}" type="number" step="any" min="0" value="${num(l.qty) || ''}" placeholder="qty?" class="qty${num(l.qty) ? '' : ' need'}">` : num(l.qty) ? fq(l.qty) : '<span class="warn-t small">qty?</span>'} ${u}${l.cooked ? ` <span class="chip warn" title="Cooked weight: purchasing buys ${it.cooked_yield ? fq(num(l.qty) / num(it.cooked_yield)) + ' ' + u + ' raw' : 'raw by the cooked yield'}">cooked</span>` : ''}${l.as_written ? `<div class="small mut">${esc(l.as_written)}</div>` : ''}</td>
      ${sc ? `<td class="n nowrap">${edit ? `₱<input name="p_${l.item_id}" type="number" step="any" min="0" value="${num(it.last_cost) || ''}" placeholder="—" class="qty price" title="Price per ${u}: changes it for every recipe using ${esc(it.name || '')}"> /${u}` : num(it.last_cost) ? `${peso(it.last_cost)} /${u}` : '<span class="mut small">no price</span>'}</td>
      <td class="n" data-linecost="${l.item_id}" data-price="${num(it.last_cost)}" data-qty="${num(l.qty)}">${num(it.last_cost) && num(l.qty) ? peso(num(l.qty) * num(it.last_cost)) : '<span class="mut small">—</span>'}</td>` : ''}${edit ? `<td class="nowrap"><button type="button" class="x" title="Rename, change unit, or replace" data-act="editIng" data-item="${l.item_id}">✎</button><button type="button" class="x" title="Remove" data-act="rmIng" data-dish="${id}" data-item="${l.item_id}">✕</button></td>` : ''}</tr>
    ${edit ? `<tr class="ing-edit" id="ie_${l.item_id}" hidden><td colspan="5"><div class="grid">
      <label>Ingredient name<input name="e_name_${l.item_id}" value="${esc(it.name || '')}" data-cap></label>
      <label>Unit used in recipes<input name="e_unit_${l.item_id}" list="dl-units" value="${esc(it.stock_unit || '')}"></label>
      <label>Price per unit ₱<input name="e_cost_${l.item_id}" type="number" step="any" min="0" value="${num(it.last_cost) || ''}"></label>
-     <label>Or replace with another ingredient (this recipe only)<input name="e_swap_${l.item_id}" list="dl-items" placeholder="leave empty to keep ${esc(it.name || '')}" autocomplete="off"></label></div>
+     <label>Or replace with another ingredient (this recipe only)<input name="e_swap_${l.item_id}" list="dl-items" placeholder="leave empty to keep ${esc(it.name || '')}" autocomplete="off"></label>
+     ${'unit_g' in it ? `<label>Weight of one piece (g)<input name="e_ug_${l.item_id}" type="number" step="any" min="0" value="${it.unit_g ?? ''}" placeholder="e.g. 1200 for a whole chicken"></label>
+     <label>Grams in 1 cup (240 ml)<input name="e_gc_${l.item_id}" type="number" step="any" min="0" value="${it.g_per_ml ? Math.round(num(it.g_per_ml) * 240) : ''}" placeholder="${prGuess(PR_DENS, it.name) ? 'about ' + Math.round(prGuess(PR_DENS, it.name) * 240) : 'weigh one cup'}"></label>
+     <label>Cooked yield %<input name="e_cy_${l.item_id}" type="number" step="any" min="5" max="100" value="${it.cooked_yield ? Math.round(num(it.cooked_yield) * 100) : ''}" placeholder="cooked ÷ raw weight"> <span class="small mut">${it.cooked_yield && it.yield_estimate !== false ? 'estimate: weigh raw and cooked once and enter it' : ''}</span></label>` : ''}</div>
      <p class="small mut">Name, unit and price belong to the ingredient, so they change in every recipe that uses it. Price is updated again automatically when goods are received.</p>
      <div class="row end"><button type="button" class="ghost" data-act="editIng" data-item="${l.item_id}">Cancel</button><button type="button" class="pri" data-act="saveIng" data-dish="${id}" data-item="${l.item_id}">Save ingredient</button></div></td></tr>` : ''}`; }).join('')}
    </tbody>${sc ? `<tfoot><tr><td colspan="5" id="recipeTotal" data-tray="${trayP}" data-serves="${serves}">${recipeTotalText(cost, trayP, serves)}</td></tr></tfoot>` : ''}</table></div>` : `<p class="mut">No ingredients yet${edit ? ' — add the first one below. The recipe is saved as you go.' : '.'}</p>`}
@@ -2117,6 +2123,15 @@ routes['c/recipe'] = async id => {
        <p class="small mut">Adds the other recipe's ingredients that aren't here yet (quantities you already have stay). Good for variants of the same dish.</p>
        <datalist id="dl-recipes">${S.dishes.filter(x => x.id !== id && x.active).map(x => `<option value="${esc(x.name)}">`).join('')}</datalist></details>` : ''}
   </form>
+  ${edit ? `<details class="card paste" ${lines.length ? '' : 'open'}><summary><b>Paste a recipe</b> <span class="small mut">write it the usual way; the app reads it and converts cups and spoons</span></summary>
+    <textarea id="pasteText" rows="8" placeholder="Makes: 11-12 orders
+Whole Chicken - 3 whole
+Cane Vinegar - 2 1/2 cups
+Garlic - 150g
+Laurel Leaves - approx 4-5 pcs
+Oxtail - 50g cooked"></textarea>
+    <div class="row end mt">${prepItemOf(id) ? '' : `<button type="button" class="ghost" data-act="makePrep" data-id="${id}" title="For sauces, pastes and marinades used inside other dishes">Use ${esc(d.name)} as an ingredient</button>`}<button type="button" class="pri" data-act="pasteRead" data-id="${id}">Read it</button></div>
+    <div id="pastePrev"></div></details>` : ''}
   ${lines.length && sc ? costingCard(d, r, lines, serves, edit) : ''}
   ${edit || r?.method ? `<section class="card"><h2>Method &amp; notes</h2>${edit ? `<textarea id="recipeMethod" data-dish="${id}" rows="5" placeholder="Prep and cooking steps, yields, plating, what to watch out for…">${esc(r?.method || '')}</textarea><p class="small mut">Saves when you click away. Printed on the recipe card.</p>` : `<p class="pre">${esc(r.method)}</p>`}</section>` : ''}`}`;
 };
@@ -2732,6 +2747,13 @@ ACT.saveIng = async el => {
   const patch = { name, stock_unit: unit };
   if (it && it.purchase_unit === it.stock_unit && num(it.units_per_purchase) === 1) patch.purchase_unit = unit;
   if (cost !== '' && cost != null) { if (num(cost) < 0) return toast('Price cannot be negative.', true); patch.last_cost = num(cost); }
+  if (it && 'unit_g' in it) {
+    const ug = f['e_ug_' + id], gc = f['e_gc_' + id], cy = f['e_cy_' + id];
+    patch.unit_g = ug === '' || ug == null ? null : num(ug) || null;
+    patch.g_per_ml = gc === '' || gc == null ? null : (num(gc) / 240) || null;
+    const ny = cy === '' || cy == null ? null : Math.min(1, Math.max(0.06, num(cy) / 100));
+    if (ny !== (it.cooked_yield == null ? null : num(it.cooked_yield))) { patch.cooked_yield = ny; patch.yield_estimate = ny == null; }
+  }
   await db.update('items', patch, { id });
   await loadMaster(); toast('Ingredient saved'); refresh();
 };
@@ -2741,6 +2763,174 @@ ACT.verify = async el => { const f = formData(el.closest('form'));
   if (blank.length) return toast(`Fill in the quantity for ${blank.join(', ')} before verifying.`, true);
   await FORMS.saveRecipe(f, el.closest('form')); await db.rpc('verify_recipe', { p_dish: el.dataset.id }); toast('Recipe verified — it will now be used for purchase requests'); refresh(); };
 
+
+/* ================= PASTE A RECIPE (kitchen writes it the usual way; the app reads it) =================
+   Lines like "Cane Vinegar - 2 1/2 cups", "50g - oxtail", "3 whole chickens", "Makes: 11-12 orders".
+   Cups and spoons are US (1 cup = 240 ml). Ranges: ingredients take the high end, yields the low end.
+   Words like "cooked" mark cooked weight; the app buys raw using the ingredient's cooked yield. */
+const PR_NUM = String.raw`\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?`;
+const PR_RANGE = new RegExp(String.raw`(${PR_NUM})(?:\s*(?:-|–|to)\s*(${PR_NUM}))?`);
+const prNum = s => { s = String(s).trim(); let m; if ((m = s.match(/^(\d+)\s+(\d+)\/(\d+)$/))) return +m[1] + m[2] / m[3]; if ((m = s.match(/^(\d+)\/(\d+)$/))) return m[1] / m[2]; return parseFloat(s); };
+const PR_UNITS = [[/^(kgs?|kilos?|kilograms?)$/, 'g', 1000], [/^(g|gr|grams?|gms?)$/, 'g', 1], [/^(l|ltrs?|liters?|litres?)$/, 'ml', 1000], [/^(ml|milliliters?|millilitres?)$/, 'ml', 1],
+  [/^(cups?|c)$/, 'ml', 240], [/^(tbsps?|tablespoons?|tbs)$/, 'ml', 15], [/^(tsps?|teaspoons?)$/, 'ml', 5],
+  [/^(pcs?|pieces?|whole|wholes|heads?|cloves?|bunch(es)?|bundles?|packs?|packets?|cans?|bottles?|sachets?|eggs?|leaves|leaf|sticks?|stalks?|slices?|thumbs?)$/, 'pc', 1]];
+const prUnit = w => { const x = String(w || '').toLowerCase().replace(/\.$/, ''); for (const [re, k, f] of PR_UNITS) if (re.test(x)) return { k, f, word: x }; return null; };
+// grams per ml and grams per piece when the ingredient doesn't say: standard kitchen figures, shown as estimates
+const PR_DENS = [[/brown sugar|muscovado/, 0.83], [/sugar/, 0.85], [/cracked.*pepper|pepper.*cracked/, 0.4], [/pepper|paminta/, 0.5], [/salt|asin/, 1.2], [/vinegar|suka/, 1.01],
+  [/soy|toyo/, 1.17], [/fish sauce|patis/, 1.2], [/oyster sauce/, 1.25], [/oil|mantika/, 0.92], [/honey/, 1.42], [/ketchup|catsup|banana sauce/, 1.1], [/mayo/, 0.95], [/butter|margarine/, 0.96],
+  [/flour|harina/, 0.53], [/corn ?starch|cornstarch|gawgaw/, 0.54], [/coconut (milk|cream)|gata/, 1.0], [/milk|cream|evap/, 1.03], [/garlic|ginger|luya|bawang/, 0.9], [/aji|seasoning|msg|powder|granules/, 0.6],
+  [/water|broth|stock|juice/, 1.0]];
+const PR_PCG = [[/whole chicken/, 1200], [/\beggs?\b|itlog/, 60], [/laurel|bay leaf/, 0.2], [/garlic|bawang/, 40], [/onion|sibuyas/, 150], [/tomato|kamatis/, 100], [/calamansi/, 15],
+  [/chil(i|e)|sili/, 5], [/lemongrass|tanglad/, 15], [/ginger|luya/, 25], [/potato|patatas/, 180], [/carrot/, 120], [/eggplant|talong/, 150]];
+const prGuess = (list, name) => { const n = String(name || '').toLowerCase(); for (const [re, v] of list) if (re.test(n)) return v; return null; };
+// one parsed line → quantity in the ingredient's own unit
+function prConvert(it, qty, u, name) {
+  const su = String(it.stock_unit || '').toLowerCase(), tm = su === 'kg' ? 1000 : su === 'g' ? 1 : 0, tv = su === 'l' ? 1000 : su === 'ml' ? 1 : 0;
+  if (qty == null) return { q: null, note: 'quantity missing', est: true };
+  if (!u) u = { k: 'pc', f: 1, word: '' };
+  const base = qty * u.f, d = num(it.g_per_ml) || prGuess(PR_DENS, it.name || name), dEst = !num(it.g_per_ml);
+  let pg = num(it.unit_g) || prGuess(PR_PCG, (it.name || name) + (/clove/.test(u.word) ? ' clove' : ''));
+  if (/clove/.test(u.word) && /garlic|bawang/i.test(it.name || name)) pg = 5;
+  const pgEst = !num(it.unit_g);
+  let g = null, ml = null, pc = null, est = false, how = '';
+  if (u.k === 'g') g = base;
+  if (u.k === 'ml') { ml = base; if (u.f !== 1 && u.f !== 1000) how = `${fq(qty)} ${u.word} = ${fq(ml)} ml`; }
+  if (u.k === 'pc') pc = base;
+  if (tm) {                       // ingredient counted by weight
+    if (g == null && ml != null) { if (!d) return { q: null, note: 'needs grams per cup', est: true }; g = ml * (d || 1); est = dEst; how += `${how ? ' ≈ ' : ''}${fq(Math.round(g))} g`; }
+    if (g == null && pc != null) { if (!pg) return { q: null, note: 'needs weight per piece', est: true }; g = pc * pg; est = pgEst; how = `${fq(pc)} pc × ${fq(pg)} g`; }
+    return { q: +(g / tm).toFixed(4), note: how, est };
+  }
+  if (tv) {                       // counted by volume
+    if (ml == null && g != null) { if (!d) return { q: null, note: 'needs grams per cup', est: true }; ml = g / d; est = dEst; how = `${fq(g)} g ≈ ${fq(Math.round(ml))} ml`; }
+    if (ml == null && pc != null) { if (!pg || !d) return { q: null, note: 'needs weight per piece', est: true }; ml = pc * pg / d; est = true; }
+    if (d) { how += `${how ? ' ' : ''}≈ ${fq(Math.round(ml * d))} g`; est = est || dEst; }
+    return { q: +(ml / tv).toFixed(4), note: how, est };
+  }
+  // counted by the piece (pc, pack, can…)
+  if (pc != null) {   // pieces into a counted unit: only the same kind (pc → pc, pack → pack); leaves into packs needs the cook
+    const same = /^(pc|pcs|piece)$/.test(su) || (u.word && u.word.replace(/s$/, '') === su.replace(/s$/, ''));
+    return same ? { q: pc, note: '', est: false } : { q: null, note: `${fq(pc)} ${u.word || 'pc'}: how much is that in ${su}? Or change the ingredient's unit to pc`, est: true };
+  }
+  if (!pg) return { q: null, note: `needs weight per ${su || 'piece'}`, est: true };
+  const gg = g != null ? g : ml * (d || 1);
+  return { q: +(gg / pg).toFixed(3), note: `${fq(Math.round(gg))} g ÷ ${fq(pg)} g per ${su}`, est: pgEst || (g == null && dEst) };
+}
+function parseRecipeText(text) {
+  const out = { name: '', makes: null, makesUnit: '', cookedAll: false, lines: [] };
+  for (let raw of String(text || '').split(/\r?\n/)) {
+    let s = raw.replace(/[•·*]/g, ' ').replace(/\s+/g, ' ').trim(); if (!s) continue;
+    let m;
+    if ((m = s.match(/^recipe(?: name)?\s*:?\s*(.*)$/i))) { if (m[1]) out.name = m[1].replace(/^\d+\.\s*/, ''); continue; }
+    if ((m = s.match(/^(?:makes|yield|yields|portions?|serves|orders?)\b\s*:?\s*(.+)$/i)) || (m = s.match(/^(.*\d.*)\b(?:orders?)\s*yield$/i))) {
+      const r = m[1].match(PR_RANGE); if (r) { out.makes = Math.min(prNum(r[1]), r[2] ? prNum(r[2]) : Infinity); const w = m[1].slice(m[1].indexOf(r[0]) + r[0].length).trim().split(' ')[0].toLowerCase(); out.makesUnit = prUnit(w) ? w : /order|serving|pax|guest/.test(w) || !w ? 'orders' : w; }
+      continue; }
+    if (/^portioning\b/i.test(s)) { out.cookedAll = out.cookedAll || /cooked/i.test(s); out.perOrder = true; continue; }
+    if ((m = s.match(/^dish\s*:\s*(.+)$/i))) { out.name = out.name || m[1].split(/\s[-–]\s/)[0].trim(); out.cookedAll = out.cookedAll || /cooked/i.test(m[1]); continue; }
+    const cooked = /\bcooked\b/i.test(s);
+    let paren = (s.match(/\(([^)]*)\)/g) || []).join(' ').toLowerCase();
+    s = s.replace(/\([^)]*\)/g, ' ').replace(/\b(approx(imately)?\.?|about|around|cooked( weight)?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    let name = '', qtyPart = '';
+    const parts = s.split(/\s+[-–:]\s+|\s+[-–]$|^[-–]\s+/).filter(Boolean);
+    if (parts.length >= 2) { const iq = PR_RANGE.test(parts[1]) && /^\s*\d/.test(parts[1]) ? 1 : /^\s*\d/.test(parts[0]) ? 0 : 1; qtyPart = parts[iq]; name = parts.filter((_, i) => i !== iq).join(' - '); }
+    else if ((m = s.match(new RegExp(String.raw`^(${PR_NUM}(?:\s*(?:-|–|to)\s*(?:${PR_NUM}))?)\s*([a-zA-Z]+\.?)?\s+(.+)$`)))) { const u = prUnit(m[2]); qtyPart = m[1] + (u ? ' ' + m[2] : ''); name = (u ? '' : (m[2] || '') + ' ') + m[3]; }
+    else { if (!out.name && !out.lines.length) out.name = s.replace(/^\d+\.\s*/, ''); else if (/^\d+\.\s/.test(s)) out.name = out.name || s.replace(/^\d+\.\s*/, ''); continue; }
+    name = name.replace(/^\d+\.\s*/, '').trim();
+    const r = qtyPart.match(PR_RANGE), after = r ? qtyPart.slice(qtyPart.indexOf(r[0]) + r[0].length).trim() : '';
+    const qty = r ? (r[2] ? Math.max(prNum(r[1]), prNum(r[2])) : prNum(r[1])) : null;
+    let u = prUnit(after.split(' ')[0]) || (paren.match(/\btsp\b|teaspoon/) ? prUnit('tsp') : paren.match(/\btbsp\b|tablespoon/) ? prUnit('tbsp') : null);
+    if (!u && /^(\d+(\.\d+)?)(kg|g|ml|l)$/i.test(qtyPart.replace(/\s/g, ''))) u = prUnit(qtyPart.replace(/\s/g, '').replace(/^[\d.]+/, ''));
+    out.lines.push({ written: raw.trim(), name, qty, u, cooked, cookedAll: out.cookedAll });
+  }
+  if (out.perOrder && out.makes == null) { out.makes = 1; out.makesUnit = 'orders'; }   // a portioning sheet is for one order
+  return out;
+}
+function prMatch(name) {
+  const id = itemIdFromName(name); if (id) return id;
+  const n = normName(name), plural = n.replace(/s$/, '');
+  const exact = S.items.find(i => normName(i.name) === plural || normName(i.name).replace(/s$/, '') === plural); if (exact) return exact.id;
+  return itemGuess(name)?.id || null;
+}
+function pastePreview(dishId) {
+  const P = S.paste; if (!P) return '';
+  const isPrep = !!prepItemOf(dishId);
+  const rows = P.lines.map((l, i) => {
+    const id = l.item || prMatch(l.name), it = id ? S.itemsById[id] : null;
+    const c = it ? prConvert(it, l.qty, l.u, l.name) : { q: l.qty, note: 'new ingredient', est: false };
+    const unit = it ? it.stock_unit : (l.u?.k === 'g' ? 'kg' : l.u?.k === 'ml' ? 'L' : 'pc');
+    const q = it ? c.q : (l.qty == null ? null : l.u?.k === 'g' ? +(l.qty * l.u.f / 1000).toFixed(4) : l.u?.k === 'ml' ? +(l.qty * l.u.f / 1000).toFixed(4) : l.qty);
+    return `<tr class="${it ? '' : 'pp-new'}"><td class="small">${esc(l.written)}</td>
+      <td><input name="pn_${i}" value="${esc(it ? it.name : l.name)}" list="dl-items" autocomplete="off">${it ? '' : '<div class="small warn-t">New ingredient: pick the unit and category</div>'}</td>
+      <td class="nowrap"><input name="pq_${i}" type="number" step="any" min="0" value="${q ?? ''}" class="qty${q == null ? ' need' : ''}"> ${it ? esc(unit) : `<input name="pu_${i}" value="${esc(unit)}" list="dl-units" class="qty">`}
+        ${it ? '' : `<input name="pc_${i}" list="dl-cats" placeholder="Category" class="qty">`}</td>
+      <td class="small">${c.note ? esc(c.note) : ''}${c.est ? ' <span class="chip warn">estimate</span>' : ''}</td>
+      <td><label class="small"><input type="checkbox" name="pk_${i}" ${l.cooked || (l.cookedAll && it && !it.prep_dish && (it.cooked_yield || /meat|beef|pork|poultry|chicken|seafood|fish/i.test(it.category + ' ' + it.name))) ? 'checked' : ''}> cooked</label><input type="hidden" name="pw_${i}" value="${esc(l.written)}"></td></tr>`; }).join('');
+  const mk = P.makes;
+  return `<form data-form="pasteSave" data-id="${dishId}" class="mt">
+    <div class="grid">${isPrep ? `<label>One batch makes<input name="makes" type="number" step="any" min="0" value="${mk ?? ''}" placeholder="e.g. 5"> <span class="small mut">${esc(S.itemsById[prepItemOf(dishId)]?.stock_unit || 'kg')} of ${esc(S.itemsById[prepItemOf(dishId)]?.name || '')}</span></label>`
+      : `<label>Restaurant orders one batch makes<input name="makes" type="number" step="any" min="0" value="${mk ?? ''}" placeholder="e.g. 11"></label>
+         <label>Buffet guests one batch serves<input name="guests" type="number" step="any" min="0" value="${mk ? Math.round(mk * HOUSE.pax / HOUSE.servingsPerTray) : ''}" placeholder="from the orders"></label>`}</div>
+    ${isPrep ? '' : '<p class="small mut">Guests follow the house rule (1 restaurant order ≈ a third of a 10-guest tray). Change it if this dish portions differently on a buffet.</p>'}
+    <div class="tw"><table class="pp"><thead><tr><th>As written</th><th>Ingredient</th><th>Qty in the ingredient's unit</th><th>How it was worked out</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="small mut">Cups and spoons are US (1 cup = 240 ml). Estimates use standard weights until the ingredient has its own. "Cooked" lines are cooked weight; purchasing buys the raw weight using the ingredient's cooked yield.</p>
+    <div class="row end"><button type="button" class="ghost" data-act="pasteCancel">Cancel</button><button class="pri">Save as this recipe</button></div></form>`;
+}
+const prepItemOf = dishId => S.items.find(i => i.prep_dish === dishId)?.id || null;
+ACT.pasteRead = async el => {
+  const t = document.getElementById('pasteText')?.value || ''; const P = parseRecipeText(t);
+  if (!P.lines.length) return toast('No ingredient lines found. Write one per line, e.g. "Garlic - 150g".', true);
+  S.paste = P; document.getElementById('pastePrev').innerHTML = pastePreview(el.dataset.id) + itemDatalist()
+    + `<datalist id="dl-cats">${[...new Set(S.items.map(i => i.category))].sort().map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
+};
+ACT.pasteCancel = () => { S.paste = null; const p = document.getElementById('pastePrev'); if (p) p.innerHTML = ''; };
+FORMS.pasteSave = async (f, el) => {
+  const dish = el.dataset.id, P = S.paste; if (!P) return;
+  const rows = [];
+  for (let i = 0; i < P.lines.length; i++) {
+    const name = (f['pn_' + i] || '').trim().replace(/\s+/g, ' '); if (!name) continue;
+    let id = itemIdFromName(name) || prMatch(name);
+    if (!id) {
+      const unit = (f['pu_' + i] || '').trim(); if (!unit) return toast(`Pick a unit for ${name}.`, true);
+      const row = { name, category: (f['pc_' + i] || '').trim() || 'Others', stock_unit: unit, purchase_unit: unit, units_per_purchase: 1, last_cost: 0 };
+      try { id = (await db.insert('items', row))[0]?.id; } catch (err) {
+        if (!/duplicate|unique/i.test(err.message || '')) throw err;
+        const [old] = await db.select('items', { cols: 'id', eq: { name } }); id = old?.id; if (id) await db.update('items', { active: true }, { id }); }
+    }
+    if (!id) continue;
+    const ex = rows.find(r => r.item_id === id), qty = f['pq_' + i] === '' ? 0 : num(f['pq_' + i]);
+    if (ex) { ex.qty += qty; ex.as_written += ' + ' + f['pw_' + i]; continue; }
+    rows.push({ dish_id: dish, item_id: id, qty, cooked: !!f['pk_' + i], as_written: (f['pw_' + i] || '').slice(0, 200) });
+  }
+  if (!rows.length) return toast('Nothing to save.', true);
+  const old = await db.select('recipe_lines', { cols: 'item_id', eq: { dish_id: dish } });
+  if (old.length && !confirm(`Replace the ${old.length} ingredient${old.length > 1 ? 's' : ''} in this recipe with the ${rows.length} you pasted?`)) return;
+  await ensureRecipe(dish);
+  const isPrep = !!prepItemOf(dish), makes = num(f.makes), guests = num(f.guests);
+  const patch = { status: 'draft', verified_by: null, verified_at: null };
+  if (isPrep && makes > 0) patch.batch_serves = makes;
+  if (!isPrep && makes > 0) { patch.orders_per_batch = makes; patch.batch_serves = guests > 0 ? guests : Math.round(makes * HOUSE.pax / HOUSE.servingsPerTray); }
+  else if (!isPrep && guests > 0) patch.batch_serves = guests;
+  await db.update('recipes', patch, { dish_id: dish });
+  await db.remove('recipe_lines', { dish_id: dish });
+  for (const r of rows) await db.insert('recipe_lines', r);
+  S.paste = null; await loadMaster(); toast(`Recipe saved: ${rows.length} ingredients${rows.some(r => !r.qty) ? ' (some quantities still empty)' : ''}`); refresh();
+};
+// Prep recipe: the dish becomes an ingredient other recipes can use (Kare-Kare Sauce, garlic paste, marinades)
+ACT.makePrep = async el => {
+  const d = S.dishById[el.dataset.id]; if (!d) return;
+  const unit = (prompt(`${d.name} will be an ingredient other recipes can use.\n\nWhat unit is it measured in? (kg, L or pc)`, 'kg') || '').trim(); if (!unit) return;
+  const row = { name: d.name, category: 'Prep (made in-house)', stock_unit: unit, purchase_unit: unit, units_per_purchase: 1, last_cost: 0, prep_dish: d.id };
+  try { await db.insert('items', row); } catch (err) {
+    if (!/duplicate|unique/i.test(err.message || '')) throw err;
+    const [old] = await db.select('items', { cols: 'id', eq: { name: d.name } }); if (old) await db.update('items', { prep_dish: d.id, active: true }, { id: old.id }); }
+  await ensureRecipe(d.id); await loadMaster(); toast(`${d.name} can now be used as an ingredient. Set how much one batch makes.`); refresh();
+};
+// Restaurant orders per batch, and a prep recipe's batch yield: saved straight away
+document.addEventListener('change', async e => {
+  const d = e.target.dataset?.ordersbatch || e.target.dataset?.prepmakes; if (!d) return;
+  const v = num(e.target.value); if (!(v > 0)) return toast('Enter a number above 0.', true);
+  try { await ensureRecipe(d); await db.update('recipes', e.target.dataset.ordersbatch ? { orders_per_batch: v } : { batch_serves: v }, { dish_id: d }); toast('Saved'); } catch (err) { toast(err.message, true); }
+});
 
 /* ================= INQUIRIES (from the website) ================= */
 const BK_STATUS = { new: 'New', contacted: 'Contacted', quoted: 'Quoted', won: 'Won', lost: 'Lost', spam: 'Spam' };
@@ -3089,12 +3279,41 @@ async function kRestock(d) {
   d = d || S.kDate || today();
   const rows = await db.rpc('kitchen_sheet', { p_date: d });
   const need = rows.map(r => ({ ...r, end: kEnd(r) })).filter(r => r.end < num(r.min_level)).map(r => ({ ...r, need: Math.max(num(r.par) - r.end, 0) }));
+  const co = canCommissary(), kits = co ? ((await appCfg()).kitchens || []) : [];
+  const comm = kits.find(k => /commiss/i.test(k.name || '')) || kits[0];
   return `<div class="card"><div class="row wrap"><label class="inline">Date <input type="date" value="${d}" onchange="location.hash='#/r/kitchen/restock/'+this.value" max="${today()}"></label><span class="sp"></span><button class="pdf" data-act="kDayPdf" data-d="${d}">Daily report (PDF)</button><button class="ghost" onclick="window.print()">Print this list</button></div></div>
-   ${need.length ? `<div class="card tw"><h2>To cook — ${esc(fmtD(d))}</h2><p class="small mut">Dishes that ended below their low level. Cook back up to par.</p>
+   ${need.length ? `<div class="card tw"><h2>To cook — ${esc(fmtD(d))}</h2><p class="small mut">Dishes that ended below their low level. Cook back up to par.${co ? ' Change a number in Cook if the commissary will make a different amount.' : ''}</p>
      <table><thead><tr><th>Dish</th><th class="n">Ending</th><th class="n">Par</th><th class="n">Cook</th></tr></thead><tbody>
-     ${kGroups(need, 'protein').map(([g, l]) => `<tr class="grp"><td colspan="4">${esc(g)}</td></tr>${l.sort((a, b) => b.need - a.need).map(r => `<tr><td>${esc(r.name)}</td><td class="n ${r.end <= 0 ? 'bad-t' : ''}">${fq(r.end)}</td><td class="n">${fq(r.par)}</td><td class="n"><b>${fq(r.need)}</b></td></tr>`).join('')}`).join('')}
-     </tbody></table></div>` : '<div class="empty">Nothing is low. </div>'}`;
+     ${kGroups(need, 'protein').map(([g, l]) => `<tr class="grp"><td colspan="4">${esc(g)}</td></tr>${l.sort((a, b) => b.need - a.need).map(r => `<tr><td>${esc(r.name)}</td><td class="n ${r.end <= 0 ? 'bad-t' : ''}">${fq(r.end)}</td><td class="n">${fq(r.par)}</td><td class="n">${co ? `<input type="number" step="any" min="0" class="qty" data-cook="${r.dish_id}" value="${fq(r.need)}" aria-label="Orders to cook: ${esc(r.name)}">` : `<b>${fq(r.need)}</b>`}</td></tr>`).join('')}`).join('')}
+     </tbody></table></div>
+     ${co ? `<section class="card co"><div class="row wrap"><h2>Commissary order</h2><span class="sp"></span>${kits.length > 1 ? `<label class="inline small">Store counted<select id="coLoc">${kits.map(k => opt(k.id, k.name, k.id === comm?.id)).join('')}</select></label>` : ''}<button class="pri" data-act="coCalc" data-d="${d}">Work out ingredients</button></div>
+       <p class="small mut">Turns the orders to cook into ingredients with each dish's recipe, takes off what the store already has, and makes one purchase request for the rest. Draft recipes count too, marked as estimates.</p>
+       <div id="coOut"></div></section>` : ''}` : '<div class="empty">Nothing is low. </div>'}`;
 }
+const canCommissary = () => isAdmin() || canAny('manager', 'head_chef', 'chef', 'storekeeper', 'purchaser');
+const coLines = () => [...document.querySelectorAll('[data-cook]')].map(i => ({ dish_id: i.dataset.cook, orders: num(i.value) })).filter(x => x.orders > 0);
+function coHtml(res, d) {
+  const items = res.items || [], buy = items.filter(x => num(x.to_buy) > 0), est = items.some(x => x.estimate);
+  const cost = buy.reduce((a, x) => a + num(x.to_buy) * num(x.last_cost), 0);
+  return `${res.missing?.length ? `<div class="alert warn"><b>No recipe yet, not counted:</b> ${res.missing.map(esc).join(', ')}. Add them on the dish's recipe page (Paste a recipe).</div>` : ''}
+   ${items.length ? `<div class="tw"><table><thead><tr><th>Ingredient</th><th class="n">Needed</th><th class="n">In store</th><th class="n">To buy</th>${canSeeCost() ? '<th class="n">Est.</th>' : ''}</tr></thead><tbody>
+   ${shopRows(items, x => x.item_id, x => x.to_buy, canSeeCost() ? 5 : 4, x => `<tr class="${num(x.to_buy) > 0 ? '' : 'mut'}"><td>${esc(x.name)}${x.estimate ? ` <span class="chip warn" title="${esc(x.why || '')}">estimate</span>` : ''}<div class="small mut">${esc(x.dishes || '')}</div></td>
+     <td class="n">${fq(x.needed)} ${esc(x.unit)}</td><td class="n">${fq(x.in_store)}</td><td class="n"><b>${num(x.to_buy) > 0 ? fq(x.to_buy) + ' ' + esc(x.unit) : '—'}</b></td>${canSeeCost() ? `<td class="n">${num(x.to_buy) > 0 && num(x.last_cost) ? peso(num(x.to_buy) * num(x.last_cost)).replace('.00', '') : ''}</td>` : ''}</tr>`)}
+   </tbody></table></div>
+   <div class="row wrap mt"><span class="small mut">${buy.length} to buy${canSeeCost() && cost ? ' · est. ' + peso(cost).replace('.00', '') : ''}${est ? ' · estimates come from draft recipes or estimated cooked yields' : ''}</span><span class="sp"></span>
+     ${buy.length ? `<button class="pri" data-act="coMake" data-d="${d}">${res.pr ? 'Update' : 'Create'} purchase request</button>` : '<b class="ok-t">The store has everything.</b>'}</div>` : '<p class="mut">None of these dishes has a recipe yet.</p>'}`;
+}
+ACT.coCalc = async el => {
+  const lines = coLines(); if (!lines.length) return toast('Nothing to cook.', true);
+  const res = await db.rpc('commissary_order', { p_lines: lines, p_loc: document.getElementById('coLoc')?.value || null, p_make: false, p_date: el.dataset.d });
+  document.getElementById('coOut').innerHTML = coHtml(res, el.dataset.d);
+};
+ACT.coMake = async el => {
+  const lines = coLines(); if (!lines.length) return toast('Nothing to cook.', true);
+  const res = await db.rpc('commissary_order', { p_lines: lines, p_loc: document.getElementById('coLoc')?.value || null, p_make: true, p_date: el.dataset.d });
+  if (!res.pr) return toast('Nothing to buy: the store has everything.');
+  toast(`${res.pr}: ${res.lines} item${res.lines === 1 ? '' : 's'} to buy for the commissary`); if (member('catering')) go('#/c/pr/' + res.pr_id); else document.getElementById('coOut').innerHTML = coHtml(res, el.dataset.d) + `<p class="alert ok">Sent to purchasing as <b>${esc(res.pr)}</b>.</p>`;
+};
 // date-only arithmetic in UTC so the phone's time zone can't shift the day
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const weekStart = d => addDays(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7));   // Monday

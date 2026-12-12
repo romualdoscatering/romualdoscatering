@@ -2000,3 +2000,10 @@ form .oot-staff label.chk .small{margin-left:auto}
 .hs-m{display:flex;flex-direction:column;gap:3px;min-width:0}.hs-m b{font-size:17px}.hs-m small{font-size:14px;color:var(--mut)}
 .hs-none{padding:18px;text-align:center;color:var(--mut);font-size:16px;background:#fff;border-radius:14px;border:1px dashed #e0d8c4}
 @media (max-width:380px){.hs-btns{grid-template-columns:1fr}.hs-t{flex-basis:70px;font-size:16px}}
+/* Paste a recipe + commissary order */
+.paste textarea{width:100%;font-family:inherit;font-size:15px;line-height:1.5}
+.paste summary{cursor:pointer}
+table.pp td{vertical-align:top}table.pp input:not([type=checkbox]){width:100%;min-width:90px}table.pp .qty{width:90px;min-width:0}
+tr.pp-new td{background:#fff8e6}
+.co table td .chip{font-size:11px}
+@media (max-width:560px){.co th:nth-child(3),.co td:nth-child(3),.co th:nth-child(5),.co td:nth-child(5){display:none}.co td,.co th{padding-left:6px;padding-right:6px}.co td .small{font-size:11px}}
