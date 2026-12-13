@@ -2011,3 +2011,24 @@ tr.pp-new td{background:#fff8e6}
 form label.chk,.modal label.chk{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;text-align:left}
 form label.chk input[type=checkbox],.modal label.chk input[type=checkbox]{width:20px;height:20px;margin:0;flex:none}
 .hr-staff select[name=pay_basis]{min-width:100px}
+/* Staff pay: desktop. Wider page, compact name column (Edit and app account as small links), narrow inputs, name stays in view while scrolling sideways */
+main:has(table.hr-staff){max-width:1560px}
+.hr-staff td{vertical-align:middle;padding:8px 6px}
+.hr-staff td:nth-child(2){min-width:180px;max-width:230px}
+.hr-staff td:nth-child(2) .lnk{display:inline;border:0;background:none;box-shadow:none;min-height:0;padding:0 0 0 6px;font-size:12.5px;font-weight:600;color:#8a5a00;text-decoration:underline;cursor:pointer;text-align:left}
+.hr-staff td:nth-child(2) .lnk[data-act="schLink"]{display:block;padding:2px 0 0;color:var(--mut);font-weight:500}
+.hr-staff input,.hr-staff select{min-height:36px;padding:6px 8px;font-size:13.5px}
+.hr-staff input[name=daily_rate],.hr-staff input[name=monthly_rate]{width:92px;text-align:right}
+.hr-staff input[name=shift_start]{width:118px}
+.hr-staff input[name=department]{width:120px}
+.hr-staff input[name=hired_on]{width:140px}
+.hr-staff select[name=pay_basis]{width:104px;min-width:104px}
+.hr-staff .hr-rd{flex-wrap:nowrap}
+.hr-staff td:first-child,.hr-staff th:first-child{position:sticky;left:0;background:var(--card,#fff);z-index:1}
+.hr-staff td:nth-child(2),.hr-staff th:nth-child(2){position:sticky;left:52px;background:var(--card,#fff);z-index:1;box-shadow:6px 0 6px -6px #14213f33}
+.hr-staff td:first-child,.hr-staff th:first-child{width:52px;min-width:52px}
+.hr-staff tr.inact td{opacity:.6}
+@media (max-width:700px){.hr-staff td:nth-child(2),.hr-staff th:nth-child(2),.hr-staff td:first-child,.hr-staff th:first-child{position:static;box-shadow:none}}
+.hr-staff td.c input[type=checkbox]{width:20px;height:20px;min-height:0;padding:0;margin:0}
+.hr-staff td.c,.hr-staff th:nth-child(n+10){padding-left:4px;padding-right:4px;text-align:center}
+.hr-staff th{font-size:11px}
