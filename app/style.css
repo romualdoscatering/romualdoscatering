@@ -2007,3 +2007,7 @@ table.pp td{vertical-align:top}table.pp input:not([type=checkbox]){width:100%;mi
 tr.pp-new td{background:#fff8e6}
 .co table td .chip{font-size:11px}
 @media (max-width:560px){.co th:nth-child(3),.co td:nth-child(3),.co th:nth-child(5),.co td:nth-child(5){display:none}.co td,.co th{padding-left:6px;padding-right:6px}.co td .small{font-size:11px}}
+/* A checkbox with its words beside it, not stacked (Edit staff: Active) */
+form label.chk,.modal label.chk{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;text-align:left}
+form label.chk input[type=checkbox],.modal label.chk input[type=checkbox]{width:20px;height:20px;margin:0;flex:none}
+.hr-staff select[name=pay_basis]{min-width:100px}

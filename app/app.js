@@ -6718,7 +6718,7 @@ async function hrStaffPage() {
   // people who left are hidden; "Show former staff" brings them back (their records are kept for past payroll)
   const gone = staff.filter(e => !e.active), list = staff.filter(e => e.active || (HR.showGone && P[e.id]));
   HR.staffList = staff; HR.depts = [...new Set(profs.map(p => p.department).filter(Boolean))].sort();
-  return `${hrTabs('staff')}<div class="row"><p class="small mut" style="margin:0">Pay details for everyone on the time clock. Leave shift start empty for a flexible ${'9'}-hour shift.</p><span class="sp"></span>${gone.length ? `<button type="button" class="ghost sm" data-act="hrShowGone">${HR.showGone ? 'Hide' : 'Show'} former staff (${gone.length})</button>` : ''}<button type="button" class="pri sm" data-act="hrStaffEdit">＋ Add staff</button></div>
+  return `${hrTabs('staff')}<div class="row"><p class="small mut" style="margin:0">Pay details for everyone on the time clock. Each row saves by itself when you change it. Leave shift start empty for a flexible ${'9'}-hour shift.</p><span class="sp"></span>${gone.length ? `<button type="button" class="ghost sm" data-act="hrShowGone">${HR.showGone ? 'Hide' : 'Show'} former staff (${gone.length})</button>` : ''}<button type="button" class="pri sm" data-act="hrStaffEdit">＋ Add staff</button></div>
     <section class="card"><div class="tw"><table class="hr-t hr-staff"><thead><tr><th>Code</th><th>Name</th><th>Pay</th><th class="n">Daily rate</th><th class="n">Monthly</th><th>Shift start</th><th>Rest day</th><th>Department</th><th>Hired</th><th>SSS</th><th>PhilHealth</th><th>Pag-IBIG</th><th>Tax</th><th></th></tr></thead><tbody>
     ${list.map(e => { const p = P[e.id] || { pay_basis: 'daily', rest_days: [], sss: true, philhealth: true, pagibig: true, tax: true }; return `<tr data-hrstaff="${e.id}" class="${e.active ? '' : 'inact'}">
       <td>${esc(e.code)}</td><td><b>${esc(e.full_name)}</b> <button type="button" class="lnk small" data-act="hrStaffEdit" data-id="${e.id}">Edit</button><div class="small mut">${esc(e.position || '')}${e.active ? '' : ' · inactive'}${e.pin_set ? '' : ' · no PIN'}</div><button type="button" class="lnk small" data-act="schLink" data-id="${e.id}" data-name="${esc(e.full_name)}" data-cur="${e.profile_id || ''}">${e.account ? 'App: ' + esc(e.account) : 'Link app account'}</button></td>
@@ -6769,6 +6769,14 @@ ACT.hrStaffSave = async el => {
   await db.upsert('hr_pay_profiles', row, 'employee_id'); HR.data = null; el.textContent = 'Saved'; toast('Saved'); setTimeout(() => { el.textContent = 'Save'; }, 1500);
 };
 
+// Staff pay rows save by themselves when a field changes (the row's Save button sits far right, out of view on most screens)
+document.addEventListener('change', e => {
+  const tr = e.target.closest?.('table.hr-staff tr[data-hrstaff]'); if (!tr) return;
+  const btn = tr.querySelector('[data-act="hrStaffSave"]'); if (!btn) return;
+  const v = n => tr.querySelector(`[name="${n}"]`)?.value || '';
+  if (!(num(v('daily_rate')) || num(v('monthly_rate')))) return;   // nothing to save until a rate is in
+  ACT.hrStaffSave(btn).catch(err => toast(err.message, true));
+});
 // Cash advances and other deductions
 async function hrDedPage(end) {
   const c = cutoffOf(end || today());
