@@ -2056,3 +2056,4 @@ main:has(table.hr-staff){max-width:1560px}
   .sch-t th:first-child{min-width:190px}
   .sch-t.month .sch-c{min-width:34px;height:34px}
 }
+.hpk-seg{margin:0 0 10px;display:flex}.hpk-seg button{flex:1;padding:8px 10px;font-size:13px}.hpk-seg i{font-style:normal;font-weight:800;margin-left:4px;opacity:.85}

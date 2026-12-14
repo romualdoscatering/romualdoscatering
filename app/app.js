@@ -7571,7 +7571,7 @@ async function pokesSeen(list) {
 // "done / replied" on pokes I sent, since I last looked at Sent
 function pokeNews(sent) {
   const out = [];
-  for (const p of sent || []) if (!p.cancelled_at && !p.auto) for (const r of p.recipients || [])
+  for (const p of sent || []) if (!p.cancelled_at && !pokeIsAuto(p)) for (const r of p.recipients || [])
     if (r.done_at && r.done_at > (p.sender_seen_at || p.created_at)) out.push({ p, r });
   return out.sort((a, b) => b.r.done_at.localeCompare(a.r.done_at));
 }
@@ -7600,19 +7600,31 @@ async function homeJobs() {
   return `<section class="hw-jobs"><h2>Your work</h2><div class="hj-grid">${list.map(([h, b, sub, tone]) =>
     `<a class="hj" href="${h}"><b>${esc(b)}</b><span class="${tone ? 'hj-' + tone : ''}">${esc(sub)}</span></a>`).join('')}</div></section>`;
 }
+const HPK = { tab: null };
 async function homePokes() {
   const d = await db.rpc('my_pokes').catch(() => null); if (!d) return '';
   const all = d.inbox.filter(p => !p.done_at), cut = Date.now() - 3 * 864e5;
   const open = all.filter(p => new Date(p.created_at) >= cut), older = all.length - open.length;   // week-old endorsements bury today's work
-  setTimeout(() => pokesSeen(open), 1200);
+  const team = open.filter(p => !pokeIsAuto(p)), upd = open.filter(pokeIsAuto);
+  let tab = HPK.tab || (() => { try { return localStorage.getItem('rom-hpk'); } catch (e) { return null; } })() || 'team';
+  if (!HPK.tab && tab === 'team' && !team.length && upd.length) tab = 'upd';
+  const list = tab === 'upd' ? upd : team;
+  setTimeout(() => pokesSeen(list), 1200);
   const news = pokeNews(d.sent);
-  return `<section class="hw-panel"><div class="hp-h"><span class="hp-ic pk">${IC.msg(18)}</span><h2>Pokes for you</h2>${open.length ? `<span class="hp-n">${open.length}</span>` : ''}<span class="sp"></span>
+  const seg = `<div class="seg sm hpk-seg"><button type="button" class="${tab === 'team' ? 'on' : ''}" data-hpk="team">From the team${team.length ? ` <i>${team.length}</i>` : ''}</button><button type="button" class="${tab === 'upd' ? 'on' : ''}" data-hpk="upd">App updates${upd.length ? ` <i>${upd.length}</i>` : ''}</button></div>`;
+  return `<section class="hw-panel" id="homePokes"><div class="hp-h"><span class="hp-ic pk">${IC.msg(18)}</span><h2>Pokes for you</h2>${open.length ? `<span class="hp-n">${open.length}</span>` : ''}<span class="sp"></span>
       <a class="hp-a" href="#/pokes/new" title="Poke someone">＋ Poke</a></div>
-    ${news.length ? `<div class="hp-news">${news.slice(0, 3).map(newsLine).join('')}${news.length > 3 ? `<a class="small" href="#/pokes/sent">+ ${news.length - 3} more updates</a>` : ''}</div>` : ''}
-    ${open.length ? open.slice(0, 4).map(p => pokeCard(p, 'in')).join('') + (open.length > 4 ? `<a class="hp-more" href="#/pokes">See all ${open.length} →</a>` : '')
-      : `<div class="hp-empty"><div><b>All clear</b><small>No new endorsements in the last 3 days.</small></div></div>`}
+    ${seg}
+    ${tab === 'team' && news.length ? `<div class="hp-news">${news.slice(0, 3).map(newsLine).join('')}${news.length > 3 ? `<a class="small" href="#/pokes/sent">+ ${news.length - 3} more replies</a>` : ''}</div>` : ''}
+    ${list.length ? list.slice(0, 4).map(p => pokeCard(p, 'in')).join('') + (list.length > 4 ? `<a class="hp-more" href="#/pokes${tab === 'upd' ? '/auto' : ''}">See all ${list.length} →</a>` : '')
+      : `<div class="hp-empty"><div><b>All clear</b><small>${tab === 'upd' ? 'No booking, stock or reminder updates in the last 3 days.' : 'No messages from the team in the last 3 days.'}</small></div></div>`}
     ${older ? `<a class="hp-more" href="#/pokes">${older} older poke${older > 1 ? 's' : ''} in the bell →</a>` : ''}</section>`;
 }
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-hpk]'); if (!b) return;
+  HPK.tab = b.dataset.hpk; try { localStorage.setItem('rom-hpk', HPK.tab); } catch (x) {}
+  const sec = document.getElementById('homePokes'); if (sec) sec.outerHTML = await homePokes();
+});
 routes.pokes = async arg => {
   const tab = ['sent', 'all', 'done', 'auto'].includes(arg) ? arg : 'in', compose = (arg || '').startsWith('new'), preTo = (arg || '').split('~')[1] || '';
   const [d, people] = await Promise.all([db.rpc('my_pokes'), compose ? db.rpc('poke_people') : null]);
@@ -7708,7 +7720,7 @@ FORMS.sendPoke = async (f, form) => {
 };
 // Automatic notices (booking confirmed, event/kitchen/reservation reminders, after-event checks, HR and schedule answers)
 const POKE_AUTO_TO = new Set(['Kitchen', 'Restaurant team', 'Schedule', 'You', 'HR', 'On-call + managers']);
-const pokeIsAuto = p => POKE_AUTO_TO.has(p.to_label) || /^(Past your shift end|Overtime (approved|not approved)|Missed punch:|Leave (request|approved|not approved):|Time-in change|Swap (request|accepted):|After-event check|Time clock:|You are past your shift end|Your overtime|Confirmed|Event \d|Food ready|Reservation |Today: |Tomorrow: |After-event check|Still no after-event|Your (leave|time-in|schedule)|Schedule swap)/.test(String(p.body || ''));
+const pokeIsAuto = p => !!p.auto || POKE_AUTO_TO.has(p.to_label) || /^(Restaurant low on|Kitchen count|Changed:|Updated:|New booking|New inquiry|Added (today|tomorrow)|Event day|Day-before|Borrow)/.test(String(p.body || '')) || /^(Past your shift end|Overtime (approved|not approved)|Missed punch:|Leave (request|approved|not approved):|Time-in change|Swap (request|accepted):|After-event check|Time clock:|You are past your shift end|Your overtime|Confirmed|Event \d|Food ready|Reservation |Today: |Tomorrow: |After-event check|Still no after-event|Your (leave|time-in|schedule)|Schedule swap)/.test(String(p.body || ''));
 // Mark every open poke for me done at once (no phone notice to the senders for each one; they see it in the app)
 ACT.pokeAllDone = async el => {
   const d = await db.rpc('my_pokes'), auto = el.dataset.auto === '1', open = d.inbox.filter(p => !p.done_at && !p.cancelled_at && pokeIsAuto(p) === auto);
