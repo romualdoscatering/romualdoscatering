@@ -2033,3 +2033,26 @@ main:has(table.hr-staff){max-width:1560px}
 .hr-staff td.c,.hr-staff th:nth-child(n+10){padding-left:4px;padding-right:4px;text-align:center}
 .hr-staff th{font-size:11px}
 .pp-pwrow{gap:8px;flex-wrap:wrap}.pp-pwrow input{font-family:ui-monospace,Menlo,monospace;letter-spacing:.5px}
+/* Schedule: quick-set bar and paint mode (tablet and desktop) */
+.sch-brush{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 4px;padding:8px 10px;background:#f6f8fc;border:1px solid #e1e5ee;border-radius:12px}
+.sch-bl{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b6474;margin-right:4px}
+.sch-bb{min-height:36px;padding:6px 12px;border-radius:999px;border:1.5px solid transparent;font-weight:700;font-size:13px;cursor:pointer}
+.sch-bb.work{background:#e6eefb;color:#1f3c74}.sch-bb.off{background:#eceef2;color:#5b6474}.sch-bb.clr{background:#fff;color:#5b6474;border-color:#d3d9e4;border-style:dashed}
+.sch-bb.on{border-color:var(--navy);box-shadow:0 0 0 2px var(--gold);background:var(--navy);color:#fff}
+.sch-bt{display:inline-flex;align-items:center;gap:4px;margin-left:4px}.sch-bt input{width:112px;min-height:36px;padding:4px 6px}.sch-bt span{font-size:12px;color:#5b6474}
+.sch-bh{margin:2px 0 8px}
+.sch-painting .sch-c[data-schcell]{cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
+.sch-painting .sch-n[data-schrow],.sch-painting th[data-schcol]{cursor:copy;text-decoration:underline dotted}
+.sch-painting .sch-n[data-schrow]:hover,.sch-painting th[data-schcol]:hover{background:#fff6dd}
+.sch-c.painted{box-shadow:inset 0 0 0 2px var(--gold)}
+.sch-dept .tw{overflow-x:auto}
+.sch-t td.sch-n{position:sticky;left:0;background:#fff;z-index:1}
+.sch-t th:first-child{position:sticky;left:0;background:#fff;z-index:2}
+@media (min-width:820px){
+  main:has(.sch-team){max-width:1400px}
+  .sch-t{font-size:13.5px;border-spacing:4px}
+  .sch-t.week .sch-c{min-width:96px;height:48px;font-size:13.5px}
+  .sch-t.week .sch-c b{display:block}.sch-t.week .sch-c small{display:block;font-weight:500;opacity:.8}
+  .sch-t th:first-child{min-width:190px}
+  .sch-t.month .sch-c{min-width:34px;height:34px}
+}

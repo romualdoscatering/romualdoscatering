@@ -7129,7 +7129,7 @@ routes.schedule = async arg => {
   const inc = swaps.filter(w => w.to_emp === me && w.status === 'pending'), out = swaps.filter(w => w.from_emp === me && w.status === 'pending');
   const depts = [...new Set(staff.map(s => s.dept || 'Others'))], myDept = staff.find(s => s.id === me)?.dept || 'Others';
   const month = SCH.view === 'month', step = month ? 31 : 7;
-  let mode = month ? 'grid' : (SCH.mode || (() => { try { return localStorage.getItem('rom-sch-mode'); } catch (e) { return null; } })() || 'day');
+  let mode = month ? 'grid' : (SCH.mode || (() => { try { return localStorage.getItem('rom-sch-mode'); } catch (e) { return null; } })() || (edit && innerWidth >= 820 ? 'grid' : 'day'));
   if (!days.includes(SCH.day)) SCH.day = days.includes(today()) ? today() : days[0];
   const title = month ? new Date(r.from + 'T00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : `${fmtD(r.from).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} – ${fmtD(r.to).replace(/^\w+, /, '')}`;
   const nav = `<div class="row sch-nav"><a class="btn ghost sm" href="#/schedule/${addDays(r.from, -step).slice(0, month ? 8 : 10)}${month ? '01' : ''}" aria-label="Earlier">‹</a><b>${title}</b><a class="btn ghost sm" href="#/schedule/${addDays(month ? r.to : r.from, month ? 1 : 7)}" aria-label="Later">›</a>${days.includes(today()) ? '' : `<a class="small" href="#/schedule/${today()}">This week</a>`}</div>`;
@@ -7154,8 +7154,8 @@ routes.schedule = async arg => {
         return `<details class="sch-dept"${(SCH.open ? SCH.open.has(dp) : dp === myDept) || depts.length === 1 ? ' open' : ''}><summary><b>${esc(dp)}</b><span>${on.length} working · ${ppl.length - on.length} off</span></summary>
           ${sorted.map(s => { const c = schCell(s.id, SCH.day); return `<div class="sch-pr${c?.kind === 'off' ? ' off' : ''}${s.id === me ? ' me' : ''}"${edit ? ` data-schcell="${s.id}|${SCH.day}" role="button" tabindex="0"` : ''}><div><b>${esc(s.name)}${s.id === me ? ' (you)' : ''}</b><small>${esc(s.position || '')}</small></div><span class="sch-prt">${esc(schTimeLong(c))}</span></div>`; }).join('')}</details>`; }).join('')}`;
   const gridView = () => depts.map(dp => `<details class="sch-dept"${(SCH.open ? SCH.open.has(dp) : edit || dp === myDept) || depts.length === 1 ? ' open' : ''}><summary><b>${esc(dp)}</b><span>${staff.filter(s => (s.dept || 'Others') === dp).length} people</span></summary>
-      <div class="tw"><table class="sch-t ${SCH.view}"><thead><tr><th>Name</th>${days.map(d => `<th class="${dow(d) === 0 ? 'sun' : ''}${d === today() ? ' today' : ''}">${month ? `${DAYN[dow(d)][0]}<br>${+d.slice(8)}` : `${DAYN[dow(d)]}<br>${+d.slice(8)}`}</th>`).join('')}</tr></thead><tbody>
-      ${staff.filter(s => (s.dept || 'Others') === dp).map(s => `<tr class="${s.id === me ? 'me' : ''}"><td><b>${esc(s.name)}</b><div class="small mut">${esc(s.position || '')}</div></td>
+      <div class="tw"><table class="sch-t ${SCH.view}"><thead><tr><th>Name</th>${days.map(d => `<th class="${dow(d) === 0 ? 'sun' : ''}${d === today() ? ' today' : ''}"${edit ? ` data-schcol="${esc(dp)}|${d}"` : ''}>${month ? `${DAYN[dow(d)][0]}<br>${+d.slice(8)}` : `${DAYN[dow(d)]}<br>${+d.slice(8)}`}</th>`).join('')}</tr></thead><tbody>
+      ${staff.filter(s => (s.dept || 'Others') === dp).map(s => `<tr class="${s.id === me ? 'me' : ''}"><td class="sch-n"${edit ? ` data-schrow="${s.id}" title="With a quick-set picked, tap a name to fill the whole ${month ? 'month' : 'week'}"` : ''}><b>${esc(s.name)}</b><div class="small mut">${esc(s.position || '')}</div></td>
         ${days.map(d => { const c = schCell(s.id, d); return `<td class="sch-c ${c?.kind === 'off' ? 'off' : 'work'}${c?.set ? ' set' : ''}${d === today() ? ' today' : ''}"${edit ? ` data-schcell="${s.id}|${d}"` : ''} title="${esc(s.name)} · ${fmtD(d)} · ${esc(schTimeLong(c))}">${month ? (c?.kind === 'off' ? 'Off' : c?.start ? schT(c.start.slice(0, 5)) : '•') : schTimeGrid(c)}</td>`; }).join('')}</tr>`).join('')}
       </tbody></table></div></details>`).join('');
   return `<div class="row"><h1>Schedule</h1><span class="sp"></span><div class="seg">${['week', 'month'].map(v => `<button type="button" class="${SCH.view === v ? 'on' : ''}" data-schview="${v}">${v === 'week' ? 'Week' : 'Month'}</button>`).join('')}</div></div>
@@ -7170,10 +7170,71 @@ routes.schedule = async arg => {
     <section class="card sch-team"><div class="row"><h2>Team schedule</h2><span class="sp"></span>
         ${month ? '' : `<div class="seg sm">${[['day', 'By day'], ['grid', 'Whole week']].map(([k, l]) => `<button type="button" class="${mode === k ? 'on' : ''}" data-schmode="${k}">${l}</button>`).join('')}</div>`}</div>
       <div class="row sch-tools">${edit && !month ? '<button type="button" class="ghost sm" data-act="schCopyWeek" data-weeks="1">Copy last week</button><button type="button" class="ghost sm" data-act="schCopyWeek" data-weeks="2" title="Copies the last two weeks onto this week and next week, for an A/B rotation">Copy last 2 weeks</button>' : ''}<button type="button" class="ghost sm" data-act="schPrint">Print</button><button type="button" class="ghost sm" data-schall>Open all</button></div>
-      ${edit ? `<p class="small mut">Tap ${mode === 'day' && !month ? 'a name' : 'a box'} to set work hours or a day off.</p>` : ''}
-      ${mode === 'day' && !month ? dayView() : gridView()}
+      ${edit ? (mode === 'day' && !month ? `<p class="small mut">Tap a name to set work hours or a day off. For many changes at once, switch to <b>Whole week</b>.</p>` : schBrushBar()) : ''}
+      <div class="${edit && SCH.brush && !(mode === 'day' && !month) ? 'sch-painting' : ''}">${mode === 'day' && !month ? dayView() : gridView()}</div>
     </section>`;
 };
+// ---- Quick-set: pick a shift once, then tap or drag across boxes (or tap a name for the whole row, a day heading for the whole team) ----
+const schBrushKey = b => !b ? '' : b.clear ? 'clear' : b.kind === 'off' ? 'off' : b.start ? 't:' + b.start + (b.end ? '-' + b.end : '') : 'flex';
+const schBrushLbl = b => b.clear ? 'Usual' : b.kind === 'off' ? 'Off' : b.start ? schT(b.start) + (b.end ? '–' + schT(b.end) : '') : 'Work, no time';
+function schBrushBar() {
+  const cnt = {}; Object.values(SCH.data?.days || {}).forEach(c => { if (c?.kind !== 'off' && c?.start) { const k = c.start.slice(0, 5) + (c.end ? '-' + c.end.slice(0, 5) : ''); cnt[k] = (cnt[k] || 0) + 1; } });
+  const times = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k).sort();
+  ['06:00', '08:00', '10:00', '14:00'].forEach(t => { if (times.length < 6 && !times.some(x => x.startsWith(t))) times.push(t); }); times.sort();
+  const brushes = [{ kind: 'off' }, ...times.map(t => { const [a, b] = t.split('-'); return { kind: 'work', start: a, end: b || null }; }), { kind: 'work', start: null }, { clear: true }];
+  if (SCH.brush && !brushes.some(b => schBrushKey(b) === schBrushKey(SCH.brush))) brushes.splice(brushes.length - 2, 0, SCH.brush);
+  const on = schBrushKey(SCH.brush);
+  return `<div class="sch-brush"><span class="sch-bl">Quick set</span>
+    ${brushes.map(b => `<button type="button" class="sch-bb ${b.clear ? 'clr' : b.kind === 'off' ? 'off' : 'work'}${schBrushKey(b) === on ? ' on' : ''}" data-schbrush="${schBrushKey(b)}">${esc(schBrushLbl(b))}</button>`).join('')}
+    <span class="sch-bt"><input type="time" id="schBrS" aria-label="Start"><span>to</span><input type="time" id="schBrE" aria-label="End (optional)"><button type="button" class="ghost sm" data-schbrush="custom">Use</button></span>
+    ${SCH.undo?.length ? `<button type="button" class="ghost sm" data-schundo>Undo</button>` : ''}${on ? `<button type="button" class="pri sm" data-schbrush="">Done</button>` : ''}</div>
+    <p class="small mut sch-bh">${on ? `<b>${esc(schBrushLbl(SCH.brush))}</b> picked: tap or drag across boxes. Tap a name to fill their whole ${SCH.view === 'month' ? 'month' : 'week'}, or a day at the top to fill the whole team that day. Saves by itself.` : 'Pick a shift above, then tap or drag across boxes to fill them. Or tap one box to set it by hand.'}</p>`;
+}
+const schBrushFrom = k => !k ? null : k === 'clear' ? { clear: true } : k === 'off' ? { kind: 'off' } : k === 'flex' ? { kind: 'work', start: null, end: null } : (([a, b]) => ({ kind: 'work', start: a, end: b || null }))(k.slice(2).split('-'));
+const SCHP = { down: false, q: new Map(), t: null, stroke: [] };
+function schPaint(id, d) {
+  const b = SCH.brush, key = id + '|' + d; if (!b || SCHP.q.has(key)) return;
+  const prev = schCell(id, d) || null;
+  SCHP.stroke.push({ id, d, prev: prev?.set ? { kind: prev.kind, start: prev.start, end: prev.end } : null });
+  SCHP.q.set(key, b);
+  if (!b.clear) SCH.data.days[key] = { ...(prev || {}), kind: b.kind, start: b.kind === 'off' ? null : b.start ? b.start + ':00' : null, end: b.kind === 'off' ? null : b.end ? b.end + ':00' : null, set: true };
+  document.querySelectorAll(`[data-schcell="${key}"]`).forEach(td => { const c = schCell(id, d); td.classList.add('painted');
+    if (!b.clear) { td.classList.toggle('off', c.kind === 'off'); td.classList.toggle('work', c.kind !== 'off'); td.classList.add('set'); td.innerHTML = SCH.view === 'month' ? (c.kind === 'off' ? 'Off' : c.start ? schT(c.start.slice(0, 5)) : '•') : schTimeGrid(c); } });
+  clearTimeout(SCHP.t); if (!SCHP.down) SCHP.t = setTimeout(schFlush, 250);
+}
+async function schFlush() {
+  if (!SCHP.q.size) return;
+  const q = [...SCHP.q.entries()]; SCHP.q.clear(); const stroke = SCHP.stroke; SCHP.stroke = [];
+  const ups = q.filter(([, b]) => !b.clear).map(([k, b]) => { const [employee_id, day] = k.split('|'); return { employee_id, day, kind: b.kind, start_at: b.kind === 'off' ? null : b.start || null, end_at: b.kind === 'off' ? null : b.end || null, note: null }; });
+  const clr = q.filter(([, b]) => b.clear).map(([k]) => k.split('|'));
+  try {
+    if (ups.length) await db.upsert('sched', ups, 'employee_id,day');
+    for (const [employee_id, day] of clr) await db.remove('sched', { employee_id, day });
+    (SCH.undo = SCH.undo || []).push(stroke); if (SCH.undo.length > 20) SCH.undo.shift();
+    HR.data = null; toast(`Saved ${q.length} box${q.length > 1 ? 'es' : ''}`);
+  } catch (e) { toast('Could not save: ' + e.message, true); }
+  SCH.open = new Set([...document.querySelectorAll('.sch-dept[open] summary b')].map(b => b.textContent)); refresh();
+}
+async function schUndo() {
+  const st = SCH.undo?.pop(); if (!st?.length) return;
+  try {
+    const ups = st.filter(x => x.prev).map(x => ({ employee_id: x.id, day: x.d, kind: x.prev.kind, start_at: x.prev.start || null, end_at: x.prev.end || null, note: null }));
+    if (ups.length) await db.upsert('sched', ups, 'employee_id,day');
+    for (const x of st.filter(x => !x.prev)) await db.remove('sched', { employee_id: x.id, day: x.d });
+    HR.data = null; toast(`Undone (${st.length} box${st.length > 1 ? 'es' : ''})`);
+  } catch (e) { toast('Could not undo: ' + e.message, true); }
+  SCH.open = new Set([...document.querySelectorAll('.sch-dept[open] summary b')].map(b => b.textContent)); refresh();
+}
+document.addEventListener('pointerdown', e => {
+  if (current !== 'schedule' || !SCH.brush || !SCH.data?.can_edit) return;
+  const c = e.target.closest('.sch-painting [data-schcell]'); if (!c) return;
+  e.preventDefault(); SCHP.down = true; const [id, d] = c.dataset.schcell.split('|'); schPaint(id, d);
+});
+document.addEventListener('pointermove', e => {
+  if (!SCHP.down) return; const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.sch-painting [data-schcell]');
+  if (el) { const [id, d] = el.dataset.schcell.split('|'); schPaint(id, d); }
+});
+document.addEventListener('pointerup', () => { if (!SCHP.down) return; SCHP.down = false; clearTimeout(SCHP.t); SCHP.t = setTimeout(schFlush, 150); });
 document.addEventListener('click', async e => {
   if (current !== 'schedule') return;
   const v = e.target.closest('[data-schview]'); if (v) { SCH.view = v.dataset.schview; return refresh(); }
@@ -7183,6 +7244,17 @@ document.addEventListener('click', async e => {
   const all = e.target.closest('[data-schall]'); if (all) { const ds = [...document.querySelectorAll('.sch-dept')], open = !ds.every(x => x.open); ds.forEach(x => x.open = open); all.textContent = open ? 'Close all' : 'Open all'; return; }
   const a = e.target.closest('[data-schans]');
   if (a) { if (a.dataset.schans !== 'accept' || confirm('Accept this swap? Both schedules change right away.')) { try { const r = await db.rpc('sched_swap_answer', { p_id: +a.dataset.id, p_answer: a.dataset.schans }); toast(r === 'accepted' ? 'Swap accepted. Schedules updated.' : r === 'declined' ? 'Declined' : 'Request cancelled'); refresh(); } catch (err) { toast(err.message, true); } } return; }
+  const br = e.target.closest('[data-schbrush]');
+  if (br) { const k = br.dataset.schbrush; if (k === 'custom') { const a = document.getElementById('schBrS')?.value, b = document.getElementById('schBrE')?.value; if (!a) return toast('Type a start time first.', true); SCH.brush = { kind: 'work', start: a, end: b || null }; } else SCH.brush = schBrushFrom(k); keepOpen(); return refresh(); }
+  if (e.target.closest('[data-schundo]')) return schUndo();
+  if (SCH.brush) {
+    const row = e.target.closest('[data-schrow]'), col = e.target.closest('[data-schcol]');
+    if (row || col) { const r = SCH.range, ds = []; for (let d = r.from; d <= r.to; d = addDays(d, 1)) ds.push(d);
+      if (row) ds.forEach(d => schPaint(row.dataset.schrow, d));
+      else { const [dp, d] = col.dataset.schcol.split('|'); (SCH.data.staff || []).filter(s => (s.dept || 'Others') === dp).forEach(s => schPaint(s.id, d)); }
+      clearTimeout(SCHP.t); return schFlush(); }
+    if (e.target.closest('.sch-painting [data-schcell]')) return;   // painted on pointerdown
+  }
   const c = e.target.closest('[data-schcell]'); if (!c) return;
   const [id, d] = c.dataset.schcell.split('|'), cur = schCell(id, d) || {}, who = SCH.data.staff.find(s => s.id === id);
   const box = document.createElement('div'); box.className = 'modal';
