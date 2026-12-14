@@ -4636,8 +4636,29 @@ function ppPerson(people, id) {
     <p class="small mut">Hover or long-press a role to see what it does. Most people need one or two.</p>
     <label class="tick"><input type="checkbox" name="is_admin" ${sel.is_admin ? 'checked' : ''}> Owner (everything, both workspaces)</label>
     <label class="tick"><input type="checkbox" name="active" ${!sel.username || sel.active ? 'checked' : ''}> Can log in</label>
-    <div class="row end"><a class="btn ghost" href="#/people">Close</a><button class="pri">Save</button></div></form>`;
+    <div class="row end"><a class="btn ghost" href="#/people">Close</a><button class="pri">Save</button></div></form>
+  ${sel.id === S.me?.id ? '' : `<section class="card pp-pw"><h2>Reset password</h2>
+    <p class="small mut">For when ${esc(ppName(sel).split(' ')[0])} forgets it. Give them the new password; they can change it under My account.</p>
+    <div class="row pp-pwrow"><input id="ppPw" type="text" minlength="8" autocomplete="off" placeholder="New password, at least 8 characters" style="flex:1;min-width:220px">
+      <button type="button" class="ghost" data-act="ppPwGen">Make one</button><button type="button" class="pri" data-act="ppPwSet" data-email="${esc(sel.email)}" data-name="${esc(ppName(sel))}">Set password</button></div></section>`}`;
 }
+ACT.ppPwGen = () => {
+  const L = 'abcdefghjkmnpqrstuvwxyz', r = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
+  const el = document.getElementById('ppPw'); if (!el) return;
+  el.value = 'Romu' + String(1000 + r(9000)) + L[r(L.length)] + L[r(L.length)]; el.focus(); el.select();
+};
+ACT.ppPwSet = async btn => {
+  const el = document.getElementById('ppPw'), pw = (el?.value || '').trim();
+  if (pw.length < 8) return toast('The password needs at least 8 characters.', true);
+  if (!confirm(`Set this as ${btn.dataset.name}'s new password?\n\n${pw}\n\nThey will need it the next time they log in.`)) return;
+  btn.disabled = true;
+  try {
+    const r = await db.edge('admin-reset-function', { email: btn.dataset.email, new_password: pw });
+    if (!r || r.ok === false || r.error) throw new Error(r?.error || 'The reset did not go through.');
+    toast(`Password set for ${btn.dataset.name}. Give them: ${pw}`);
+  } catch (e) { toast('Could not reset: ' + (e.message || e), true); }
+  finally { btn.disabled = false; }
+};
 ACT.renameLogin = async el => {
   const v = prompt(`New login name for ${el.dataset.name}?\n\nLower-case letters, numbers, dots or dashes. They will log in with it from now on, with the same password.`, el.dataset.cur);
   if (v == null || !v.trim() || v.trim().toLowerCase() === el.dataset.cur) return;

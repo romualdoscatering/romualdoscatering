@@ -141,7 +141,10 @@ export const db = {
   // Edge Function (e.g. poke-push); never throws — returns { ok:false, error } instead
   async edge(name, body) {
     if (TEST) return { ok: false, error: 'test mode' };
-    try { const c = await supa(); const { data, error } = await c.functions.invoke(name, { body }); return error ? { ok: false, error: error.message } : data; }
+    try { const c = await supa(); const { data, error } = await c.functions.invoke(name, { body });
+      if (!error) return data;
+      let msg = error.message; try { const j = await error.context?.json?.(); if (j?.error) msg = j.error; } catch (e) {}   // the function's own reason, not "non-2xx status"
+      return { ok: false, error: msg }; }
     catch (e) { return { ok: false, error: e.message }; }
   },
 };

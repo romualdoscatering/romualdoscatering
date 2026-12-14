@@ -2032,3 +2032,4 @@ main:has(table.hr-staff){max-width:1560px}
 .hr-staff td.c input[type=checkbox]{width:20px;height:20px;min-height:0;padding:0;margin:0}
 .hr-staff td.c,.hr-staff th:nth-child(n+10){padding-left:4px;padding-right:4px;text-align:center}
 .hr-staff th{font-size:11px}
+.pp-pwrow{gap:8px;flex-wrap:wrap}.pp-pwrow input{font-family:ui-monospace,Menlo,monospace;letter-spacing:.5px}
