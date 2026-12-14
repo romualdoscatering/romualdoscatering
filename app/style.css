@@ -2057,3 +2057,12 @@ main:has(table.hr-staff){max-width:1560px}
   .sch-t.month .sch-c{min-width:34px;height:34px}
 }
 .hpk-seg{margin:0 0 10px;display:flex}.hpk-seg button{flex:1;padding:8px 10px;font-size:13px}.hpk-seg i{font-style:normal;font-weight:800;margin-left:4px;opacity:.85}
+/* Urgent pokes: impossible to miss */
+.poke.urgent{border:2px solid #d92d20!important;border-left-width:6px!important;background:#fff1f0!important;box-shadow:0 2px 10px #d92d2026}
+.pk-urgbar{display:flex;align-items:center;gap:8px;margin:-4px 0 8px;padding:6px 10px;border-radius:8px;background:#d92d20;color:#fff;font-size:12.5px;letter-spacing:.08em}
+.pk-urgbar b{font-weight:800}.pk-urgbar span{font-weight:500;letter-spacing:0;opacity:.9;text-transform:none}
+.pk-urgbar svg{flex:none}
+.poke.urgent.done{border-color:#d0d5dd!important;background:inherit!important;box-shadow:none}
+html.night .poke.urgent{background:#3a1512!important;border-color:#f97066!important}
+html.night .pk-urgbar{background:#f04438}
+.hpk-u{font-style:normal;font-weight:800;font-size:11px;color:#fff;background:#d92d20;border-radius:999px;padding:1px 7px;margin-left:6px}

@@ -62,9 +62,13 @@ self.addEventListener('fetch', e => {
 // Pokes: phone notifications (sent by the "poke-push" Edge Function)
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (err) { d = { title: "Romualdo's", body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || "Romualdo's", {
-    body: d.body || '', tag: d.tag, renotify: true, icon: './icons/icon-192.png', badge: './icons/icon-192.png',
-    requireInteraction: !!d.urgent, data: { url: d.url || './#/pokes' }
+  // Event updates replace the older notification for the same event (one per event, always the latest)
+  const ev = /\bEV-\d{4}-\d{3,5}\b/.exec(`${d.title || ''} ${d.body || ''}`);
+  const tag = ev && /^poke-/.test(d.tag || '') ? 'ev-' + ev[0] : d.tag;
+  const urgent = !!d.urgent || /^urgent/i.test(d.title || '');
+  e.waitUntil(self.registration.showNotification((urgent && !/^urgent/i.test(d.title || '') ? 'URGENT · ' : '') + (d.title || "Romualdo's"), {
+    body: d.body || '', tag, renotify: true, icon: './icons/icon-192.png', badge: './icons/icon-192.png',
+    requireInteraction: urgent, vibrate: urgent ? [300, 120, 300, 120, 300] : [120], data: { url: d.url || './#/pokes' }
   }));
 });
 self.addEventListener('notificationclick', e => {

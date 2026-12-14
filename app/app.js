@@ -7555,10 +7555,10 @@ function pokeCard(p, mode) {
     : (allDone ? '<span class="chip ok">All done</span>' : '') + (p.event_id && member('catering') ? `<a class="small" href="#/c/event/${p.event_id}">Open event →</a>` : '')
       + ((mode === 'sent' || isAdmin()) && !allDone ? `<button class="lnk pk-back" data-act="pokeCancel" data-id="${p.id}">Take back</button>` : '');
   const face = av(mode === 'sent' ? S.me.id : p.from_user, mode === 'sent' ? S.me.full_name : p.from_full || p.from_name, 'sm');
-  return `<div class="poke${p.urgent ? ' urgent' : ''}${p.event_id ? ' auto' : ''}${(mode === 'in' && p.done_at) || p.cancelled_at ? ' done' : ''}">
+  return `<div class="poke${p.urgent ? ' urgent' : ''}${p.event_id ? ' auto' : ''}${(mode === 'in' && p.done_at) || p.cancelled_at ? ' done' : ''}">${p.urgent && !(p.done_at || p.cancelled_at) ? `<div class="pk-urgbar">${IC.bell ? IC.bell(14) : ''}<b>URGENT</b><span>do this first</span></div>` : ''}
     <div class="pk-h"><span class="pk-who">${face}<span>${head}</span></span><span class="mut small">${ago(p.created_at)}</span></div>
     ${pokeBody(p.body)}
-    ${p.urgent || p.due_at ? `<div class="pk-tags">${p.urgent ? '<span class="chip bad">Urgent</span>' : ''}${p.due_at ? `<span class="chip ${pokeLate(p) ? 'bad' : 'warn'}">${esc(pokeDue(p.due_at))}${pokeLate(p) ? ' · late' : ''}</span>` : ''}</div>` : ''}
+    ${p.urgent || p.due_at ? `<div class="pk-tags">${p.due_at ? `<span class="chip ${pokeLate(p) ? 'bad' : 'warn'}">${esc(pokeDue(p.due_at))}${pokeLate(p) ? ' · late' : ''}</span>` : ''}</div>` : ''}
     ${rec}<div class="pk-a">${acts}</div></div>`;
 }
 // Mark what's on screen as seen (clears the bell)
@@ -7610,8 +7610,9 @@ async function homePokes() {
   if (!HPK.tab && tab === 'team' && !team.length && upd.length) tab = 'upd';
   const list = tab === 'upd' ? upd : team;
   setTimeout(() => pokesSeen(list), 1200);
-  const news = pokeNews(d.sent);
-  const seg = `<div class="seg sm hpk-seg"><button type="button" class="${tab === 'team' ? 'on' : ''}" data-hpk="team">From the team${team.length ? ` <i>${team.length}</i>` : ''}</button><button type="button" class="${tab === 'upd' ? 'on' : ''}" data-hpk="upd">App updates${upd.length ? ` <i>${upd.length}</i>` : ''}</button></div>`;
+  const news = pokeNews(d.sent), urg = l => { const n = l.filter(p => p.urgent).length; return n ? ` <em class="hpk-u">${n} urgent</em>` : ''; };
+  list.sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0));
+  const seg = `<div class="seg sm hpk-seg"><button type="button" class="${tab === 'team' ? 'on' : ''}" data-hpk="team">From the team${team.length ? ` <i>${team.length}</i>` : ''}${urg(team)}</button><button type="button" class="${tab === 'upd' ? 'on' : ''}" data-hpk="upd">App updates${upd.length ? ` <i>${upd.length}</i>` : ''}${urg(upd)}</button></div>`;
   return `<section class="hw-panel" id="homePokes"><div class="hp-h"><span class="hp-ic pk">${IC.msg(18)}</span><h2>Pokes for you</h2>${open.length ? `<span class="hp-n">${open.length}</span>` : ''}<span class="sp"></span>
       <a class="hp-a" href="#/pokes/new" title="Poke someone">＋ Poke</a></div>
     ${seg}
