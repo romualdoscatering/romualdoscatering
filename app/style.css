@@ -2063,6 +2063,5 @@ main:has(table.hr-staff){max-width:1560px}
 .pk-urgbar b{font-weight:800}.pk-urgbar span{font-weight:500;letter-spacing:0;opacity:.9;text-transform:none}
 .pk-urgbar svg{flex:none}
 .poke.urgent.done{border-color:#d0d5dd!important;background:inherit!important;box-shadow:none}
-html.night .poke.urgent{background:#3a1512!important;border-color:#f97066!important}
-html.night .pk-urgbar{background:#f04438}
+html.night .poke.urgent{background:#ffe2de!important}   /* night mode inverts colours: this shows as dark red, so the light text stays readable */
 .hpk-u{font-style:normal;font-weight:800;font-size:11px;color:#fff;background:#d92d20;border-radius:999px;padding:1px 7px;margin-left:6px}
