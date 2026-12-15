@@ -577,8 +577,13 @@ routes['c/events'] = async arg => {
   const tab = arg || 'upcoming', t = today();
   const opts = { cols: 'id,ref,title,kind,event_type,event_date,serve_time,pax,status,venue,client_id,sheet', order: [['event_date', tab !== 'past']] };
   if (tab === 'upcoming') opts.gte = { event_date: t }; if (tab === 'past') opts.lte = { event_date: t };
-  let ev = await db.select('events', opts);
-  if (tab === 'upcoming') ev = ev.filter(e => !['cancelled', 'closed', 'done'].includes(e.status));   // done events move to Past
+  const all = await db.select('events', opts);
+  // status filter: one chip per status with its count in this tab; no chip = the usual list (Upcoming hides done, closed, cancelled)
+  const stN = {}; all.forEach(e => stN[e.status] = (stN[e.status] || 0) + 1);
+  let st = EVF.st && stN[EVF.st] ? EVF.st : '';
+  let ev = st ? all.filter(e => e.status === st) : tab === 'upcoming' ? all.filter(e => !['cancelled', 'closed', 'done'].includes(e.status)) : all;   // done events move to Past
+  const stChips = `<div class="evst" role="tablist" aria-label="Filter by status"><button type="button" data-evst="" class="${st ? '' : 'on'}">${tab === 'upcoming' ? 'All open' : 'All'} <i>${tab === 'upcoming' ? all.filter(e => !['cancelled', 'closed', 'done'].includes(e.status)).length : all.length}</i></button>${
+    Object.keys(EVENT_STATUS).filter(k => stN[k]).map(k => `<button type="button" data-evst="${k}" class="st-${k}${st === k ? ' on' : ''}">${esc(EVENT_STATUS[k])} <i>${stN[k]}</i></button>`).join('')}</div>`;
   const cids = [...new Set(ev.map(e => e.client_id).filter(Boolean))], cl = {};
   if (cids.length) (await db.select('clients', { cols: 'id,name', in: { id: cids } })).forEach(c => cl[c.id] = c);
   const MM = canBill() ? await moneyOf(ev.map(e => e.id)) : {};
@@ -591,6 +596,7 @@ routes['c/events'] = async arg => {
    ${dups.length ? `<a class="hw-inbox" href="#/c/duplicates"><b>${dups.length}</b><span>possible duplicate event${dups.length > 1 ? 's' : ''} (same client, same day)</span><em>Review →</em></a>` : ''}
    <div class="ev-tools"><div class="seg">${tabs.map(([k, l]) => `<a href="#/c/events/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
      <div class="evs-box"><input type="search" class="evs-in" data-evsearch placeholder="Search client, date (dec 20), ref, venue…" autocomplete="off" aria-label="Search events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
+   ${stChips}
    ${ev.length ? (tab === 'upcoming' ? [['Today', ev.filter(e => e.event_date === t)], ['Tomorrow', ev.filter(e => e.event_date === addDays(t, 1))], ['Upcoming', ev.filter(e => e.event_date > addDays(t, 1))]] : [['', ev]])
       .filter(([h, g]) => g.length || h === 'Today').map(([h, g]) => `${h ? `<h2 class="ev-grp">${h} <span class="evb-n">${g.length}</span>${h !== 'Upcoming' && g.length ? `<span class="evd-sum">${evDaySum(g)}</span>` : ''}</h2>` : ''}${g.length
         ? (h === 'Today' || h === 'Tomorrow' ? `<div class="list">${g.map(row).join('')}</div>` : evDays(g, t).map(([d, list]) => `<section class="evd${d === t ? ' is-today' : ''}"><div class="evd-h"><span class="evd-dow">${esc(new Date(d + 'T00:00:00+08:00').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Manila' }))}</span><b>${esc(new Date(d + 'T00:00:00+08:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }))}</b><span class="evd-sum">${evDaySum(list)}</span></div><div class="list">${list.map(row).join('')}</div></section>`).join(''))
@@ -598,6 +604,9 @@ routes['c/events'] = async arg => {
 };
 
 
+const EVF = { st: (() => { try { return sessionStorage.getItem('rom-evst') || ''; } catch (e) { return ''; } })() };
+document.addEventListener('click', e => { const b = e.target.closest('[data-evst]'); if (!b) return;
+  EVF.st = b.dataset.evst; try { sessionStorage.setItem('rom-evst', EVF.st); } catch (x) {} refresh(); });
 // Events list: one block per day, with how many events and guests that day
 const evDays = (ev, t) => { const m = new Map(); ev.forEach(e => { m.has(e.event_date) || m.set(e.event_date, []); m.get(e.event_date).push(e); }); return [...m]; };
 const evDaySum = list => { const pax = list.reduce((a, e) => a + (+e.pax || 0), 0), conf = list.filter(e => !NOT_APPROVED.includes(e.status)).length;
