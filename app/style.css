@@ -2118,3 +2118,12 @@ html.night .tm-wait a{background:#f2c4bf!important;color:#000!important}   /* ni
 @media (max-width:640px){.hr-cg{grid-template-columns:1fr}.hr-cb{justify-content:flex-start}}
 html.night .hr-wait{background:#f2c4bf!important;color:#000!important}
 .ap-bulk{gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
+
+/* HR forms: incidents, cash advance, staff files */
+.ir-ppl{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 12px;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.ir-thumbs{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}.ir-thumbs span{position:relative}.ir-thumbs img{width:88px;height:88px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.ir-thumbs .x{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;padding:0;background:#fff;border:1px solid var(--line);font-size:12px}
+.ir-d dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px 18px;margin:0 0 10px}.ir-d dl div{display:flex;flex-direction:column}
+.ir-d dt{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:#5b6274}.ir-d dd{margin:0;font-weight:600}.ir-d .pre{white-space:pre-wrap}
+.ir-photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}.ir-photos img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px}
+.hr-files td,.hr-files th{white-space:nowrap}.hr-files td.c{text-align:center}

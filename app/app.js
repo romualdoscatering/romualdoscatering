@@ -6371,9 +6371,9 @@ async function hrLoad(c, full) {
   return { S, staff, prof, hol, cas, caPaid, others, runs, run, lines, fixes: fBy, punches: pBy, ctx };
 }
 const hrTotals = lines => ['gross', 'sss', 'ph', 'pagibig', 'tax', 'caAmt', 'otherAmt', 'ded', 'net', 'regPay', 'otPay', 'nightPay', 'holPay'].reduce((o, k) => (o[k] = r2(lines.reduce((t, l) => t + num(l[k]), 0)), o), {});
-const HR_TAB = { today: 'today', act: 'today', approve: 'approve', fix: 'approve', ot: 'approve', '': 'cut', c: 'cut', p: 'cut', sc: 'cut', oot: 'cut', staff: 'setup', ded: 'setup', settings: 'setup' };
+const HR_TAB = { today: 'today', act: 'today', approve: 'approve', fix: 'approve', ot: 'approve', '': 'cut', c: 'cut', p: 'cut', sc: 'cut', oot: 'cut', leave: 'cut', staff: 'setup', files: 'setup', ded: 'setup', settings: 'setup' };
 const HR_SUB = { today: [['today', 'Now'], ['act', 'Clock activity']], approve: [['approve', 'Inbox'], ['ot', 'Overtime history'], ['fix', 'Corrections history']],
-  cut: [['c', 'Payroll'], ['sc', 'Service charge'], ['oot', 'Out-of-town days']], setup: [['staff', 'Staff pay'], ['ded', 'Cash advances'], ['settings', 'Settings and holidays']] };
+  cut: [['c', 'Payroll'], ['leave', 'Leave (paper forms)'], ['sc', 'Service charge'], ['oot', 'Out-of-town days']], setup: [['staff', 'Staff pay'], ['files', 'Staff files'], ['ded', 'Cash advances'], ['settings', 'Settings and holidays']] };
 const hrTabs = on => { const k = HR_TAB[on] ?? 'cut', sub = on === '' || on === 'p' ? 'c' : on, n = HR.pendN || 0;
   return `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['today', 'Today', '#/hr/today'], ['approve', `To approve${n ? ` <i class="hr-n">${n}</i>` : ''}`, '#/hr/approve'], ['cut', 'Cut-off', '#/hr/c'], ['setup', 'Setup', '#/hr/staff']]
     .map(([t, l, h]) => `<a class="${k === t ? 'on' : ''}" href="${h}">${l}</a>`).join('')}</div></div>
@@ -6382,9 +6382,11 @@ const hrTabs = on => { const k = HR_TAB[on] ?? 'cut', sub = on === '' || on === 
 async function hrPendCount(force) {
   if (!force && HR.pendAt && Date.now() - HR.pendAt < 60000) return HR.pendN;
   const c = cutoffOf(today()), p = cutoffShift(c, -1);
-  const [fx, ot, lv] = await Promise.all([db.rpc('hr_punch_requests', { p_days: 45 }).catch(() => []), db.rpc('hr_ot_requests', { p_from: p.start, p_to: c.end }).catch(() => []), db.rpc('hr_leave_requests', { p_days: 120 }).catch(() => [])]);
-  HR.pend = { fx: (fx || []).filter(r => r.status === 'pending'), ot: (ot || []).filter(r => r.status === 'pending'), lv: (lv || []).filter(r => r.status === 'pending') };
-  HR.pendN = HR.pend.fx.length + HR.pend.ot.length + HR.pend.lv.length; HR.pendAt = Date.now(); return HR.pendN;
+  const [fx, ot, lv, ir, ca, rtw] = await Promise.all([db.rpc('hr_punch_requests', { p_days: 45 }).catch(() => []), db.rpc('hr_ot_requests', { p_from: p.start, p_to: c.end }).catch(() => []), db.rpc('hr_leave_requests', { p_days: 120 }).catch(() => []),
+    db.rpc('ir_list').catch(() => []), db.rpc('hr_ca_requests').catch(() => []), db.rpc('hr_rtw_list').catch(() => [])]);
+  HR.pend = { fx: (fx || []).filter(r => r.status === 'pending'), ot: (ot || []).filter(r => r.status === 'pending'), lv: (lv || []).filter(r => r.status === 'pending'),
+    ir: (ir || []).filter(r => r.status === 'new'), ca: ca || [], rtw: rtw || [] };
+  HR.pendN = Object.values(HR.pend).reduce((t, a) => t + a.length, 0); HR.pendAt = Date.now(); return HR.pendN;
 }
 // ================= Borrowing: cooked dishes between the restaurant and catering (both ways) =================
 const BW_STATUS = { asked: ['Asked', 'warn'], set_aside: ['Set aside', 'ok'], declined: ["Can't lend", 'bad'], handed_over: ['Handed over', 'ok'], cancelled: ['Cancelled', ''] };
@@ -6654,6 +6656,8 @@ routes.hr = async arg => {
   await hrPendCount().catch(() => 0);
   if (!tab || tab === 'today') return hrTodayPage();
   if (tab === 'approve') return hrApprovePage();
+  if (tab === 'files') return hrFilesPage();
+  if (tab === 'leave') return hrLeavePage();
   if (tab === 'staff') return hrStaffPage();
   if (tab === 'fix') return hrReqPage();
   if (tab === 'ot') return hrOtPage(a1);
@@ -6743,7 +6747,8 @@ async function hrTodayPage() {
   const pend = HR.pend || { fx: [], ot: [], lv: [] }, n = HR.pendN || 0;
   const li = x => `<div class="tm-r"><b>${esc(x.e.full_name || '?')}</b><span class="small mut">${esc(x.e.position || '')}</span><span class="tm-st ${x.bad === false ? 'warn' : 'bad'}">${esc(x.txt)}</span></div>`;
   return `${hrTabs('today')}
-    ${n ? `<a class="hr-wait" href="#/hr/approve"><b>${n} waiting for your decision</b><span>${[pend.fx.length && `${pend.fx.length} missed-punch fix${pend.fx.length > 1 ? 'es' : ''}`, pend.ot.length && `${pend.ot.length} overtime`, pend.lv.length && `${pend.lv.length} leave`].filter(Boolean).join(' · ')}</span><em>Open →</em></a>` : '<p class="ok-t small">Nothing waiting for a decision.</p>'}
+    ${n ? `<a class="hr-wait" href="#/hr/approve"><b>${n} waiting for your decision</b><span>${[pend.fx.length && `${pend.fx.length} missed-punch fix${pend.fx.length > 1 ? 'es' : ''}`, pend.ot.length && `${pend.ot.length} overtime`, pend.lv.length && `${pend.lv.length} leave`,
+      pend.ir?.length && `${pend.ir.length} incident report${pend.ir.length > 1 ? 's' : ''}`, pend.ca?.length && `${pend.ca.length} cash advance${pend.ca.length > 1 ? 's' : ''}`, pend.rtw?.length && `${pend.rtw.length} back after absence`].filter(Boolean).join(' · ')}</span><em>Open →</em></a>` : '<p class="ok-t small">Nothing waiting for a decision.</p>'}
     ${brk.length || shift.length ? `<section class="card hr-open"><h2>Open right now</h2>
       ${brk.length ? `<h3>On break or lunch</h3><div class="tm-list">${brk.map(li).join('')}</div>` : ''}
       ${shift.length ? `<h3>Over 10 hours with no time-out</h3><div class="tm-list">${shift.map(x => li({ ...x, bad: true })).join('')}</div>` : ''}
@@ -6754,7 +6759,7 @@ async function hrTodayPage() {
 // ---- To approve: one inbox for missed-punch fixes, overtime and leave ----
 async function hrApprovePage() {
   await hrPendCount(true).catch(() => 0);
-  const P = HR.pend || { fx: [], ot: [], lv: [] }, tm = t => t ? fmtHM(atMnl('2000-01-01', String(t).slice(0, 5))) : '';
+  const P = HR.pend || { fx: [], ot: [], lv: [], ir: [], ca: [], rtw: [] }, tm = t => t ? fmtHM(atMnl('2000-01-01', String(t).slice(0, 5))) : '';
   const items = [
     ...P.fx.map(r => ({ d: r.work_date, html: `<div class="ap-c"><div class="ap-h"><b>${esc(r.full_name)}</b>${chip('Missed punch', 'bad')}<span class="small mut">${esc(fmtD(r.work_date))}</span></div>
       <div>${esc(PK_L[r.kind] || r.kind)} at <b>${tm(r.at_time)}</b></div><div class="small">Reason: ${esc(r.reason)}${r.witness ? ` · witness: ${esc(r.witness)}` : ''}</div>
@@ -6762,6 +6767,18 @@ async function hrApprovePage() {
     ...P.lv.map(l => ({ d: l.from_day, html: `<div class="ap-c"><div class="ap-h"><b>${esc(l.name)}</b>${chip(LEAVE_K[l.kind] || 'Leave', 'info')}<span class="small mut">${esc(leaveDays(l))}</span></div>
       <div class="small">Reason: ${esc(l.reason)} · paid leave used ${num(l.used)} of ${num(l.allowance)} this year</div>
       <div class="ap-b">${l.kind === 'unpaid' ? `<button type="button" class="pri sm" data-act="hrLeave" data-id="${l.id}" data-ok="1" data-paid="">Approve</button>` : `<button type="button" class="pri sm" data-act="hrLeave" data-id="${l.id}" data-ok="1" data-paid="1">Approve, paid</button><button type="button" class="ghost sm" data-act="hrLeave" data-id="${l.id}" data-ok="1" data-paid="">Approve, unpaid</button>`}<button type="button" class="ghost sm" data-act="hrLeave" data-id="${l.id}">Decline</button></div></div>` }))];
+  const RTW_R = { sick: 'Sick', family: 'Family emergency', leave: 'Approved leave', other: 'Other' };
+  (P.ir || []).forEach(r => items.push({ d: (r.happened_at || r.filed_at || '').slice(0, 10), html: `<div class="ap-c"><div class="ap-h"><b>${esc(r.no)}</b>${chip('Incident · ' + (IR_KIND[r.kind] || r.kind), r.kind === 'injury' || r.kind === 'food_safety' ? 'bad' : 'warn')}<span class="small mut">${esc(fmtT(r.happened_at || r.filed_at))} · by ${esc(r.filed_by || '')}</span></div>
+      <div>${esc(String(r.what).slice(0, 220))}${String(r.what).length > 220 ? '…' : ''}</div><div class="small mut">${r.people.length ? 'Staff: ' + esc(r.people.map(x => x.name).join(', ')) + ' · ' : ''}${r.place ? esc(r.place) : ''}${r.cost ? ' · ' + peso(r.cost) : ''}${r.n_photos ? ` · ${r.n_photos} photo${r.n_photos > 1 ? 's' : ''}` : ''}</div>
+      <div class="ap-b"><a class="btn ghost sm" href="#/team/ir/${r.id}">Open</a>${irDecideBtns(r)}</div></div>` }));
+  (P.ca || []).forEach(q => items.push({ d: q.filed_at.slice(0, 10), html: `<div class="ap-c"><div class="ap-h"><b>${esc(q.name)}</b>${chip('Cash advance', 'info')}<span class="small mut">asked ${esc(fmtT(q.filed_at))}</span></div>
+      <div><b>${peso(q.amount)}</b> for ${esc(q.purpose)} · pay back over ${q.cutoffs} cut-off${q.cutoffs > 1 ? 's' : ''}</div><div class="small mut">Still owes ${peso(q.balance)} on earlier cash advances.</div>
+      <div class="ap-b"><label class="small ap-h2">Amount<input type="number" min="1" step="1" value="${num(q.amount)}" data-caamt="${q.id}"></label><label class="small ap-h2">Cut-offs<input type="number" min="1" max="12" value="${q.cutoffs}" data-cacut="${q.id}"></label>
+        <button type="button" class="pri sm" data-act="hrCa" data-id="${q.id}" data-ok="1">Approve</button><button type="button" class="ghost sm" data-act="hrCa" data-id="${q.id}">Decline</button></div></div>` }));
+  (P.rtw || []).forEach(r => items.push({ d: r.work_date, html: `<div class="ap-c"><div class="ap-h"><b>${esc(r.name)}</b>${chip('Back after absence', r.healthy === false ? 'bad' : 'info')}<span class="small mut">back ${esc(fmtD(r.work_date))}</span></div>
+      <div>Absent ${r.absent_days.map(d => esc(fmtD(d).replace(/, \d{4}$/, ''))).join(', ')} · ${esc(RTW_R[r.reason] || r.reason)} · ${r.messaged ? 'messaged the owner 2 hours before' : '<b>did not message 2 hours before</b>'}</div>
+      ${r.healthy === false ? '<div class="bad-t small">Not yet free of fever, vomiting, diarrhea or infected wounds: no food handling until cleared.</div>' : r.healthy ? '<div class="small mut">Says they are well.</div>' : ''}${r.note ? `<div class="small">"${esc(r.note)}"</div>` : ''}
+      <div class="ap-b"><button type="button" class="ghost sm" data-act="hrRtw" data-id="${r.id}" data-c="paid_leave">Paid leave</button><button type="button" class="ghost sm" data-act="hrRtw" data-id="${r.id}" data-c="excused">Excused, unpaid</button><button type="button" class="ghost sm" data-act="hrRtw" data-id="${r.id}" data-c="no_notice">Without notice</button></div></div>` }));
   // overtime: the same reason more than once → approve them together
   const otCard = o => `<div class="ap-c"><div class="ap-h"><b>${esc(o.name)}</b>${chip('Overtime', 'warn')}<span class="small mut">${esc(fmtD(o.day))}</span></div>
       <div><b>${hrsTxt(o.minutes)} h</b> past the shift</div><div class="small">${o.reason ? 'Reason: ' + esc(o.reason) + (o.asked_by ? ' · asked by ' + esc(o.asked_by) : '') : '<span class="bad-t">No reason given yet</span>'}</div>
@@ -6777,10 +6794,85 @@ async function hrApprovePage() {
   const bulk = [P.ot.length > 1 && `<button type="button" class="pri" data-act="hrOtAll" data-ids="${P.ot.map(o => o.id).join(',')}">Approve all overtime (${P.ot.length}, ${hrsTxt(P.ot.reduce((t, o) => t + num(o.minutes), 0))} h)</button>`,
     P.fx.length > 1 && `<button type="button" class="pri" data-act="hrReqAll" data-ids="${P.fx.map(r => r.id).join(',')}">Approve all missed-punch fixes (${P.fx.length})</button>`].filter(Boolean);
   return `${hrTabs('approve')}
-    <p class="small mut">Everything waiting for a decision, oldest first. Approved fixes, overtime and leave go straight into the payroll.</p>
-    ${bulk.length ? `<div class="row ap-bulk">${bulk.join('')}<span class="small mut">Overtime is paid for the hours typed in each box. Leave is decided one by one (paid or unpaid).</span></div>` : ''}
+    <p class="small mut">Everything waiting for a decision, oldest first: missed punches, overtime, cash advances, incident reports, and staff back after an absence. Approved items go straight into the payroll.</p>
+    ${bulk.length ? `<div class="row ap-bulk">${bulk.join('')}<span class="small mut">Overtime is paid for the hours typed in each box. Leave, cash advances and incident reports are decided one by one.</span></div>` : ''}
     ${items.length ? `<div class="ap-list">${items.map(i => i.html).join('')}</div>` : '<div class="card"><p class="ok-t">Nothing waiting. All caught up.</p></div>'}`;
 }
+ACT.hrCa = async el => {
+  const ok = !!el.dataset.ok, id = el.dataset.id, amt = num(document.querySelector(`[data-caamt="${id}"]`)?.value), cut = +document.querySelector(`[data-cacut="${id}"]`)?.value || 1;
+  const note = ok ? '' : (prompt('Reason for declining (the staff member sees it):', '') ?? null); if (note === null) return;
+  if (ok && !confirm(`Approve ${peso(amt)}, deducted ${peso(Math.ceil(amt / cut * 100) / 100)} each cut-off for ${cut} cut-off${cut > 1 ? 's' : ''}?`)) return;
+  await db.rpc('hr_ca_decide', { p_id: +id, p_ok: ok, p_amount: amt, p_cutoffs: cut, p_note: note });
+  HR.pendAt = 0; HR.data = null; toast(ok ? 'Approved. Have the printed cash advance form signed when you release the cash.' : 'Declined'); refresh();
+};
+ACT.hrRtw = async el => {
+  const c = el.dataset.c, note = prompt({ paid_leave: 'Mark the absent days as paid leave. Note (optional):', excused: 'Mark the absent days as excused, unpaid. Note (optional):', no_notice: 'Mark the absent days as absent without notice. Note (optional):' }[c], '');
+  if (note === null) return;
+  await db.rpc('hr_rtw_decide', { p_id: +el.dataset.id, p_class: c, p_note: note }); HR.pendAt = 0; HR.data = null; toast('Saved to payroll'); refresh();
+};
+
+// ---- Staff files: contact, government numbers and the papers checklist ----
+const DOCS = [['agreement', 'Employment agreement signed'], ['id', 'Valid ID on file'], ['clearance', 'Police / barangay clearance'], ['handbook', 'Handbook acknowledgment signed']];
+async function hrFilesPage() {
+  let L; try { L = HR.info = await db.rpc('hr_info'); } catch (e) { if (/hr_info|function/i.test(e.message)) return `${hrTabs('files')}<div class="card"><p>Staff files need the latest database update (SQL 94).</p></div>`; throw e; }
+  const t = today(), soon = addDays(t, 30), yes = '<span class="ok-t">✓</span>', no = '<span class="bad-t">—</span>';
+  const hc = i => !i?.health_cert_expiry ? no : i.health_cert_expiry < t ? `<span class="bad-t">expired ${esc(fmtD(i.health_cert_expiry).replace(/^\w+, /, ''))}</span>` : i.health_cert_expiry <= soon ? `<span class="warn-t">${esc(fmtD(i.health_cert_expiry).replace(/^\w+, /, ''))}</span>` : `<span class="ok-t">${esc(fmtD(i.health_cert_expiry).replace(/^\w+, /, '').replace(/, \d{4}$/, ''))}</span>`;
+  const gov = i => ['sss', 'philhealth', 'pagibig', 'tin'].filter(k => i?.[k]).length;
+  const missing = e => (e.info?.mobile ? 0 : 1) + (e.info?.emergency_phone ? 0 : 1) + (4 - gov(e.info)) + DOCS.filter(([k]) => !e.info?.docs?.[k]).length + (e.info?.health_cert_expiry && e.info.health_cert_expiry >= t ? 0 : 1) + (e.pin_set ? 0 : 1);
+  return `${hrTabs('files')}<p class="small mut">Each person's papers and details. Staff fill in their own mobile, address and emergency contact in the app (Team &amp; HR → My details). Tap a name to add government numbers, status, the health certificate date and the papers on file. HR gets a poke 30 days before a health certificate expires.</p>
+    <section class="card"><div class="tw"><table class="hr-t hr-files"><thead><tr><th>Name</th><th>Contact</th><th>Emergency</th><th>Gov't numbers</th>${DOCS.map(([, l]) => `<th>${esc(l.split(' ')[0] === 'Employment' ? 'Agreement' : l.split(' ')[0] === 'Valid' ? 'ID' : l.split(' ')[0] === 'Police' ? 'Clearance' : 'Handbook')}</th>`).join('')}<th>Health cert.</th><th>PIN</th><th class="n">Missing</th></tr></thead><tbody>
+    ${L.map(e => { const i = e.info || {}, m = missing(e); return `<tr><td><button type="button" class="lnk" data-act="hrInfoEdit" data-id="${e.id}"><b>${esc(e.name)}</b></button><div class="small mut">${esc(e.position || '')}${i.emp_status ? ' · ' + esc(i.emp_status) : ''}</div></td>
+      <td>${i.mobile ? esc(i.mobile) : no}</td><td>${i.emergency_phone ? esc(i.emergency_name || '') + '<div class="small mut">' + esc(i.emergency_phone) + '</div>' : no}</td><td>${gov(i) === 4 ? yes : `<span class="${gov(i) ? 'warn-t' : 'bad-t'}">${gov(i)} of 4</span>`}</td>
+      ${DOCS.map(([k]) => `<td class="c">${i.docs?.[k] ? yes : no}</td>`).join('')}<td>${hc(i)}</td><td class="c">${e.pin_set ? yes : no}</td><td class="n">${m ? `<span class="${m > 3 ? 'bad-t' : 'warn-t'}">${m}</span>` : yes}</td></tr>`; }).join('')}
+    </tbody></table></div></section>`;
+}
+ACT.hrInfoEdit = el => {
+  const e = (HR.info || []).find(x => x.id === el.dataset.id); if (!e) return; const i = e.info || {}, d = i.docs || {}, v = k => esc(i[k] || '');
+  const box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<form class="card" data-form="hrInfo"><div class="row"><h2>${esc(e.name)}</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <input type="hidden" name="id" value="${e.id}">
+    <p class="small mut">${esc(e.position || '')}${e.hired_on ? ' · hired ' + esc(fmtD(e.hired_on)) : ''}. Position, pay and date hired are in Setup → Staff pay.</p>
+    <label>Employment status<input name="emp_status" maxlength="40" list="hr-st" value="${v('emp_status')}" placeholder="e.g. Probationary"><datalist id="hr-st"><option value="Probationary"><option value="Regular"><option value="Part-time"><option value="Seasonal"><option value="On-call"></datalist></label>
+    <div class="g2"><label>SSS no.<input name="sss" maxlength="30" value="${v('sss')}"></label><label>PhilHealth no.<input name="philhealth" maxlength="30" value="${v('philhealth')}"></label>
+      <label>Pag-IBIG no.<input name="pagibig" maxlength="30" value="${v('pagibig')}"></label><label>TIN<input name="tin" maxlength="30" value="${v('tin')}"></label></div>
+    <h3>Papers on file</h3>${DOCS.map(([k, l]) => `<label class="chk"><input type="checkbox" name="doc_${k}"${d[k] ? ' checked' : ''}> ${esc(l)}</label>`).join('')}
+    <label>Health certificate valid until<input type="date" name="health_cert_expiry" value="${v('health_cert_expiry')}"></label>
+    <h3>Contact (staff can also update this)</h3>
+    <div class="g2"><label>Mobile<input name="mobile" maxlength="40" value="${v('mobile')}"></label><label>Email<input name="email" maxlength="120" value="${v('email')}"></label></div>
+    <label>Address<input name="address" maxlength="300" value="${v('address')}"></label>
+    <div class="g2"><label>Emergency contact<input name="emergency_name" maxlength="120" value="${v('emergency_name')}"></label><label>Their mobile<input name="emergency_phone" maxlength="40" value="${v('emergency_phone')}"></label></div>
+    <label>Relationship<input name="emergency_relation" maxlength="60" value="${v('emergency_relation')}"></label>
+    <div class="row end mt"><button class="pri">Save</button></div></form>`;
+  document.body.appendChild(box); box.addEventListener('click', ev => { if (ev.target.closest('[data-close]') || ev.target === box) box.remove(); });
+};
+FORMS.hrInfo = async (fd, form) => {
+  const p = {}; ['emp_status', 'sss', 'philhealth', 'pagibig', 'tin', 'mobile', 'email', 'address', 'emergency_name', 'emergency_phone', 'emergency_relation', 'health_cert_expiry'].forEach(k => p[k] = fd[k] ?? '');
+  p.docs = Object.fromEntries(DOCS.map(([k]) => [k, !!form.querySelector(`[name=doc_${k}]`)?.checked]));
+  await db.rpc('hr_info_save', { p_emp: fd.id, p }); form.closest('.modal')?.remove(); toast('Saved'); refresh();
+};
+
+// ---- Leave on paper: HR encodes an approved paper form ----
+async function hrLeavePage() {
+  const [staff, L] = await Promise.all([db.rpc('hr_staff'), db.rpc('hr_leave_requests', { p_days: 120 }).catch(() => [])]);
+  const done = (L || []).filter(l => l.status === 'approved').slice(0, 40), t = today();
+  return `${hrTabs('leave')}<form class="card" data-form="hrLeaveEnc"><h2>Encode an approved leave form</h2>
+      <p class="small mut">Leave is filed on paper. When a form is approved, put it here so payroll pays it right, the schedule shows a day off, and "At work today" shows the person on leave.</p>
+      <div class="g2"><label>Staff<select name="emp" required><option value="">Choose</option>${staff.filter(e => e.active).map(e => opt(e.id, e.full_name)).join('')}</select></label>
+        <label>Type<select name="kind">${Object.entries(LEAVE_K).map(([k, l]) => opt(k, l)).join('')}</select></label>
+        <label>First day<input type="date" name="from" value="${t}" required></label><label>Last day<input type="date" name="to" value="${t}" required></label></div>
+      <label class="chk"><input type="checkbox" name="paid" checked> Paid (uses their paid leave days)</label>
+      <label>Note (optional)<input name="note" maxlength="200" placeholder="e.g. Form no. 12, approved by Chef JP"></label>
+      <div class="row end"><button class="pri">Save leave</button></div></form>
+    <section class="card"><h2>Approved leave, last 4 months</h2>${done.length ? `<div class="list">${done.map(l => `<div class="li"><div class="li-main"><b>${esc(l.name)} · ${esc(LEAVE_K[l.kind] || l.kind)}</b><span>${esc(leaveDays(l))} · ${l.paid ? 'paid' : 'unpaid'}</span><span class="mut small">${esc(l.reason || '')}</span></div></div>`).join('')}</div>` : '<p class="small mut">None yet.</p>'}
+      <p class="small"><a href="#/team/leaves">Leave requests filed in the app before the switch to paper</a></p></section>`;
+}
+FORMS.hrLeaveEnc = async (fd, form) => {
+  if (fd.to < fd.from) throw new Error('The last day is before the first day.');
+  const paid = !!form.querySelector('[name=paid]')?.checked && fd.kind !== 'unpaid';
+  if (!confirm(`Encode ${LEAVE_K[fd.kind]} for ${form.querySelector('[name=emp]').selectedOptions[0].text}, ${fmtD(fd.from)}${fd.to > fd.from ? ' to ' + fmtD(fd.to) : ''}, ${paid ? 'paid' : 'unpaid'}?`)) return;
+  await db.rpc('hr_leave_encode', { p_emp: fd.emp, p_from: fd.from, p_to: fd.to, p_kind: fd.kind, p_paid: paid, p_note: fd.note || '' });
+  HR.data = null; toast('Leave saved: payroll and schedule updated'); refresh();
+};
 ACT.hrOtAll = async el => {
   const ids = el.dataset.ids.split(','), hrs = id => num(document.querySelector(`[data-othrs="${id}"]`)?.value), tot = ids.reduce((t, id) => t + hrs(id), 0);
   const noReason = ids.filter(id => /No reason/.test(document.querySelector(`[data-othrs="${id}"]`)?.closest('.li,.ap-c')?.textContent || '')).length;
@@ -7197,13 +7289,14 @@ async function teamLeave() {
   const back = '<a class="lnk" href="#/team">‹ Team &amp; HR</a>';
   if (!D.linked) return `${back}<h1>My leave</h1><div class="card"><p>Your app account isn't linked to your name on the time clock yet. Ask HR to link it (Payroll → Staff pay).</p></div>`;
   const left = Math.max(0, num(D.allowance) - num(D.used));
-  return `${back}<div class="row"><h1>My leave</h1><span class="sp"></span><button type="button" class="pri" data-act="myLeaveNew">File leave</button></div>
+  return `${back}<div class="row"><h1>My leave</h1></div>
+    <p class="alert small">Leave is filed on paper. Get a leave form from HR, have it signed and approved, and HR puts it in the app. Approved days show here, in payroll and as days off on the schedule.</p>
     <div class="tm-k at-k lv-k"><div><b>${left}</b><span>paid leave days left in ${D.year}</span></div><div><b>${num(D.used)}</b><span>paid days used</span></div><div><b>${num(D.allowance)}</b><span>days a year</span></div>
       <div class="${(D.list || []).some(l => l.status === 'pending') ? 'warn' : ''}"><b>${(D.list || []).filter(l => l.status === 'pending').length}</b><span>waiting for HR</span></div></div>
-    <section class="card"><h2>My requests</h2>${(D.list || []).length ? `<div class="list">${D.list.map(l => `<div class="li"><div class="li-main"><b>${esc(LEAVE_K[l.kind] || l.kind)} · ${esc(leaveDays(l))}</b>
+    <section class="card"><h2>My leave this year</h2>${(D.list || []).length ? `<div class="list">${D.list.map(l => `<div class="li"><div class="li-main"><b>${esc(LEAVE_K[l.kind] || l.kind)} · ${esc(leaveDays(l))}</b>
       <span class="mut small">${esc(l.reason)}${l.status === 'approved' ? ` · ${l.paid ? 'paid' : 'unpaid'}` : ''}${l.decision_note ? ' · HR: ' + esc(l.decision_note) : ''}</span></div>
       ${chip(...LEAVE_ST[l.status])}${l.status === 'pending' ? `<button type="button" class="ghost sm" data-act="myLeaveCancel" data-id="${l.id}">Cancel</button>` : ''}</div>`).join('')}</div>` : '<p class="small mut">No leave filed yet.</p>'}</section>
-    <p class="small mut">File leave as early as you can. Sick or emergency leave can be filed up to 2 weeks after. HR decides if it is paid; approved days show as days off on the schedule.</p>`;
+    <p class="small mut">Hand in the leave form as early as you can. For sick or emergency leave, message the owner at least 2 hours before your shift and hand in the form when you are back.</p>`;
 }
 ACT.myLeaveNew = () => {
   const t = addDays(today(), 1), box = document.createElement('div'); box.className = 'modal';
@@ -7220,6 +7313,118 @@ FORMS.myLeave = async (fd, form) => {
   await db.rpc('my_leave_request', { p_from: fd.from, p_to: fd.to, p_kind: fd.kind, p_reason: fd.reason, p_half: !!fd.half });
   form.closest('.modal')?.remove(); toast('Leave sent to HR'); refresh();
 };
+// ---- Incident reports: anyone files (IR-2026-001…), owner/HR decide ----
+const IR_KIND = { injury: 'Accident or injury', complaint: 'Guest complaint', loss: 'Loss or theft', damage: 'Damage', spoilage: 'Spoilage', misconduct: 'Fight or misconduct',
+  absence: 'Absence', clock: 'Time clock problem', food_safety: 'Food safety', other: 'Other' };
+const IR_ST = { new: ['New', 'warn'], no_action: ['No further action', 'mut'], nte: ['Notice to Explain issued', 'bad'], deduction: ['Deduction', 'bad'] };
+const IRPH = { list: [] };
+const irShrink = f => new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(f);
+  img.onload = () => { const k = Math.min(1, 1280 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); let q = 0.75, d = c.toDataURL('image/jpeg', q); while (d.length > 550000 && q > 0.3) { q -= 0.1; d = c.toDataURL('image/jpeg', q); } res(d); };
+  img.onerror = () => rej(new Error('That photo could not be read. Try another.')); img.src = u; });
+const irDecideBtns = r => `<button type="button" class="ghost sm" data-act="irDecide" data-id="${r.id}" data-st="no_action">No further action</button><button type="button" class="ghost sm" data-act="irDecide" data-id="${r.id}" data-st="nte">Notice to Explain issued</button><button type="button" class="ghost sm" data-act="irDecide" data-id="${r.id}" data-st="deduction">Deduction</button>`;
+async function teamIr(id) {
+  const back = '<a class="lnk" href="#/team/ir">‹ Incident reports</a>';
+  if (id === 'new') {
+    const R = await db.rpc('sched_roster', { p_from: today(), p_to: today() }).catch(() => null); IRPH.list = [];
+    const now = mnlParts(Date.now()), staff = (R?.staff || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    return `${back}<h1>Incident report</h1><p class="small mut">Write it the same day, in your own words. The owner gets it right away. You see the reports you file and the ones you are named in.</p>
+      <form class="card" data-form="irFile">
+        <div class="g2"><label>When did it happen<input type="datetime-local" name="when" value="${now[0]}T${now[1].slice(0, 5)}" max="${now[0]}T23:59" required></label>
+          <label>Where<input name="place" maxlength="120" placeholder="e.g. Kitchen / Event at Lanang / Dining" required></label></div>
+        <label>What kind<select name="kind" required><option value="">Choose one</option>${Object.entries(IR_KIND).map(([k, l]) => opt(k, l)).join('')}</select></label>
+        <fieldset class="ir-ppl"><legend>Staff involved (if any)</legend>${staff.map(x => `<label class="chk"><input type="checkbox" name="ppl" value="${x.id}"> ${esc(x.name)}</label>`).join('') || '<span class="small mut">Staff list not available.</span>'}</fieldset>
+        <label>Others involved (guests, suppliers)<input name="people_other" maxlength="300" placeholder="e.g. Guest at table 4"></label>
+        <label>What happened<textarea name="what" rows="4" minlength="10" maxlength="3000" required placeholder="Say what happened, step by step, and who saw it."></textarea></label>
+        <label>What was done about it<textarea name="action" rows="2" maxlength="1500" placeholder="e.g. Cleaned the cut, first aid kit; told Chef JP"></textarea></label>
+        <label>Estimated cost (PHP, if any)<input name="cost" type="number" min="0" step="1" inputmode="decimal"></label>
+        <label>Photos (up to 4)<input type="file" accept="image/*" multiple data-irph></label><div class="ir-thumbs" id="irThumbs"></div>
+        <div class="row end mt"><button class="pri">Send report</button></div></form>`;
+  }
+  const L = await db.rpc('ir_list', id ? { p_id: +id } : {}), hr = hrCan();
+  if (id) {
+    const r = L[0]; if (!r) return `${back}<div class="card">Report not found, or it is not yours to see.</div>`;
+    return `${back}<div class="row"><h1>${esc(r.no)}</h1><span class="sp"></span>${chip(...IR_ST[r.status])}</div>
+      <section class="card ir-d"><dl>
+        <div><dt>What kind</dt><dd>${esc(IR_KIND[r.kind] || r.kind)}</dd></div><div><dt>When</dt><dd>${r.happened_at ? esc(fmtT(r.happened_at)) : '—'}</dd></div>
+        <div><dt>Where</dt><dd>${esc(r.place || '—')}</dd></div><div><dt>Filed by</dt><dd>${esc(r.filed_by || '')} · ${esc(fmtT(r.filed_at))}</dd></div>
+        <div><dt>Staff involved</dt><dd>${esc(r.people.map(x => x.name).join(', ') || '—')}</dd></div><div><dt>Others involved</dt><dd>${esc(r.people_other || '—')}</dd></div>
+        ${r.cost ? `<div><dt>Estimated cost</dt><dd>${peso(r.cost)}</dd></div>` : ''}</dl>
+        <h3>What happened</h3><p class="pre">${esc(r.what)}</p>${r.action ? `<h3>What was done</h3><p class="pre">${esc(r.action)}</p>` : ''}
+        ${(r.photos || []).length ? `<div class="ir-photos">${r.photos.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Incident photo"></a>`).join('')}</div>` : ''}</section>
+      ${r.status !== 'new' ? `<section class="card"><h2>Decision</h2><p>${esc(IR_ST[r.status][0])}${r.nte_date ? ' on ' + esc(fmtD(r.nte_date)) : ''}${r.decided_by ? ` · ${esc(r.decided_by)}, ${esc(fmtT(r.decided_at))}` : ''}</p>${r.hr_note ? `<p class="small">${esc(r.hr_note)}</p>` : ''}
+        ${hr ? `<button type="button" class="lnk small" data-act="irDecide" data-id="${r.id}" data-st="new">Change the decision</button>` : ''}</section>`
+        : hr ? `<section class="card"><h2>Decide</h2><div class="row ap-b">${irDecideBtns(r)}</div><p class="small mut">The Notice to Explain and any deduction agreement are still printed and signed on paper.</p></section>` : ''}`;
+  }
+  return `<a class="lnk" href="#/team">‹ Team &amp; HR</a><div class="row"><h1>Incident reports</h1><span class="sp"></span><a class="btn pri" href="#/team/ir/new">Report an incident</a></div>
+    <p class="small mut">${hr ? 'All reports. New ones also show in Payroll → To approve.' : 'Reports you filed and reports you are named in.'}</p>
+    ${L.length ? `<div class="list">${L.map(r => `<a class="li" href="#/team/ir/${r.id}"><div class="li-main"><b>${esc(r.no)} · ${esc(IR_KIND[r.kind] || r.kind)}</b>
+      <span class="mut small">${esc(r.happened_at ? fmtT(r.happened_at) : fmtT(r.filed_at))}${r.place ? ' · ' + esc(r.place) : ''} · by ${esc(r.filed_by || '')}${r.n_photos ? ` · ${r.n_photos} photo${r.n_photos > 1 ? 's' : ''}` : ''}</span>
+      <span class="small">${esc(String(r.what).slice(0, 140))}</span></div>${chip(...IR_ST[r.status])}</a>`).join('')}</div>` : '<div class="empty">No reports.</div>'}`;
+}
+document.addEventListener('change', async e => {
+  const inp = e.target.closest?.('[data-irph]'); if (!inp) return;
+  const files = [...inp.files].slice(0, 4 - IRPH.list.length);
+  try { for (const f of files) IRPH.list.push(await irShrink(f)); } catch (err) { toast(err.message, true); }
+  if (inp.files.length > files.length) toast('Up to 4 photos', true);
+  inp.value = ''; irThumbs();
+});
+function irThumbs() { const b = document.getElementById('irThumbs'); if (!b) return;
+  b.innerHTML = IRPH.list.map((u, i) => `<span><img src="${u}" alt=""><button type="button" class="x" data-irdel="${i}" aria-label="Remove photo">✕</button></span>`).join(''); }
+document.addEventListener('click', e => { const b = e.target.closest?.('[data-irdel]'); if (!b) return; IRPH.list.splice(+b.dataset.irdel, 1); irThumbs(); });
+FORMS.irFile = async (fd, form) => {
+  const ppl = [...form.querySelectorAll('[name=ppl]:checked')].map(x => x.value);
+  const no = await db.rpc('ir_file', { p: { kind: fd.kind, place: fd.place, happened_at: fd.when ? atMnl(fd.when.slice(0, 10), fd.when.slice(11, 16)).toISOString() : null,
+    people: ppl, people_other: fd.people_other || '', what: fd.what, action: fd.action || '', cost: fd.cost || '', photos: IRPH.list } });
+  IRPH.list = []; toast(`Report ${no} sent to the owner`); go('#/team/ir');
+};
+ACT.irDecide = async el => {
+  const st = el.dataset.st; let date = null, note = '';
+  if (st === 'nte') { date = prompt('Date the Notice to Explain was issued (YYYY-MM-DD):', today()); if (date === null) return; if (!/^\d{4}-\d\d-\d\d$/.test(date)) return toast('Type the date like 2026-12-17', true); note = prompt('Note (optional):', '') ?? ''; }
+  if (st === 'deduction') { note = prompt('What is deducted and how much? (The staff member signs the paper deduction agreement.)', ''); if (!note) return; }
+  if (st === 'no_action') note = prompt('Note (optional):', '') ?? '';
+  await db.rpc('ir_decide', { p_id: +el.dataset.id, p_status: st, p_nte_date: date, p_note: note });
+  HR.pendAt = 0; toast(st === 'new' ? 'Back to New' : 'Saved'); refresh();
+};
+
+// ---- Cash advance: staff ask; owner/HR approve in To approve ----
+async function teamCa() {
+  const D = await db.rpc('my_ca'), back = '<a class="lnk" href="#/team">‹ Team &amp; HR</a>';
+  if (!D.linked) return `${back}<h1>Cash advance</h1><div class="card"><p>Your app account isn't linked to your name on the time clock yet. Ask HR to link it.</p></div>`;
+  const open = (D.advances || []).filter(a => num(a.balance) > 0), pend = (D.requests || []).find(q => q.status === 'pending');
+  const ST = { pending: ['Waiting for the owner', 'warn'], approved: ['Approved', 'ok'], declined: ['Not approved', 'bad'], cancelled: ['Cancelled', 'mut'] };
+  return `${back}<h1>Cash advance</h1>
+    <div class="tm-k at-k"><div><b>${peso(open.reduce((t, a) => t + num(a.balance), 0))}</b><span>still to pay back</span></div><div><b>${open.length}</b><span>open cash advance${open.length === 1 ? '' : 's'}</span></div></div>
+    ${open.length ? `<section class="card"><h2>What I still owe</h2><div class="list">${open.map(a => `<div class="li"><div class="li-main"><b>${peso(a.balance)} left of ${peso(a.amount)}</b><span class="mut small">${esc(a.purpose || '')} · released ${esc(fmtD(a.released_on))} · ${peso(a.per_cutoff)} deducted each cut-off</span></div></div>`).join('')}</div></section>` : ''}
+    ${pend ? `<section class="card"><h2>My request</h2><p>${peso(pend.amount)} for ${esc(pend.purpose)}, paid back over ${pend.cutoffs} cut-off${pend.cutoffs > 1 ? 's' : ''}. ${chip(...ST.pending)}</p><button type="button" class="ghost sm" data-act="caCancel" data-id="${pend.id}">Cancel request</button></section>`
+      : `<form class="card" data-form="caAsk"><h2>Ask for a cash advance</h2>
+      <div class="g2"><label>Amount (PHP)<input name="amount" type="number" min="1" step="1" inputmode="decimal" required></label>
+        <label>Pay it back over<select name="cutoffs">${[1, 2, 3, 4, 6].map(n => opt(n, `${n} cut-off${n > 1 ? 's' : ''} (${n === 1 ? 'next pay day' : `about ${Math.round(n / 2 * 10) / 10} month${n > 2 ? 's' : ''}`})`, n === 2)).join('')}</select></label></div>
+      <label>What it is for<input name="purpose" maxlength="200" required placeholder="e.g. School fees, medicine"></label>
+      <p class="small mut">The owner approves it. When you receive the cash, you sign the printed cash advance form. It is deducted from your pay each cut-off.</p>
+      <div class="row end"><button class="pri">Send request</button></div></form>`}
+    ${(D.requests || []).filter(q => q.status !== 'pending').length ? `<section class="card"><h2>Past requests</h2><div class="list">${D.requests.filter(q => q.status !== 'pending').map(q => `<div class="li"><div class="li-main"><b>${peso(q.amount)} · ${esc(q.purpose)}</b><span class="mut small">${esc(fmtT(q.filed_at))}${q.note ? ' · ' + esc(q.note) : ''}</span></div>${chip(...ST[q.status])}</div>`).join('')}</div></section>` : ''}`;
+}
+FORMS.caAsk = async fd => { await db.rpc('my_ca_request', { p_amount: num(fd.amount), p_purpose: fd.purpose, p_cutoffs: +fd.cutoffs }); toast('Sent to the owner'); refresh(); };
+ACT.caCancel = async el => { await db.rpc('my_ca_cancel', { p_id: +el.dataset.id }); toast('Request cancelled'); refresh(); };
+
+// ---- My details: contact and emergency contact (HR keeps the rest) ----
+async function teamInfo() {
+  const D = await db.rpc('my_info'), back = '<a class="lnk" href="#/team">‹ Team &amp; HR</a>';
+  if (!D.linked) return `${back}<h1>My details</h1><div class="card"><p>Your app account isn't linked to your name on the time clock yet. Ask HR to link it.</p></div>`;
+  return `${back}<h1>My details</h1>
+    <p class="small mut">${esc(D.name)} · ${esc(D.code || '')}${D.position ? ' · ' + esc(D.position) : ''}${D.hired_on ? ' · hired ' + esc(fmtD(D.hired_on)) : ''}${D.health_cert_expiry ? ` · health certificate until ${esc(fmtD(D.health_cert_expiry))}` : ''}</p>
+    <form class="card" data-form="myInfo"><h2>How to reach you</h2>
+      <div class="g2"><label>Mobile number<input name="mobile" inputmode="tel" maxlength="40" required value="${esc(D.mobile || '')}"></label><label>Email (optional)<input name="email" type="email" maxlength="120" value="${esc(D.email || '')}"></label></div>
+      <label>Home address<input name="address" maxlength="300" value="${esc(D.address || '')}"></label>
+      <h2>Emergency contact</h2>
+      <div class="g2"><label>Name<input name="emergency_name" maxlength="120" required value="${esc(D.emergency_name || '')}"></label><label>Relationship<input name="emergency_relation" maxlength="60" placeholder="e.g. Mother" value="${esc(D.emergency_relation || '')}"></label></div>
+      <label>Their mobile number<input name="emergency_phone" inputmode="tel" maxlength="40" required value="${esc(D.emergency_phone || '')}"></label>
+      <p class="small mut">Only the owner and HR see this. Your position, pay and government numbers are kept by HR.${D.updated_at ? ' Last updated ' + esc(fmtT(D.updated_at)) + '.' : ''}</p>
+      <div class="row end"><button class="pri">Save</button></div></form>`;
+}
+FORMS.myInfo = async fd => { await db.rpc('my_info_save', { p: fd }); toast('Saved'); refresh(); };
+
 ACT.myLeaveCancel = async el => { await db.rpc('my_leave_cancel', { p_id: +el.dataset.id }); toast('Leave request cancelled'); refresh(); };
 async function teamLeaves() {
   if (!hrCan()) return '<div class="card">Leave requests are for the owner and the Finance role.</div>';
@@ -7243,6 +7448,9 @@ ACT.hrLeave = async el => {
 routes.team = async arg => {
   if ((arg || '').startsWith('time')) return teamTime((arg || '').split('/')[1]);
   if (arg === 'leave') return teamLeave();
+  if ((arg || '').startsWith('ir')) return teamIr((arg || '').split('/')[1]);
+  if (arg === 'ca') return teamCa();
+  if (arg === 'info') return teamInfo();
   if (arg === 'leaves') return teamLeaves();
   const hr = hrCan(), [sch, fixes, roster, atWork, staff, leaves] = await Promise.all([
     homeSched().catch(() => ''),
@@ -7267,13 +7475,16 @@ routes.team = async arg => {
     hr && unlinked && ['#/hr/staff', `${unlinked} staff not linked to the app`]].filter(Boolean);
   const boss = hr || roster?.can_edit || canInbox();
   const tiles = [
+    teamTile('#/team/ir', 'Incident report', 'Report an accident, damage, loss or complaint', IC.note(20)),
     teamTile('#/schedule', roster?.can_edit ? 'Schedule' : 'My schedule', roster?.can_edit ? 'Yours and the team’s shifts' : 'Shifts, days off, swaps', IC.cal(20)),
     ...(me ? [teamTile('#/team/time', 'My attendance', 'Time in and out, missed punches', IC.clock(20)),
-              teamTile('#/team/leave', 'My leave', 'File leave, see your balance', IC.cal(20))] : []),
+              teamTile('#/team/leave', 'My leave', 'Your balance; leave is filed on paper', IC.cal(20)),
+              teamTile('#/team/ca', 'Cash advance', 'Ask for one; see your balance', IC.bag(20)),
+              teamTile('#/team/info', 'My details', 'Mobile, address, emergency contact', IC.note(20))] : []),
     ...(hr ? [teamTile('#/hr', 'Payroll', `Pay day ${fmtD(cut.pay).replace(/^\w+, /, '').replace(/, \d{4}$/, '')}`, IC.bag(20)),
               teamTile('#/team/leaves', 'Leave requests', 'Approve or decline', IC.cal(20)),
               teamTile('#/hr/staff', 'Staff pay', 'Rates and app links', IC.users(20))] : [])];
-  const more = [['/app/clock/', 'Time clock page', 1], ...(hr ? [['#/hr/fix', 'Punch corrections'], ['#/hr/ded', 'Cash advances'], ['#/hr/settings', 'Payroll settings']] : []),
+  const more = [['/app/clock/', 'Time clock page', 1], ...(hr ? [['#/team/ir', 'Incident reports'], ['#/hr/files', 'Staff files'], ['#/hr/leave', 'Encode paper leave'], ['#/hr/ded', 'Cash advances'], ['#/hr/settings', 'Payroll settings']] : []),
     ...(isAdmin() || isMgr() ? [['#/usage', 'Team app usage']] : []), ...(isAdmin() ? [['#/people', 'People & roles']] : [])];
   return `<div class="row"><h1>Team &amp; HR</h1></div>
     ${boss ? `<div class="tm-wait">${wait.length ? `<b>Waiting on you</b>${wait.map(([h, t]) => `<a href="${h}">${esc(t)}</a>`).join('')}` : '<span class="mut">Nothing waiting on you.</span>'}</div>` : wait.length ? `<div class="tm-wait">${wait.map(([h, t]) => `<a href="${h}">${esc(t)}</a>`).join('')}</div>` : ''}
@@ -7680,7 +7891,7 @@ const pokeDue = d => {
 };
 const pokeLate = p => p.due_at && !p.done_at && new Date(p.due_at) < new Date();
 // Message layout for quick reading: "Headline: part · part · part (EV-…)" → bold headline, one detail per line, times in bold, ref small
-const POKE_GO = [[/^(You are past your shift end|Past your shift end)/, '#/team/time', 'Add overtime reason'], [/^You are still (on break|on lunch|clocked in)/, '#/team/time', 'Fix my time'],
+const POKE_GO = [[/^(You are past your shift end|Past your shift end)/, '#/team/time', 'Add overtime reason'], [/^You are still (on break|on lunch|clocked in)/, '#/team/time', 'Fix my time'], [/^(New incident report|Cash advance request:)/, '#/hr/approve', 'Open To approve', () => hrCan()], [/^Your cash advance request/, '#/team/ca', 'Open Cash advance'], [/^Health certificate renewal/, '#/hr/files', 'Open Staff files', () => hrCan()],
   [/^(Still on (break|lunch)|Still clocked in)/, '#/hr/today', 'Open Payroll · Today', () => hrCan()], [/^Missed punch:/, '#/hr/approve', 'Open To approve', () => hrCan()],
   [/^Leave request:/, '#/hr/approve', 'Open To approve', () => hrCan()], [/^(Time-in change:|Swap request:)/, '#/schedule', 'Open schedule'],
   [/^(After-event check|After-event check due|After-event check overdue|Still no after-event)/, '#/c/after', 'Open after-event checks'], [/^Time clock:/, '#/hr/act', 'Open Activity', () => hrCan()],
@@ -7889,7 +8100,7 @@ FORMS.sendPoke = async (f, form) => {
 };
 // Automatic notices (booking confirmed, event/kitchen/reservation reminders, after-event checks, HR and schedule answers)
 const POKE_AUTO_TO = new Set(['Kitchen', 'Restaurant team', 'Schedule', 'You', 'HR', 'On-call + managers']);
-const pokeIsAuto = p => !!p.auto || POKE_AUTO_TO.has(p.to_label) || /^(Restaurant low on|Kitchen count|Changed:|Updated:|New booking|New inquiry|Added (today|tomorrow)|Event day|Day-before|Borrow)/.test(String(p.body || '')) || /^(You are still (on break|on lunch|clocked in)|Still on (break|lunch)|Still clocked in|Past your shift end|Overtime (approved|not approved)|Missed punch:|Leave (request|approved|not approved):|Time-in change|Swap (request|accepted):|After-event check|Time clock:|You are past your shift end|Your overtime|Confirmed|Event \d|Food ready|Reservation |Today: |Tomorrow: |After-event check|Still no after-event|Your (leave|time-in|schedule)|Schedule swap)/.test(String(p.body || ''));
+const pokeIsAuto = p => !!p.auto || POKE_AUTO_TO.has(p.to_label) || /^(Restaurant low on|Kitchen count|Changed:|Updated:|New booking|New inquiry|Added (today|tomorrow)|Event day|Day-before|Borrow)/.test(String(p.body || '')) || /^(New incident report|Cash advance request|Your cash advance request|No food handling until cleared|Health certificate renewal|You are still (on break|on lunch|clocked in)|Still on (break|lunch)|Still clocked in|Past your shift end|Overtime (approved|not approved)|Missed punch:|Leave (request|approved|not approved):|Time-in change|Swap (request|accepted):|After-event check|Time clock:|You are past your shift end|Your overtime|Confirmed|Event \d|Food ready|Reservation |Today: |Tomorrow: |After-event check|Still no after-event|Your (leave|time-in|schedule)|Schedule swap)/.test(String(p.body || ''));
 // Mark every open poke for me done at once (no phone notice to the senders for each one; they see it in the app)
 ACT.pokeAllDone = async el => {
   const d = await db.rpc('my_pokes'), auto = el.dataset.auto === '1', open = d.inbox.filter(p => !p.done_at && !p.cancelled_at && pokeIsAuto(p) === auto);

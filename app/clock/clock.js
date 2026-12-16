@@ -192,11 +192,36 @@ function renderPad() {
     if (missed.length) p.innerHTML += `<div class="msg bad missed">${esc(t(missed.length > 1 ? 'missedMany' : 'missed', { d: missed.join(', ') }))}</div>`;
     p.innerHTML += `<div class="actions">${ordered.length ? ordered.map(a => `<button class="act ${a === main ? 'main big' + (a === 'OUT' ? ' out' : '') : 'small'}" data-a="${a}">${esc(t(a))}</button>`).join('') : `<div class="msg ok" style="grid-column:1/-1">${esc(t('allDone'))}</div>`}</div>
       <div class="row" style="justify-content:space-between">${K.offline ? '<span></span>' : `<button class="btn" id="kreq">${esc(t('request'))}</button>`}<button class="btn" id="kdone">${esc(t('done'))}</button></div>`;
-    p.querySelectorAll('.act').forEach(b => b.onclick = () => punch(b.dataset.a, b));
+    p.querySelectorAll('.act').forEach(b => b.onclick = () => b.dataset.a === 'IN' && (i?.absent || []).length && !K.rtwDone ? (K.step = 'rtw', K.rtw = {}, renderPad()) : punch(b.dataset.a, b));
     if ($('kreq')) $('kreq').onclick = () => { K.step = 'request'; renderPad(); };
     $('kdone').onclick = () => resetKiosk();
     K.timer = setTimeout(() => resetKiosk(), 30000);
     attachCam();
+  } else if (K.step === 'rtw') {
+    // back after an absence: a short check-in before the time in
+    const R = K.rtw, q = (k, opts) => `<div class="rtw-q">${opts.map(([v, l]) => `<button type="button" class="btn rtw-b${R[k] === v ? ' on' : ''}" data-rk="${k}" data-rv="${v}">${esc(t(l))}</button>`).join('')}</div>`;
+    p.innerHTML = `<h2 style="font-size:28px">${esc(t('rtwTitle'))}</h2><p class="muted" style="margin:0">${esc(t('rtwText', { d: (K.info.absent || []).map(niceDate).join(', ') }))}</p>
+      <div class="field"><label>${esc(t('rtwWhy'))}</label>${q('reason', [['sick', 'rtwSick'], ['family', 'rtwFamily'], ['leave', 'rtwLeave'], ['other', 'rtwOther']])}</div>
+      <div class="field"><label>${esc(t('rtwMsg'))}</label>${q('messaged', [['1', 'yes'], ['0', 'no']])}</div>
+      ${R.reason === 'sick' ? `<div class="field"><label>${esc(t('rtwHealth'))}</label>${q('healthy', [['1', 'yes'], ['0', 'no']])}</div>` : ''}
+      <div class="field"><label for="rtw-note">${esc(t('rtwNote'))}</label><input id="rtw-note" maxlength="300" value="${esc(R.note || '')}"></div>
+      <div class="err" id="rtw-err"></div>
+      <div class="row"><button class="btn" id="rtw-cancel">${esc(t('cancel'))}</button><button class="btn primary" id="rtw-go">${esc(t('rtwGo'))}</button></div>`;
+    p.querySelectorAll('[data-rk]').forEach(b => b.onclick = () => { R.note = $('rtw-note').value; R[b.dataset.rk] = b.dataset.rv; renderPad(); });
+    $('rtw-cancel').onclick = () => { K.step = 'actions'; renderPad(); };
+    $('rtw-go').onclick = async e => {
+      R.note = $('rtw-note').value;
+      if (!R.reason || !R.messaged || (R.reason === 'sick' && !R.healthy)) { $('rtw-err').textContent = t('rtwPick'); return; }
+      e.target.disabled = true;
+      try {
+        const r = await rpc('kiosk_rtw', { p_code: K.code, p_pin_hash: K.hash, p_reason: R.reason, p_messaged: R.messaged === '1', p_healthy: R.reason === 'sick' ? R.healthy === '1' : null, p_note: R.note || null });
+        if (r?.error) { e.target.disabled = false; return showKioskError(r); }
+      } catch (err) { if (!err.net) { e.target.disabled = false; return showKioskError(err); } }   // offline: the time in still counts
+      K.rtwDone = true; K.step = 'actions'; renderPad();
+      await punch('IN', null);
+      if (R.reason === 'sick' && R.healthy === '0') setTimeout(() => setMsg('bad', t('rtwTitle'), t('rtwNotWell')), 50);
+    };
+    K.timer = setTimeout(() => resetKiosk(), 120000);
   } else if (K.step === 'request') {
     const n = phNow(), dates = []; for (let k = 6; k >= 0; k--) dates.push(new Date(Date.now() - k * 864e5).toLocaleDateString('en-CA', { timeZone: TZ }));
     p.innerHTML = `<h2 style="font-size:28px">${esc(t('rqTitle'))}</h2><p class="muted" style="margin:0">${esc(t('rqText'))}</p>
@@ -303,6 +328,7 @@ async function punch(type, btn, snap) {
 }
 
 function resetKiosk(keepMsg) {
+  K.rtwDone = false; K.rtw = null;
   stopCam(); clearTimeout(K.timer);
   Object.assign(K, { step: 'code', entry: '', code: '', hash: '', info: null, keepMsg: !!keepMsg });
   if (!keepMsg) setMsg('', t('greet'), t('startText'));
