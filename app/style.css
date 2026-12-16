@@ -2087,3 +2087,13 @@ html.night .poke.urgent{background:#ffe2de!important}   /* night mode inverts co
 .tm-today+.tm-grid,.tm-grid{margin-top:14px}
 .tm-more{margin-top:18px;color:#5b6274}.tm-more a{color:inherit}
 html.night .tm-wait a{background:#f2c4bf!important;color:#000!important}   /* night mode inverts colours: shows as dark red with white text */
+
+/* Inquiries: win rate, waiting time, past dates */
+.bk-rate{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:6px 0 14px}
+.bk-rate>div{background:#f8f5ea;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
+.bk-rate b{font-family:'Playfair Display',Georgia,serif;font-size:22px;line-height:1.1;color:var(--navy)}.bk-rate span{font-size:12.5px;color:#5b6274}
+.bk-rate p{grid-column:1/-1;margin:2px 0 0}
+.bk-wait{display:inline-block;margin-top:3px;font-size:12.5px;font-weight:600;color:#a5620a}.bk-wait.late{color:#a32020}
+.bk-past{display:flex;flex-direction:column;gap:6px}.bk-btns{display:flex;gap:8px;justify-content:flex-end}
+.bk-gone{margin:12px 0;border-left:4px solid #e8b04a}.bk-gone h2{font-size:18px}
+@media (max-width:560px){.bk-rate{grid-template-columns:repeat(2,1fr)}}

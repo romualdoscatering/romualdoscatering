@@ -2986,14 +2986,31 @@ routes['c/inquiries'] = async arg => {
   const tab = arg || 'open';
   const rows = await db.select('bookings', { cols: 'id,ref,website_ref,kind,status,received_at,client_name,phone,event_date,pax,event_type,event_id', order: [['received_at', false]], limit: 300 });
   const groups = { open: ['new', 'contacted', 'quoted'], won: ['won'], closed: ['lost', 'spam'], all: null };
-  const list = rows.filter(r => !groups[tab] || groups[tab].includes(r.status));
+  const isOpen = r => groups.open.includes(r.status), past = r => isOpen(r) && r.event_date && r.event_date < today();
+  const list = rows.filter(r => (!groups[tab] || groups[tab].includes(r.status)) && !(tab === 'open' && past(r)));
+  const gone = tab === 'open' ? rows.filter(past) : [];
   const nNew = rows.filter(r => r.status === 'new').length;
   const tabs = [['open', `Open${nNew ? ` (${nNew} new)` : ''}`], ['won', 'Won'], ['closed', 'Lost / spam'], ['all', 'All']];
+  // How inquiries turn out: last 60 days, by kind (only the ones that are decided: won or lost)
+  const since = addDays(today(), -60), recent = rows.filter(r => r.received_at && mnlParts(r.received_at)[0] >= since && r.status !== 'spam');
+  const rate = arr => { const w = arr.filter(r => r.status === 'won').length, l = arr.filter(r => r.status === 'lost').length; return { n: arr.length, w, l, open: arr.length - w - l }; };
+  const all = rate(recent), byKind = Object.keys(BK_KIND).map(k => [BK_KIND[k], rate(recent.filter(r => r.kind === k))]).filter(([, x]) => x.n);
+  const pct = x => x.w + x.l ? Math.round(100 * x.w / (x.w + x.l)) + '%' : '–';
+  const waited = r => { const h = Math.floor((Date.now() - new Date(r.received_at)) / 36e5); return h < 1 ? 'just now' : h < 48 ? `waiting ${h} h` : `waiting ${Math.floor(h / 24)} days`; };
+  const item = (b, btns) => `${btns ? '<div class="bk-past">' : ''}<a class="li" href="#/c/inquiry/${b.id}"><div class="li-date"><b>${b.event_date ? esc(fmtD(b.event_date).split(',')[0]) : '—'}</b><span>${b.event_date ? esc(fmtD(b.event_date).split(',').slice(1).join(',')) : 'no date'}</span></div>
+      <div class="li-main"><b>${esc(b.client_name || 'No name')}${b.event_type ? ' · ' + esc(b.event_type) : ''}</b><span class="mut small">${esc(BK_KIND[b.kind] || 'Inquiry')}${b.pax ? ' · ' + b.pax + ' guests' : ''} · received ${esc(fmtT(b.received_at))}${b.event_id ? ' · event made' : ''}</span>
+      ${b.status === 'new' ? `<span class="bk-wait${Date.now() - new Date(b.received_at) > 6 * 36e5 ? ' late' : ''}">No reply yet · ${waited(b)}</span>` : ''}</div>
+      ${chip(BK_STATUS[b.status], BK_TONE[b.status])}</a>
+      ${btns ? `<div class="bk-btns"><button type="button" class="sm pri" data-act="bkSet" data-id="${b.id}" data-st="won">We got it</button><button type="button" class="sm ghost" data-act="bkSet" data-id="${b.id}" data-st="lost">Lost</button></div></div>` : ''}`;
   return `<h1>Inquiries</h1><p class="lede">Bookings and quote requests sent from romualdos.ph. Turn one into an event to plan the menu and purchasing.</p>
+   ${all.n ? `<div class="bk-rate"><div><b>${all.n}</b><span>inquiries, last 60 days</span></div><div><b>${all.w}</b><span>won</span></div><div><b>${all.l}</b><span>lost</span></div><div><b>${pct(all)}</b><span>win rate</span></div>
+     <p class="small mut">${byKind.map(([k, x]) => `${esc(k)}: ${x.w} of ${x.n} won${x.open ? ` (${x.open} still open)` : ''}`).join(' · ')}. An inquiry turns Won by itself when its event is confirmed.</p></div>` : ''}
    <div class="seg">${tabs.map(([k, l]) => `<a href="#/c/inquiries/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
-   ${list.length ? `<div class="list">${list.map(b => `<a class="li" href="#/c/inquiry/${b.id}"><div class="li-date"><b>${b.event_date ? esc(fmtD(b.event_date).split(',')[0]) : '—'}</b><span>${b.event_date ? esc(fmtD(b.event_date).split(',').slice(1).join(',')) : 'no date'}</span></div>
-      <div class="li-main"><b>${esc(b.client_name || 'No name')}${b.event_type ? ' · ' + esc(b.event_type) : ''}</b><span class="mut small">${esc(BK_KIND[b.kind] || 'Inquiry')}${b.pax ? ' · ' + b.pax + ' guests' : ''} · received ${esc(fmtT(b.received_at))}${b.event_id ? ' · event made' : ''}</span></div>
-      ${chip(BK_STATUS[b.status], BK_TONE[b.status])}</a>`).join('')}</div>` : '<div class="empty">Nothing here.</div>'}`;
+   ${gone.length ? `<section class="card bk-gone"><h2>The date has passed. Did we get these?</h2><p class="small mut">Tap one so the win rate stays true.</p><div class="list">${gone.map(b => item(b, true)).join('')}</div></section>` : ''}
+   ${list.length ? `<div class="list">${list.map(b => item(b)).join('')}</div>` : '<div class="empty">Nothing here.</div>'}`;
+};
+ACT.bkSet = async el => {
+  try { await db.update('bookings', { status: el.dataset.st, handled_by: S.user.id }, { id: el.dataset.id }); toast(el.dataset.st === 'won' ? 'Marked won' : 'Marked lost'); refresh(); } catch (err) { toast(err.message, true); }
 };
 routes['c/inquiry'] = async id => {
   const [b] = await db.select('bookings', { eq: { id } }); if (!b) return '<div class="card">Inquiry not found.</div>';

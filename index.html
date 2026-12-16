@@ -748,6 +748,13 @@ footer{background:var(--wine);color:#F3E7D3;border-top:4px solid var(--gold)}foo
 .svc-note{font-size:12.5px;margin:8px 0 0;opacity:.85}
 .sig-b{display:inline-block;margin-left:7px;padding:1px 7px 0;border-radius:999px;background:#E89908;color:#1A2C54;font:700 9.5px/1.6 Montserrat,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;vertical-align:2px;white-space:nowrap}
 .dsub{display:block;font-size:.78em;font-weight:400;opacity:.75;line-height:1.25;margin-top:1px}
+.refbox{display:flex;flex-direction:column;align-items:center;gap:2px;margin:14px auto;padding:14px 18px;max-width:360px;border:2px dashed #CDBF94;border-radius:12px;background:#FFFDF8;text-align:center}
+.refbox span{font-size:13px;color:#5b6274}.refbox b{font-size:24px;letter-spacing:.04em;color:#1A2C54}.refbox small{font-size:12.5px;color:#5b6274}
+.sentsum{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;margin:10px 0 4px;text-align:left}.sentsum div{display:flex;flex-direction:column}
+.sentsum dt{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#5b6274}.sentsum dd{margin:0;font-weight:600;color:#1A2C54}
+.nexth{margin:18px 0 6px;text-align:left}.nextsteps{text-align:left;margin:0 0 12px;padding-left:22px;line-height:1.5}.nextsteps li{margin:4px 0}
+.dupnote{background:#fff4dc;border:1px solid #e8c77e;border-radius:10px;padding:10px 12px;text-align:left}
+@media(max-width:520px){.sentsum{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -1376,14 +1383,39 @@ function formPanel(){
 
 function viewDone(){
   const d=state.lastDone; if(!d) return viewPackages();
-  if(d.saved){
+  if(d.saved&&state.isStaff){
     return `<div class="done panel">
       <div class="okmark">✓</div>
-      <h2>${state.isStaff?"Inquiry saved":"Thank you! We've received your inquiry."}</h2>
-      <p>Your reference number is <b>${esc(d.inq.ref)}</b>. ${state.isStaff?"It is now in the inquiry list.":"Our team will contact you at <b>"+esc(d.inq.customer.phone)+"</b> with a formal quotation."}</p>
-      ${d.inq.estimate.total>0?`<p class="hint">Estimated total: ${peso(d.inq.estimate.total)} — this is an <b>estimate only</b>; the final price is confirmed in your quotation.</p>`:`<p class="hint">We'll prepare a menu and quotation that fits your needs and budget.</p>`}
+      <h2>Inquiry saved</h2>
+      <p>Reference <b>${esc(d.inq.ref)}</b>. It is now in the inquiry list.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-go="packages">New inquiry</button><button class="btn ghost" data-go="admin">Open inquiry list</button></div>
+    </div>`;
+  }
+  if(d.saved){
+    const q=d.inq,pl=q.plan||{},ev=q.event||{};
+    const plan=pl.kind==="package"?(pl.packageName?pl.packageName+(pl.pricePerHead>0?` package (${peso(pl.pricePerHead)} per head)`:""):"Package"):pl.kind==="corporate"?"Corporate catalogue":pl.kind==="tray"?"Food trays":"Custom menu";
+    return `<div class="done panel">
+      <div class="okmark">✓</div>
+      <h2>Thank you! We've received your inquiry.</h2>
+      ${state.dupAt?`<p class="dupnote">You already sent us this same request at ${esc(new Date(state.dupAt).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}))}, so we didn't send it again. There's no need to send it twice.</p>`:""}
+      <div class="refbox"><span>Your reference number</span><b>${esc(q.ref)}</b><small>Take a screenshot of this page so you have it.</small></div>
+      <dl class="sentsum">
+        ${ev.type?`<div><dt>Event</dt><dd>${esc(ev.type)}</dd></div>`:""}
+        ${ev.date&&pl.kind!=="corporate"?`<div><dt>Date</dt><dd>${esc(fmtDate(ev.date))}${ev.time?" at "+esc(fmtTime(ev.time)):""}</dd></div>`:""}
+        ${Number(ev.pax)>0?`<div><dt>Guests</dt><dd>${esc(String(ev.pax))}</dd></div>`:""}
+        <div><dt>Plan</dt><dd>${esc(plan)}</dd></div>
+        <div><dt>We'll contact you at</dt><dd>${esc(q.customer.phone)}</dd></div>
+      </dl>
+      <h3 class="nexth">What happens next</h3>
+      <ol class="nextsteps">
+        <li><b>Our events team reviews your request.</b> We check the date and the menu.</li>
+        <li><b>We text or call you at ${esc(q.customer.phone)}</b> with your formal quotation.</li>
+        <li><b>Your booking is confirmed once the down payment is received.</b> Until then, the date is not yet reserved.</li>
+      </ol>
+      ${q.estimate&&q.estimate.total>0?`<p class="hint">Estimated total: ${peso(q.estimate.total)}. This is an <b>estimate only</b>; the final price is confirmed in your quotation.</p>`:`<p class="hint">We'll prepare a menu and quotation that fits your needs and budget.</p>`}
+      <p class="hint">Need to add or change something? Message or call us and mention your reference number.</p>
       <div class="contact" style="margin-bottom:14px"><div><b>Text / Call</b>0945 542 5300</div><div><b>Email</b>romualdoscatering@gmail.com</div></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-go="packages">New inquiry</button>${state.isStaff?'<button class="btn ghost" data-go="admin">Open inquiry list</button>':""}</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" data-go="packages">Back to packages</button></div>
     </div>`;
   }
   return `<div class="done panel">
@@ -1971,7 +2003,8 @@ function trayOrderHtml(){
   const tel=n=>String(n).replace(/[^\d+]/g,"").replace(/^0/,"+63");
   if(state.trayDone){const d=state.trayDone;return `<section class="tray-order done" id="trayOrder"><div>
     <h2>Thank you, ${esc(d.name)}! Your order request is in.</h2>
-    <p>Reference <b>${esc(d.ref)}</b> · ${esc(d.fulfil)} on <b>${esc(fmtDate(d.date))}</b>${d.time?" at "+esc(fmtTime(d.time)):""} · Total <b>${peso(d.total)}</b>${d.fulfil==="Delivery"?" + delivery fee":""}</p>
+    ${d.dup?`<p class="dupnote">You already sent us this same order a little while ago, so we didn't send it again. There's no need to send it twice.</p>`:""}
+    <p>Reference <b>${esc(d.ref)}</b> <span class="hint">(take a screenshot so you have it)</span> · ${esc(d.fulfil)} on <b>${esc(fmtDate(d.date))}</b>${d.time?" at "+esc(fmtTime(d.time)):""} · Total <b>${peso(d.total)}</b>${d.fulfil==="Delivery"?" + delivery fee":""}</p>
     <p>Our staff will contact you at <b>${esc(d.phone)}</b> to confirm your order and send the ${esc(d.payment)} payment details. <b>Your order is confirmed once payment is received.</b></p>
     ${d.saved?"":`<p class="formmsg">We couldn't reach our server just now, so please send us this reference by Messenger or call ${esc(ph)}.</p>`}
     <div class="tray-order-b" style="margin-top:10px">${fb?`<a class="soc fb" href="${esc(fb)}" target="_blank" rel="noopener">${ICON_FB}<span>Message us</span></a>`:""}<button class="btn ghost" id="trayNew">Start a new order</button></div></div></section>`}
@@ -2020,7 +2053,7 @@ async function submitTrayOrder(form){
     plan:{kind:"tray",fulfil:f.fulfil,payment:f.payment},items:L.map(l=>({cat:l.label,dish:l.name,tier:"tray",perHead:l.price,qty:l.qty})),estimate:{perHead:0,total}};
   const r=await api("submit",{inquiry:q,website:form.elements.website?.value||""});
   if(!r.ok&&!r.network&&r.error){btn.disabled=false;btn.textContent="Send my order";msg.textContent=r.error;return}
-  state.trayDone={ref:r.ref||q.ref,name:f.name.trim(),phone:f.phone.trim(),date:f.date,time:f.time,fulfil:f.fulfil,payment:f.payment,total,saved:!!r.ok};
+  state.trayDone={dup:!!r.dup,ref:r.ref||q.ref,name:f.name.trim(),phone:f.phone.trim(),date:f.date,time:f.time,fulfil:f.fulfil,payment:f.payment,total,saved:!!r.ok};
   state.trayCart={};render();document.getElementById("trayOrder")?.scrollIntoView({behavior:"smooth",block:"start"});
 }
 function bindTrays(v){
@@ -3073,6 +3106,13 @@ function toApp(inq){try{const C=window.ROMUALDOS_CONFIG||{};if(!C.SUPABASE_URL||
   fetch(C.SUPABASE_URL+"/rest/v1/rpc/submit_booking",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json",apikey:C.SUPABASE_KEY,Authorization:"Bearer "+C.SUPABASE_KEY},body:JSON.stringify({p:inq})}).catch(()=>{})}catch{}}
 async function api(action,payload={}){
   if(!API_URL||API_URL.includes("PASTE_"))return {ok:false,network:true,error:"The inquiry system isn't connected yet."};
+  /* The same request sent again within the hour (same mobile, date and kind): don't send a second copy */
+  let dk=null;state.dupAt=null;
+  if(action==="submit"&&!state.isStaff&&payload.inquiry){const q=payload.inquiry;
+    dk=[String(q.customer?.phone||"").replace(/\D/g,"").slice(-10),q.event?.date||"",q.plan?.kind||"",q.event?.type||""].join("|");
+    try{const hit=JSON.parse(localStorage.getItem("rcs_sent")||"{}")[dk];if(hit&&Date.now()-hit.at<36e5){state.dupAt=hit.at;return {ok:true,ref:hit.ref,dup:true}}}catch{}}
+  const remember=data=>{if(dk&&data&&data.ok){try{const m=JSON.parse(localStorage.getItem("rcs_sent")||"{}");
+    for(const k in m)if(Date.now()-m[k].at>36e5)delete m[k];m[dk]={ref:data.ref||payload.inquiry.ref,at:Date.now()};localStorage.setItem("rcs_sent",JSON.stringify(m))}catch{}}return data};
   /* Google's server sometimes never answers a request. Each try has a time limit, and sends are retried once
      (same reference number, so the server keeps only one copy). */
   const body=JSON.stringify({action,token:state.token,...payload}),send=action==="submit",tries=send||action==="config"?2:1;
@@ -3084,7 +3124,7 @@ async function api(action,payload={}){
       const data=await res.json();clearTimeout(tm);clearTimeout(slow);
       /* the server now copies each inquiry into the staff app itself (with retries) */
       if(data&&data.auth&&state.token&&action!=="login"){endSession(data.error)}
-      return data||{ok:false,error:"Empty response"};
+      return remember(data)||{ok:false,error:"Empty response"};
     }catch(e){clearTimeout(tm);clearTimeout(slow)}
   }
   return {ok:false,network:true,error:"Can't reach the inquiry system. Check your connection and try again."};
