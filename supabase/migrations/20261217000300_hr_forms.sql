@@ -251,8 +251,12 @@ begin
   if me is null then return jsonb_build_object('linked', false); end if;
   return jsonb_build_object('linked', true,
     'requests', (select coalesce(jsonb_agg(to_jsonb(q) - 'decided_by' order by q.filed_at desc), '[]') from ca_requests q where q.employee_id = me and q.filed_at > now() - interval '400 days'),
+    'last_run', (select max(cutoff_end) from hr_payroll_runs where status = 'approved'),
     'advances', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'released_on', a.released_on, 'amount', a.amount, 'per_cutoff', a.per_cutoff, 'purpose', a.purpose,
-                   'paid', ca_paid(a.id), 'balance', greatest(0, a.amount - ca_paid(a.id))) order by a.released_on desc), '[]') from hr_cash_advances a where a.employee_id = me));
+                   'start_cutoff', a.start_cutoff, 'paid', ca_paid(a.id), 'balance', greatest(0, a.amount - ca_paid(a.id)),
+                   'history', (select coalesce(jsonb_agg(jsonb_build_object('cutoff_end', r.cutoff_end, 'pay_date', r.pay_date, 'amt', (x ->> 'amt')::numeric) order by r.cutoff_end), '[]')
+                                 from hr_payroll_runs r, jsonb_array_elements(coalesce(r.lines, '[]')) l, jsonb_array_elements(coalesce(l -> 'ca', '[]')) x
+                                where r.status = 'approved' and (x ->> 'id')::bigint = a.id)) order by a.released_on desc), '[]') from hr_cash_advances a where a.employee_id = me));
 end $$;
 
 create or replace function my_ca_request(p_amount numeric, p_purpose text, p_cutoffs int) returns bigint

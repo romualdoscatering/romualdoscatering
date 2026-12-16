@@ -1,11 +1,11 @@
 -- SQL 95 · Cash advance limit and schedule.
--- A staff member can ask for up to a share (default 50%) of what they have earned so far in this cut-off
+-- A staff member can ask for up to a share (30%, the owner's choice) of what they have earned so far in this cut-off
 -- (days worked × daily rate), less the cash advance deductions already due this cut-off. The owner/HR can still
 -- approve more. The share is a payroll setting: Setup → Settings → "Cash advance limit".
 -- Staff see the limit, how it is worked out, what they still owe and when the next deduction comes.
 -- Run AFTER SQL 94. Safe to run more than once.
 
-update hr_settings set s = s || '{"ca_limit_pct": 50}'::jsonb where not (s ? 'ca_limit_pct');
+update hr_settings set s = s || '{"ca_limit_pct": 30}'::jsonb;   -- owner's choice: 30% (change later in Setup → Settings)
 
 create or replace function cutoff_start_of(p date) returns date language sql immutable as $$
   select case when extract(day from p) between 11 and 25 then date_trunc('month', p)::date + 10
@@ -24,7 +24,7 @@ begin
    where employee_id = p_emp and kind = 'in' and (punched_at at time zone 'Asia/Manila')::date between c0 and t;
   select count(*) into leave from hr_days where employee_id = p_emp and status = 'paid_leave' and work_date between c0 and t
      and not exists (select 1 from time_punches x where x.employee_id = p_emp and x.kind = 'in' and (x.punched_at at time zone 'Asia/Manila')::date = hr_days.work_date);
-  pct := coalesce((cfg ->> 'ca_limit_pct')::numeric, 50);
+  pct := coalesce((cfg ->> 'ca_limit_pct')::numeric, 30);
   earned := round((days + leave) * coalesce(rate, 0), 2);
   -- deductions this cut-off from advances still open, and everything still owed
   select coalesce(sum(least(a.per_cutoff, greatest(0, a.amount - ca_paid(a.id)))) filter (where a.start_cutoff <= c1), 0),
