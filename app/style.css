@@ -2076,3 +2076,14 @@ html.night .poke.urgent{background:#ffe2de!important}   /* night mode inverts co
 .evst .st-done:not(.on),.evst .st-closed:not(.on){border-color:#9aa6bd;color:#3b4a66}
 .evst .st-cancelled:not(.on){border-color:#e4a3a0;color:#9b2c22;background:#fff4f3}
 @media (max-width:600px){.evst{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.evst button{flex:none}}
+
+/* Team & HR, simpler */
+.tm-wait{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 14px;font-size:14px}
+.tm-wait b{color:var(--navy);margin-right:4px}
+.tm-wait a{padding:6px 12px;border-radius:16px;background:#7a2a2b;color:#fff;text-decoration:none;font-weight:600;font-size:13.5px}
+.tm-sum{display:flex;flex-wrap:wrap;gap:6px 16px;margin:6px 0 8px;font-size:14px;color:#5b6274}
+.tm-sum b{font-size:18px;color:var(--navy);margin-right:2px}.tm-sum .warn b{color:#a5620a}.tm-sum .bad b{color:#a32020}
+.tm-none{margin:6px 0}
+.tm-today+.tm-grid,.tm-grid{margin-top:14px}
+.tm-more{margin-top:18px;color:#5b6274}.tm-more a{color:inherit}
+html.night .tm-wait a{background:#f2c4bf!important;color:#000!important}   /* night mode inverts colours: shows as dark red with white text */

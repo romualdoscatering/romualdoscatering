@@ -6938,10 +6938,14 @@ async function teamToday() {
   });
   const order = { missing: 0, late: 1, in: 2, later: 3, done: 4, off: 5 }; rows.sort((a, b) => order[a.st] - order[b.st] || a.s.name.localeCompare(b.s.name));
   const n = k => rows.filter(r => k.includes(r.st)).length;
-  return `<section class="card tm-today"><div class="row"><h2>At work today</h2><span class="sp"></span><span class="small mut">${esc(fmtD(t))} · from the time clock</span></div>
-    <div class="tm-k"><div><b>${n(['in', 'late'])}</b><span>at work now</span></div><div class="${n(['late']) ? 'warn' : ''}"><b>${n(['late'])}</b><span>came in late</span></div>
-      <div class="${n(['missing']) ? 'bad' : ''}"><b>${n(['missing'])}</b><span>not in yet</span></div><div><b>${n(['done'])}</b><span>done for the day</span></div><div><b>${n(['off'])}</b><span>day off</span></div></div>
-    <div class="tm-list">${rows.filter(r => r.st !== 'off').map(r => `<div class="tm-r"><b>${esc(r.s.name)}</b><span class="small mut">${esc(r.s.dept || '')}</span><span class="tm-st ${r.cls}">${esc(r.txt)}</span></div>`).join('') || '<p class="small mut">Nobody is scheduled today.</p>'}
+  const row = r => `<div class="tm-r"><b>${esc(r.s.name)}</b><span class="small mut">${esc(r.s.dept || '')}</span><span class="tm-st ${r.cls}">${esc(r.txt)}</span></div>`;
+  const top = rows.filter(r => ['missing', 'late', 'in'].includes(r.st)), rest = rows.filter(r => ['later', 'done'].includes(r.st));
+  const sum = [[n(['in', 'late']), 'at work', ''], [n(['late']), 'late', 'warn'], [n(['missing']), 'not in yet', 'bad'], [n(['done']), 'done', ''], [n(['off']), 'off', '']]
+    .filter(([v], i) => v || i === 0).map(([v, l, c]) => `<span class="${v && c ? c : ''}"><b>${v}</b> ${l}</span>`).join('');
+  return `<section class="card tm-today"><div class="row"><h2>At work today</h2><span class="sp"></span><span class="small mut">${esc(fmtD(t))}</span></div>
+    <div class="tm-sum">${sum}</div>
+    <div class="tm-list">${top.map(row).join('') || `<p class="small mut tm-none">${rows.length ? 'Nobody has clocked in yet.' : 'Nobody is scheduled today.'}</p>`}
+      ${rest.length ? `<details class="tm-off"><summary>${rest.length} more: ${n(['later']) ? `${n(['later'])} not due yet` : ''}${n(['later']) && n(['done']) ? ', ' : ''}${n(['done']) ? `${n(['done'])} done` : ''}</summary>${rest.map(row).join('')}</details>` : ''}
       ${n(['off']) ? `<details class="tm-off"><summary>Day off (${n(['off'])})</summary>${rows.filter(r => r.st === 'off').map(r => esc(r.s.name)).join(', ')}</details>` : ''}</div></section>`;
 }
 
@@ -7098,31 +7102,31 @@ routes.team = async arg => {
   const swIn = me ? sw.filter(w => w.to_emp === me && w.status === 'pending').length : 0;
   const swAll = roster?.can_edit ? sw.filter(w => w.status === 'pending').length : 0;
   if (canInbox() && INBOX.n == null) await inboxCount().catch(() => 0);
-  const mine = [
-    teamTile('#/schedule', 'My schedule', swIn ? `${swIn} swap request${swIn > 1 ? 's' : ''} waiting for your answer` : 'Your shifts and days off; ask to swap a day', IC.cal(20), swIn),
-    teamTile('#/team/time', 'My attendance', 'Your time in and out, late minutes and absences; report a missed punch', IC.clock(20)),
-    teamTile('#/team/leave', 'My leave', 'File vacation, sick or emergency leave; see your balance', IC.cal(20)),
-    teamTile('/app/clock/', 'Time clock', 'The clock-in tablet page', IC.clock(20), 0, true),
-    teamTile('#/tasks', 'My tasks', 'Your to-dos and reminders', IC.check(20)),
-    teamTile('#/me', 'My account', 'Your details, photo, roles and login', IC.note(20))];
-  const manage = hr || roster?.can_edit || canInbox() || isAdmin() ? [
-    ...(roster?.can_edit ? [teamTile('#/schedule', 'Team schedule', swAll ? `${swAll} swap request${swAll > 1 ? 's' : ''} pending` : 'Plan shifts and days off for everyone', IC.cal(20), swAll)] : []),
-    ...(hr ? [teamTile('#/hr', 'Payroll', `Cut-off ${fmtD(cut.start).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} – ${fmtD(cut.end).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} · pay day ${fmtD(cut.pay).replace(/, \d{4}$/, '')}`, IC.bag(20)),
-              teamTile('#/team/leaves', 'Leave requests', pendLeave ? `${pendLeave} waiting for a decision` : 'Approve leave; it goes into payroll and the schedule', IC.cal(20), pendLeave),
-              teamTile('#/hr/fix', 'Punch corrections', pendFix ? `${pendFix} waiting for a decision` : 'Missed punches filed on the time clock', IC.repeat(20), pendFix),
-              teamTile('#/hr/staff', 'Staff pay', unlinked ? `${unlinked} not linked to an app account yet` : 'Rates, positions and app-account links', IC.users(20), unlinked),
-              teamTile('#/hr/ded', 'Cash advances', 'Loans and deductions', IC.note(20)),
-              teamTile('#/hr/settings', 'Payroll settings', 'Wage order, shift hours, grace and overtime rules', IC.note(20))] : []),
-    ...(canInbox() ? [teamTile('#/approvals', 'Approvals', 'Everything waiting for a manager', IC.bell(20), INBOX.n || 0)] : []),
-    ...(isAdmin() || isMgr() ? [teamTile('#/usage', 'Team app usage', 'Who uses the app, for what, and who needs help', IC.users ? IC.users(20) : IC.note(20))] : []),
-    ...(isAdmin() ? [teamTile('#/people', 'People & roles', 'App accounts, roles and access', IC.users ? IC.users(20) : IC.note(20))] : [])] : [];
+  const plural = (k, w) => `${k} ${w}${k > 1 ? 's' : ''}`;
+  // Waiting on you: only what has a number
+  const wait = [
+    swIn && ['#/schedule', plural(swIn, 'swap request') + ' for you'],
+    roster?.can_edit && swAll - swIn > 0 && ['#/schedule', plural(swAll - swIn, 'swap request')],
+    hr && pendLeave && ['#/team/leaves', plural(pendLeave, 'leave request')],
+    hr && pendFix && ['#/hr/fix', plural(pendFix, 'missed punch') + ' to fix'],
+    canInbox() && INBOX.n && ['#/approvals', plural(INBOX.n, 'approval')],
+    hr && unlinked && ['#/hr/staff', `${unlinked} staff not linked to the app`]].filter(Boolean);
+  const boss = hr || roster?.can_edit || canInbox();
+  const tiles = [
+    teamTile('#/schedule', roster?.can_edit ? 'Schedule' : 'My schedule', roster?.can_edit ? 'Yours and the team’s shifts' : 'Shifts, days off, swaps', IC.cal(20)),
+    ...(me ? [teamTile('#/team/time', 'My attendance', 'Time in and out, missed punches', IC.clock(20)),
+              teamTile('#/team/leave', 'My leave', 'File leave, see your balance', IC.cal(20))] : []),
+    ...(hr ? [teamTile('#/hr', 'Payroll', `Pay day ${fmtD(cut.pay).replace(/^\w+, /, '').replace(/, \d{4}$/, '')}`, IC.bag(20)),
+              teamTile('#/team/leaves', 'Leave requests', 'Approve or decline', IC.cal(20)),
+              teamTile('#/hr/staff', 'Staff pay', 'Rates and app links', IC.users(20))] : [])];
+  const more = [['/app/clock/', 'Time clock page', 1], ...(hr ? [['#/hr/fix', 'Punch corrections'], ['#/hr/ded', 'Cash advances'], ['#/hr/settings', 'Payroll settings']] : []),
+    ...(isAdmin() || isMgr() ? [['#/usage', 'Team app usage']] : []), ...(isAdmin() ? [['#/people', 'People & roles']] : [])];
   return `<div class="row"><h1>Team &amp; HR</h1></div>
-    <p class="mut">Everything about your work schedule, time and requests in one place.</p>
-    ${sch || (roster && !roster.me ? `<p class="alert warn small">Your app account isn't linked to your name on the time clock, so your schedule can't show here.${hr ? ' Link it in Staff pay.' : ' Ask HR to link it.'}</p>` : '')}
+    ${boss ? `<div class="tm-wait">${wait.length ? `<b>Waiting on you</b>${wait.map(([h, t]) => `<a href="${h}">${esc(t)}</a>`).join('')}` : '<span class="mut">Nothing waiting on you.</span>'}</div>` : wait.length ? `<div class="tm-wait">${wait.map(([h, t]) => `<a href="${h}">${esc(t)}</a>`).join('')}</div>` : ''}
+    ${sch || (roster && !roster.me && !hr && !isAdmin() ? '<p class="alert warn small">Your app account isn’t linked to your name on the time clock yet, so your schedule can’t show here. Ask HR to link it.</p>' : '')}
     ${atWork || ''}
-    <h2 class="tm-h">For me</h2><div class="tm-grid">${mine.join('')}</div>
-    ${manage.length ? `<h2 class="tm-h">Manage the team</h2><div class="tm-grid">${manage.join('')}</div>` : ''}
-    <p class="small mut tm-next">Coming next here: payslips in the app.</p>`;
+    <div class="tm-grid">${tiles.join('')}</div>
+    <p class="small tm-more">${more.map(([h, l, x]) => `<a href="${h}"${x ? ' target="_blank" rel="noopener"' : ''}>${esc(l)}</a>`).join(' · ')}</p>`;
 };
 // Times: a day with only a start time is shown ending 9 hours later (the usual shift)
 const schEnd = c => { if (!c?.start) return null; if (c.end) return c.end.slice(0, 5); const [h, m] = c.start.split(':').map(Number), t = h * 60 + m + Math.round((num(SCH.data?.shift_hours) || 9) * 60); return `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
