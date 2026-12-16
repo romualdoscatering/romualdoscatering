@@ -6587,13 +6587,24 @@ ACT.scPrint = async el => {
       <tfoot><tr><td>Per full share</td><td></td>${X.days.map(d => `<td class="n">${X.per[d] ? Math.round(X.per[d]).toLocaleString('en-PH') : ''}</td>`).join('')}<td></td><td class="n">${peso(X.given)}</td></tr></tfoot></table>${hrSigs(S)}`, true);
 };
 // Overtime to approve: reasons from staff; approving pays it (hr_days.ot_approved_min), declining keeps it unpaid
+// "In 8:02 AM · Out 9:15 PM · Break 15 min · Lunch 52 min": the day's punches in one short line
+function otShift(P, emp, day) {
+  const ps = (P || []).filter(p => p.employee_id === emp && (mnlDate(p.punched_at) === day || (mnlDate(p.punched_at) === addDays(day, 1) && mnlParts(p.punched_at)[1] < '06:00')))
+    .sort((a, b) => new Date(a.punched_at) - new Date(b.punched_at));
+  if (!ps.length) return '';
+  const tin = ps.find(p => p.kind === 'in'), tout = [...ps].reverse().find(p => p.kind === 'out');
+  const pair = (o, i) => { let m = 0, open = false, s = null; ps.forEach(p => { if (p.kind === o) s = p; else if (p.kind === i && s) { m += Math.round((new Date(p.punched_at) - new Date(s.punched_at)) / 60000); s = null; } }); if (s) open = true; return { m, open, any: ps.some(p => p.kind === o) }; };
+  const b = pair('break_out', 'break_in'), l = pair('lunch_out', 'lunch_in');
+  const part = (x, w) => x.open ? `<span class="bad-t">${w} not closed</span>` : x.any ? `${w} ${x.m} min` : `<span class="mut">no ${w.toLowerCase()}</span>`;
+  return `<div class="small ot-sh">In <b>${tin ? fmtHM(tin.punched_at) : '—'}</b> · Out <b>${tout ? fmtHM(tout.punched_at) : '—'}</b> · ${part(b, 'Break')} · ${part(l, 'Lunch')}</div>`;
+}
 async function hrOtPage(at) {
   const c = cutoffOf(/^\d{4}-\d\d-\d\d$/.test(at || '') ? at : today()), prev = cutoffShift(c, -1), next = cutoffShift(c, 1);
-  let L; try { L = await db.rpc('hr_ot_requests', { p_from: c.start, p_to: c.end }); }
+  let L, PU; try { [L, PU] = await Promise.all([db.rpc('hr_ot_requests', { p_from: c.start, p_to: c.end }), db.rpc('hr_punches', { p_from: c.start, p_to: addDays(c.end, 1) }).catch(() => [])]); }
   catch (e) { if (/hr_ot_requests|function/i.test(e.message)) return `${hrTabs('ot')}<div class="card"><p>Overtime needs the latest database update (SQL 65).</p></div>`; throw e; }
   const pend = L.filter(o => o.status === 'pending'), done = L.filter(o => o.status !== 'pending');
   const item = o => `<div class="li ot-li"><div class="li-main"><div><b>${esc(o.name)}</b> <span class="small mut">${esc(o.code || '')}</span> · ${esc(fmtD(o.day))} · <b>${hrsTxt(o.minutes)} h</b> past the shift</div>
-      <div class="small">${o.reason ? 'Reason: ' + esc(o.reason) + (o.asked_by ? ' · asked by ' + esc(o.asked_by) : '') : '<span class="bad-t">No reason given yet</span>'}</div>
+      ${otShift(PU, o.emp, o.day)}<div class="small">${o.reason ? 'Reason: ' + esc(o.reason) + (o.asked_by ? ' · asked by ' + esc(o.asked_by) : '') : '<span class="bad-t">No reason given yet</span>'}</div>
       ${o.status === 'pending' ? '' : `<div class="small mut">${o.status === 'approved' ? 'Approved ' + hrsTxt(o.approved_min) + ' h' : 'Not approved'}${o.decided_by ? ' by ' + esc(o.decided_by) : ''}${o.hr_note ? ' · ' + esc(o.hr_note) : ''}</div>`}</div>
     ${o.status === 'pending' ? `<div class="ot-act"><label class="small">Hours to pay<input type="number" step="0.5" min="0" value="${hrsTxt(o.minutes) || 0}" data-othrs="${o.id}"></label>
       <button type="button" class="pri sm" data-act="hrOt" data-id="${o.id}" data-ok="1">Approve</button><button type="button" class="ghost sm" data-act="hrOt" data-id="${o.id}">Decline</button></div>` : chip(o.status === 'approved' ? 'Approved' : 'Not approved', o.status === 'approved' ? 'ok' : 'bad')}</div>`;
@@ -6759,7 +6770,8 @@ async function hrTodayPage() {
 // ---- To approve: one inbox for missed-punch fixes, overtime and leave ----
 async function hrApprovePage() {
   await hrPendCount(true).catch(() => 0);
-  const P = HR.pend || { fx: [], ot: [], lv: [], ir: [], ca: [], rtw: [] }, tm = t => t ? fmtHM(atMnl('2000-01-01', String(t).slice(0, 5))) : '';
+  const P = HR.pend || { fx: [], ot: [], lv: [], ir: [], ca: [], rtw: [] }, otDays = P.ot.map(o => o.day).sort();
+  const PU = otDays.length ? await db.rpc('hr_punches', { p_from: otDays[0], p_to: addDays(otDays[otDays.length - 1], 1) }).catch(() => []) : [], tm = t => t ? fmtHM(atMnl('2000-01-01', String(t).slice(0, 5))) : '';
   const items = [
     ...P.fx.map(r => ({ d: r.work_date, html: `<div class="ap-c"><div class="ap-h"><b>${esc(r.full_name)}</b>${chip('Missed punch', 'bad')}<span class="small mut">${esc(fmtD(r.work_date))}</span></div>
       <div>${esc(PK_L[r.kind] || r.kind)} at <b>${tm(r.at_time)}</b></div><div class="small">Reason: ${esc(r.reason)}${r.witness ? ` · witness: ${esc(r.witness)}` : ''}</div>
@@ -6772,8 +6784,10 @@ async function hrApprovePage() {
       <div>${esc(String(r.what).slice(0, 220))}${String(r.what).length > 220 ? '…' : ''}</div><div class="small mut">${r.people.length ? 'Staff: ' + esc(r.people.map(x => x.name).join(', ')) + ' · ' : ''}${r.place ? esc(r.place) : ''}${r.cost ? ' · ' + peso(r.cost) : ''}${r.n_photos ? ` · ${r.n_photos} photo${r.n_photos > 1 ? 's' : ''}` : ''}</div>
       <div class="ap-b"><a class="btn ghost sm" href="#/team/ir/${r.id}">Open</a>${irDecideBtns(r)}</div></div>` }));
   (P.ca || []).forEach(q => items.push({ d: q.filed_at.slice(0, 10), html: `<div class="ap-c"><div class="ap-h"><b>${esc(q.name)}</b>${chip('Cash advance', 'info')}<span class="small mut">asked ${esc(fmtT(q.filed_at))}</span></div>
-      <div><b>${peso(q.amount)}</b> for ${esc(q.purpose)} · pay back over ${q.cutoffs} cut-off${q.cutoffs > 1 ? 's' : ''}</div><div class="small mut">Still owes ${peso(q.balance)} on earlier cash advances.</div>
-      <div class="ap-b"><label class="small ap-h2">Amount<input type="number" min="1" step="1" value="${num(q.amount)}" data-caamt="${q.id}"></label><label class="small ap-h2">Cut-offs<input type="number" min="1" max="12" value="${q.cutoffs}" data-cacut="${q.id}"></label>
+      <div><b>${peso(q.amount)}</b> for ${esc(q.purpose)} · pay back over ${q.cutoffs} cut-off${q.cutoffs > 1 ? 's' : ''} (${peso(Math.ceil(num(q.amount) / q.cutoffs * 100) / 100)} each)</div>
+      <div class="small mut">${q.limit ? `Worked ${q.limit.days} day${q.limit.days === 1 ? '' : 's'} this cut-off, earned ${peso(q.limit.earned)} · limit ${peso(q.limit.limit)}` : ''}${num(q.balance) ? ` · still owes ${peso(q.balance)} on earlier cash advances` : ''}</div>
+      ${q.limit && num(q.amount) > num(q.limit.limit) ? `<div class="warn-t small">Above their limit of ${peso(q.limit.limit)}.</div>` : ''}
+      <div class="ap-b"><label class="small ap-h2">Amount<input type="number" min="1" step="1" value="${num(q.amount)}" data-caamt="${q.id}" data-calim="${num(q.limit?.limit)}"></label><label class="small ap-h2">Cut-offs<input type="number" min="1" max="12" value="${q.cutoffs}" data-cacut="${q.id}"></label>
         <button type="button" class="pri sm" data-act="hrCa" data-id="${q.id}" data-ok="1">Approve</button><button type="button" class="ghost sm" data-act="hrCa" data-id="${q.id}">Decline</button></div></div>` }));
   (P.rtw || []).forEach(r => items.push({ d: r.work_date, html: `<div class="ap-c"><div class="ap-h"><b>${esc(r.name)}</b>${chip('Back after absence', r.healthy === false ? 'bad' : 'info')}<span class="small mut">back ${esc(fmtD(r.work_date))}</span></div>
       <div>Absent ${r.absent_days.map(d => esc(fmtD(d).replace(/, \d{4}$/, ''))).join(', ')} · ${esc(RTW_R[r.reason] || r.reason)} · ${r.messaged ? 'messaged the owner 2 hours before' : '<b>did not message 2 hours before</b>'}</div>
@@ -6781,7 +6795,7 @@ async function hrApprovePage() {
       <div class="ap-b"><button type="button" class="ghost sm" data-act="hrRtw" data-id="${r.id}" data-c="paid_leave">Paid leave</button><button type="button" class="ghost sm" data-act="hrRtw" data-id="${r.id}" data-c="excused">Excused, unpaid</button><button type="button" class="ghost sm" data-act="hrRtw" data-id="${r.id}" data-c="no_notice">Without notice</button></div></div>` }));
   // overtime: the same reason more than once → approve them together
   const otCard = o => `<div class="ap-c"><div class="ap-h"><b>${esc(o.name)}</b>${chip('Overtime', 'warn')}<span class="small mut">${esc(fmtD(o.day))}</span></div>
-      <div><b>${hrsTxt(o.minutes)} h</b> past the shift</div><div class="small">${o.reason ? 'Reason: ' + esc(o.reason) + (o.asked_by ? ' · asked by ' + esc(o.asked_by) : '') : '<span class="bad-t">No reason given yet</span>'}</div>
+      <div><b>${hrsTxt(o.minutes)} h</b> past the shift</div>${otShift(PU, o.emp, o.day)}<div class="small">${o.reason ? 'Reason: ' + esc(o.reason) + (o.asked_by ? ' · asked by ' + esc(o.asked_by) : '') : '<span class="bad-t">No reason given yet</span>'}</div>
       <div class="ap-b"><label class="small ap-h2">Hours to pay<input type="number" step="0.5" min="0" value="${hrsTxt(o.minutes) || 0}" data-othrs="${o.id}"></label><button type="button" class="pri sm" data-act="hrOt" data-id="${o.id}" data-ok="1">Approve</button><button type="button" class="ghost sm" data-act="hrOt" data-id="${o.id}">Decline</button></div></div>`;
   const rk = o => String(o.reason || '').trim().toLowerCase().replace(/\s+/g, ' ');
   const grp = {}; P.ot.forEach(o => (grp[rk(o) || '#' + o.id] ||= []).push(o));
@@ -6801,7 +6815,8 @@ async function hrApprovePage() {
 ACT.hrCa = async el => {
   const ok = !!el.dataset.ok, id = el.dataset.id, amt = num(document.querySelector(`[data-caamt="${id}"]`)?.value), cut = +document.querySelector(`[data-cacut="${id}"]`)?.value || 1;
   const note = ok ? '' : (prompt('Reason for declining (the staff member sees it):', '') ?? null); if (note === null) return;
-  if (ok && !confirm(`Approve ${peso(amt)}, deducted ${peso(Math.ceil(amt / cut * 100) / 100)} each cut-off for ${cut} cut-off${cut > 1 ? 's' : ''}?`)) return;
+  const lim = num(document.querySelector(`[data-caamt="${id}"]`)?.dataset.calim), days = caPayDays(cut);
+  if (ok && !confirm(`Approve ${peso(amt)}?\n\n${peso(Math.ceil(amt / cut * 100) / 100)} comes off their pay on ${days.map(c => caShort(c.pay)).join(', ')}.${lim && amt > lim ? `\n\nThis is above their limit of ${peso(lim)} for the days worked so far.` : ''}`)) return;
   await db.rpc('hr_ca_decide', { p_id: +id, p_ok: ok, p_amount: amt, p_cutoffs: cut, p_note: note });
   HR.pendAt = 0; HR.data = null; toast(ok ? 'Approved. Have the printed cash advance form signed when you release the cash.' : 'Declined'); refresh();
 };
@@ -7080,7 +7095,7 @@ ACT.hrDel = async el => { if (!confirm('Delete this entry?')) return; await db.r
 
 // Settings and holidays
 const HR_SET = [['wage_order', 'Region and wage order', 'text'], ['min_wage', 'Daily minimum wage (₱)', 'num'], ['days_factor', 'Days-per-year factor (monthly-paid)', 'num'], ['shift_hours', 'Shift length (hours)', 'num'], ['paid_hours', 'Paid hours per day', 'num'],
-  ['lunch_min', 'Unpaid lunch (minutes)', 'num'], ['break_min', 'Short break (minutes)', 'num'], ['breaks_per_shift', 'Short breaks per shift', 'num'], ['grace_min', 'Grace period (minutes)', 'num'], ['ot_block_min', 'OT counted in blocks of (minutes)', 'num'],
+  ['ca_limit_pct', 'Cash advance limit (% of pay earned so far this cut-off)', 'num'], ['lunch_min', 'Unpaid lunch (minutes)', 'num'], ['break_min', 'Short break (minutes)', 'num'], ['breaks_per_shift', 'Short breaks per shift', 'num'], ['grace_min', 'Grace period (minutes)', 'num'], ['ot_block_min', 'OT counted in blocks of (minutes)', 'num'],
   ['ot_needs_approval', 'OT needs approval', 'bool'], ['missing_punch', 'Missing punch', 'mp'], ['night_rate', 'Night differential rate (0.10 = 10%)', 'num'], ['sss_rate', 'SSS employee rate', 'num'], ['sss_min_msc', 'SSS minimum MSC', 'num'], ['sss_max_msc', 'SSS maximum MSC', 'num'],
   ['ph_rate', 'PhilHealth employee rate', 'num'], ['ph_floor', 'PhilHealth salary floor', 'num'], ['ph_ceiling', 'PhilHealth salary ceiling', 'num'], ['pagibig_rate', 'Pag-IBIG employee rate', 'num'], ['pagibig_cap', 'Pag-IBIG salary cap', 'num'],
   ['company', 'Company name (printouts)', 'text'], ['address', 'Company address', 'text'], ['branch', 'Payroll for (branch)', 'text'], ['prepared_by', 'Prepared by', 'text'], ['noted_by', 'Noted by', 'text'], ['approved_by', 'Approved by', 'text']];
@@ -7388,22 +7403,48 @@ ACT.irDecide = async el => {
 };
 
 // ---- Cash advance: staff ask; owner/HR approve in To approve ----
+// pay days from this cut-off on: [{end, pay}]
+const caPayDays = (n, from) => { const out = []; let c = cutoffOf(from || today()); for (let i = 0; i < n; i++) { out.push(c); c = cutoffShift(c, 1); } return out; };
+const caShort = d => fmtD(d).replace(/^\w+, /, '').replace(/, \d{4}$/, '');
 async function teamCa() {
   const D = await db.rpc('my_ca'), back = '<a class="lnk" href="#/team">‹ Team &amp; HR</a>';
   if (!D.linked) return `${back}<h1>Cash advance</h1><div class="card"><p>Your app account isn't linked to your name on the time clock yet. Ask HR to link it.</p></div>`;
-  const open = (D.advances || []).filter(a => num(a.balance) > 0), pend = (D.requests || []).find(q => q.status === 'pending');
+  const L = D.limit || {}, open = (D.advances || []).filter(a => num(a.balance) > 0), pend = (D.requests || []).find(q => q.status === 'pending');
   const ST = { pending: ['Waiting for the owner', 'warn'], approved: ['Approved', 'ok'], declined: ['Not approved', 'bad'], cancelled: ['Cancelled', 'mut'] };
+  const sched = a => { const per = num(a.per_cutoff), bal = num(a.balance), n = Math.ceil(bal / per - 1e-9), days = caPayDays(n, a.start_cutoff > today() ? a.start_cutoff : today());
+    return { n, next: days[0], last: days[n - 1], lastAmt: Math.round((bal - per * (n - 1)) * 100) / 100 }; };
+  const limitCard = L.no_rate ? `<section class="card"><p>Your pay rate is not set yet, so a cash advance can't be worked out. Ask HR.</p></section>`
+    : `<section class="card ca-lim"><div class="ca-big"><span>You can ask for up to</span><b>${peso(L.limit)}</b><small>right now</small></div>
+      <div class="ca-how"><div><span>Days worked this cut-off (${esc(caShort(L.cutoff_start))} to today)</span><b>${L.days}</b></div>
+        <div><span>Earned so far (${L.days} × ${peso(L.rate)})</span><b>${peso(L.earned)}</b></div>
+        <div><span>${num(L.pct)}% of that</span><b>${peso(num(L.earned) * num(L.pct) / 100)}</b></div>
+        ${num(L.due_this_cutoff) ? `<div><span>Less cash advance already deducted this cut-off</span><b>−${peso(L.due_this_cutoff)}</b></div>` : ''}</div>
+      <p class="small mut">The limit grows with every day you work in this cut-off and starts again each cut-off. Need more? Talk to the owner.</p></section>`;
   return `${back}<h1>Cash advance</h1>
-    <div class="tm-k at-k"><div><b>${peso(open.reduce((t, a) => t + num(a.balance), 0))}</b><span>still to pay back</span></div><div><b>${open.length}</b><span>open cash advance${open.length === 1 ? '' : 's'}</span></div></div>
-    ${open.length ? `<section class="card"><h2>What I still owe</h2><div class="list">${open.map(a => `<div class="li"><div class="li-main"><b>${peso(a.balance)} left of ${peso(a.amount)}</b><span class="mut small">${esc(a.purpose || '')} · released ${esc(fmtD(a.released_on))} · ${peso(a.per_cutoff)} deducted each cut-off</span></div></div>`).join('')}</div></section>` : ''}
+    ${open.length ? `<section class="card"><h2>What I still owe: ${peso(open.reduce((t, a) => t + num(a.balance), 0))}</h2><div class="list">${open.map(a => { const x = sched(a);
+      return `<div class="li"><div class="li-main"><b>${peso(a.balance)} left of ${peso(a.amount)}</b><span class="mut small">${esc(a.purpose || '')} · released ${esc(fmtD(a.released_on))}</span>
+        <span class="small">Next: <b>${peso(Math.min(num(a.per_cutoff), num(a.balance)))}</b> off your pay on <b>${esc(caShort(x.next.pay))}</b>${x.n > 1 ? ` · ${x.n} pay days left, last on ${esc(caShort(x.last.pay))}` : ' · last one'}</span></div></div>`; }).join('')}</div>
+      <p class="small mut">Each deduction shows on your payslip. The balance goes down when that cut-off's payroll is approved.</p></section>` : ''}
     ${pend ? `<section class="card"><h2>My request</h2><p>${peso(pend.amount)} for ${esc(pend.purpose)}, paid back over ${pend.cutoffs} cut-off${pend.cutoffs > 1 ? 's' : ''}. ${chip(...ST.pending)}</p><button type="button" class="ghost sm" data-act="caCancel" data-id="${pend.id}">Cancel request</button></section>`
-      : `<form class="card" data-form="caAsk"><h2>Ask for a cash advance</h2>
-      <div class="g2"><label>Amount (PHP)<input name="amount" type="number" min="1" step="1" inputmode="decimal" required></label>
-        <label>Pay it back over<select name="cutoffs">${[1, 2, 3, 4, 6].map(n => opt(n, `${n} cut-off${n > 1 ? 's' : ''} (${n === 1 ? 'next pay day' : `about ${Math.round(n / 2 * 10) / 10} month${n > 2 ? 's' : ''}`})`, n === 2)).join('')}</select></label></div>
+      : `${limitCard}${L.no_rate || !num(L.limit) ? (L.no_rate ? '' : '<p class="small mut">Nothing to ask for yet in this cut-off. Work a few days first.</p>') : `<form class="card" data-form="caAsk"><h2>Ask for a cash advance</h2>
+      <div class="g2"><label>Amount (PHP)<input name="amount" type="number" min="50" max="${num(L.limit)}" step="50" inputmode="numeric" required data-calim="${num(L.limit)}"></label>
+        <label>Pay it back over<select name="cutoffs">${[1, 2, 3, 4, 6].map(n => opt(n, `${n} pay day${n > 1 ? 's' : ''}`, n === 2)).join('')}</select></label></div>
+      <div class="ca-prev" id="caPrev"><span class="small mut">Type an amount to see the deductions.</span></div>
       <label>What it is for<input name="purpose" maxlength="200" required placeholder="e.g. School fees, medicine"></label>
-      <p class="small mut">The owner approves it. When you receive the cash, you sign the printed cash advance form. It is deducted from your pay each cut-off.</p>
-      <div class="row end"><button class="pri">Send request</button></div></form>`}
+      <p class="small mut">The owner approves it. When you receive the cash, you sign the printed cash advance form.</p>
+      <div class="row end"><button class="pri">Send request</button></div></form>`}`}
     ${(D.requests || []).filter(q => q.status !== 'pending').length ? `<section class="card"><h2>Past requests</h2><div class="list">${D.requests.filter(q => q.status !== 'pending').map(q => `<div class="li"><div class="li-main"><b>${peso(q.amount)} · ${esc(q.purpose)}</b><span class="mut small">${esc(fmtT(q.filed_at))}${q.note ? ' · ' + esc(q.note) : ''}</span></div>${chip(...ST[q.status])}</div>`).join('')}</div></section>` : ''}`;
+}
+// live preview: how much comes off each pay day, and when
+document.addEventListener('input', e => { if (e.target.closest?.('form[data-form=caAsk]')) caPreview(e.target.form); });
+document.addEventListener('change', e => { if (e.target.closest?.('form[data-form=caAsk]')) caPreview(e.target.form); });
+function caPreview(f) {
+  const box = document.getElementById('caPrev'); if (!box || !f) return;
+  const amt = num(f.amount.value), n = +f.cutoffs.value || 1, lim = num(f.amount.dataset.calim);
+  if (!amt) { box.innerHTML = '<span class="small mut">Type an amount to see the deductions.</span>'; return; }
+  if (amt > lim) { box.innerHTML = `<span class="bad-t">Up to ${peso(lim)} right now.</span>`; return; }
+  const per = Math.ceil(amt / n * 100) / 100, days = caPayDays(n);
+  box.innerHTML = `<b>${peso(per)}</b> off your pay on ${days.map((c, i) => `<b>${esc(caShort(c.pay))}</b>${i < n - 2 ? ', ' : i === n - 2 ? ' and ' : ''}`).join('')}${n > 1 && per * n !== amt ? ` <span class="small mut">(last one ${peso(Math.round((amt - per * (n - 1)) * 100) / 100)})</span>` : ''}.`;
 }
 FORMS.caAsk = async fd => { await db.rpc('my_ca_request', { p_amount: num(fd.amount), p_purpose: fd.purpose, p_cutoffs: +fd.cutoffs }); toast('Sent to the owner'); refresh(); };
 ACT.caCancel = async el => { await db.rpc('my_ca_cancel', { p_id: +el.dataset.id }); toast('Request cancelled'); refresh(); };
