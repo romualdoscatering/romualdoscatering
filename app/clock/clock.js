@@ -185,7 +185,12 @@ function renderPad() {
          <div class="muted">${esc(t('flexShift'))} · ${esc(stateText(list))}</div>`;
     p.innerHTML += `<div class="cam"><video id="camv" muted playsinline autoplay></video><div><b>${esc(t('camTitle'))}</b><div id="camnote" class="camnote"></div></div></div>`;
     startCam();
-    p.innerHTML += `<div class="actions">${acts.length ? acts.map(a => `<button class="act ${a === 'IN' ? 'main' : a === 'OUT' ? 'out' : ''}" data-a="${a}">${esc(t(a))}</button>`).join('') : `<div class="msg ok" style="grid-column:1/-1">${esc(t('allDone'))}</div>`}</div>
+    // one big button for the punch that makes sense next; break and lunch smaller underneath
+    const main = K.offline ? null : ['IN', 'BRK_IN', 'LUNCH_IN', 'OUT'].find(a => acts.includes(a));
+    const ordered = main ? [main, ...acts.filter(a => a !== main)] : acts;
+    const missed = (i?.missed || []).map(d => niceDate(d));
+    if (missed.length) p.innerHTML += `<div class="msg bad missed">${esc(t(missed.length > 1 ? 'missedMany' : 'missed', { d: missed.join(', ') }))}</div>`;
+    p.innerHTML += `<div class="actions">${ordered.length ? ordered.map(a => `<button class="act ${a === main ? 'main big' + (a === 'OUT' ? ' out' : '') : 'small'}" data-a="${a}">${esc(t(a))}</button>`).join('') : `<div class="msg ok" style="grid-column:1/-1">${esc(t('allDone'))}</div>`}</div>
       <div class="row" style="justify-content:space-between">${K.offline ? '<span></span>' : `<button class="btn" id="kreq">${esc(t('request'))}</button>`}<button class="btn" id="kdone">${esc(t('done'))}</button></div>`;
     p.querySelectorAll('.act').forEach(b => b.onclick = () => punch(b.dataset.a, b));
     if ($('kreq')) $('kreq').onclick = () => { K.step = 'request'; renderPad(); };

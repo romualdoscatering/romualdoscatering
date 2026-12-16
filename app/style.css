@@ -2097,3 +2097,23 @@ html.night .tm-wait a{background:#f2c4bf!important;color:#000!important}   /* ni
 .bk-past{display:flex;flex-direction:column;gap:6px}.bk-btns{display:flex;gap:8px;justify-content:flex-end}
 .bk-gone{margin:12px 0;border-left:4px solid #e8b04a}.bk-gone h2{font-size:18px}
 @media (max-width:560px){.bk-rate{grid-template-columns:repeat(2,1fr)}}
+
+/* Payroll: 4 tabs, sub-row, To check groups, Today, To approve */
+.hr-tabs .hr-n{font-style:normal;display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:#a32020;color:#fff;font-size:12px;font-weight:700}
+.hr-sub{display:flex;flex-wrap:wrap;gap:4px 16px;margin:-4px 0 14px;font-size:14px}.hr-sub a{color:#5b6274;text-decoration:none;padding:4px 0;border-bottom:2px solid transparent}
+.hr-sub a.on{color:var(--navy);font-weight:600;border-bottom-color:#e89908}
+.hr-chk h2{margin-bottom:6px}
+.hr-cg{display:grid;grid-template-columns:200px 1fr auto;gap:10px;align-items:center;padding:9px 4px;border-top:1px solid #ece6d4;font-size:14px}
+.hr-cg>a{color:inherit;text-decoration:none}.hr-cb{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.hr-more{margin-top:8px}.hr-more summary{cursor:pointer;font-weight:600;color:#5b6274;padding:6px 0}
+.hr-wait{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px 16px;margin-bottom:14px;border-radius:12px;background:#7a2a2b;color:#fff;text-decoration:none}
+.hr-wait span{opacity:.9;font-size:14px}.hr-wait em{margin-left:auto;font-style:normal;font-weight:700}
+.hr-open h3{font-size:15px;margin:10px 0 2px}
+.ap-list{display:flex;flex-direction:column;gap:10px}
+.ap-c{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.ap-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.ap-b{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin-top:6px}
+.ap-h2{display:flex;flex-direction:column;gap:2px}.ap-h2 input{width:90px}
+.ap-grp{border:2px solid #e8c77e;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px;background:#fffaf0}
+.ap-gh{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+@media (max-width:640px){.hr-cg{grid-template-columns:1fr}.hr-cb{justify-content:flex-start}}
+html.night .hr-wait{background:#f2c4bf!important;color:#000!important}
