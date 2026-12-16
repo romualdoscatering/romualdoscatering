@@ -2135,3 +2135,8 @@ html.night .hr-wait{background:#f2c4bf!important;color:#000!important}
 .ca-lim>p{grid-column:1/-1;margin:0}.ca-prev{padding:10px 12px;border-radius:10px;background:#f8f5ea;margin:4px 0 8px}
 @media (max-width:560px){.ca-lim{grid-template-columns:1fr}}
 .ot-sh{margin:2px 0}.ot-sh b{font-weight:600}
+
+/* Home, simpler: places in one compact row */
+.hw-go{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:18px 0 6px}
+.hw-go .hw-card{padding:10px 12px;min-height:0;gap:10px}.hw-go .hw-card .hw-tx span{display:none}.hw-go .hw-card .hw-ic{width:30px;height:30px;flex:0 0 30px}.hw-go .hw-card b{font-size:15px}
+.tk-old{color:#a5620a}

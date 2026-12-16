@@ -387,8 +387,7 @@ routes.home = async () => {
     </section>
     ${jobs}${ib}${sc || ''}
     <div class="hw-today${[pk, tk, rn, rs, cl].filter(Boolean).length === 2 ? '' : ' one'}${[pk, tk, rn, rs, cl].filter(Boolean).length >= 3 ? ' three' : ''}">${cl}${rs}${rn}${pk}${tk}</div>
-    <h2 class="hw-where">Where are you working today?</h2>
-    <div class="hw-grid">${cards.join('')}</div>
+    <nav class="hw-go" aria-label="Go to">${cards.join('')}</nav>
     ${!member('restaurant') && !member('catering') ? `<div class="card mt"><p>You don't have a workspace yet — ask the owner to give you a role. Meanwhile you can see the Events board.</p></div>` : ''}
     `;
 };
@@ -5092,12 +5091,14 @@ async function homeTasks() {
     await tkLoadPrefs(); if (tkPrefs().home === false) return '';
     const t0 = today(), [lists, rows] = await Promise.all([db.select('task_lists'), db.select('tasks', { eq: { done_at: null }, lte: { due_date: t0 }, order: [['due_date'], ['due_time']], limit: 30 })]);
     TK.lists = lists;
-    const list = rows.sort((a, b) => tkLate(b) - tkLate(a) || b.priority - a.priority || (a.due_time || '99').localeCompare(b.due_time || '99'));
+    const all = rows.sort((a, b) => tkLate(b) - tkLate(a) || b.priority - a.priority || (a.due_time || '99').localeCompare(b.due_time || '99'));
+    const old = all.filter(x => x.due_date < addDays(t0, -2)), list = all.filter(x => x.due_date >= addDays(t0, -2));   // more than 2 days late: one line, not five cards
     return `<section class="hw-panel"><div class="hp-h"><span class="hp-ic hp-tk">${IC.check(18)}</span><h2>My tasks today</h2>${list.length ? `<span class="hp-n hp-dark">${list.length}</span>` : ''}<span class="sp"></span>
         <a class="hp-a" href="#/tasks">Open</a></div>
       <form class="hp-quick" data-form="tkQuick" autocomplete="off"><input name="q" placeholder="＋ Add a task… e.g. Count the rice 3pm" maxlength="240" data-tkq><div class="tk-prev" hidden></div></form>
       ${list.length ? `<div class="tk-list">${list.slice(0, 5).map(t => tkRow(t, lists)).join('')}</div>${list.length > 5 ? `<a class="hp-more" href="#/tasks/today">+ ${list.length - 5} more today →</a>` : ''}`
-        : `<div class="hp-empty"><div><b>Nothing due today</b><small>Type above to add one — try “tomorrow 8am”.</small></div></div>`}</section>`;
+        : `<div class="hp-empty"><div><b>Nothing due today</b><small>Type above to add one, like “tomorrow 8am”.</small></div></div>`}
+      ${old.length ? `<a class="hp-more tk-old" href="#/tasks">${old.length} old task${old.length > 1 ? 's' : ''} still open from before: finish or delete →</a>` : ''}</section>`;
   } catch (e) { return ''; }
 }
 // In-app reminder pop-ups while the app is open (the phone notification comes from the server)
@@ -7516,23 +7517,23 @@ routes.team = async arg => {
     hr && unlinked && ['#/hr/staff', `${unlinked} staff not linked to the app`]].filter(Boolean);
   const boss = hr || roster?.can_edit || canInbox();
   const tiles = [
-    teamTile('#/team/ir', 'Incident report', 'Report an accident, damage, loss or complaint', IC.note(20)),
-    teamTile('#/schedule', roster?.can_edit ? 'Schedule' : 'My schedule', roster?.can_edit ? 'Yours and the team’s shifts' : 'Shifts, days off, swaps', IC.cal(20)),
+    ...(sch && !roster?.can_edit ? [] : [teamTile('#/schedule', roster?.can_edit ? 'Schedule' : 'My schedule', roster?.can_edit ? 'Yours and the team’s shifts' : 'Shifts, days off, swaps', IC.cal(20))]),
     ...(me ? [teamTile('#/team/time', 'My attendance', 'Time in and out, missed punches', IC.clock(20)),
               teamTile('#/team/leave', 'My leave', 'Your balance; leave is filed on paper', IC.cal(20)),
               teamTile('#/team/ca', 'Cash advance', 'Ask for one; see your balance', IC.bag(20)),
               teamTile('#/team/info', 'My details', 'Mobile, address, emergency contact', IC.note(20))] : []),
+    teamTile('#/team/ir', 'Incident report', 'Accident, damage, loss or complaint', IC.note(20)),
     ...(hr ? [teamTile('#/hr', 'Payroll', `Pay day ${fmtD(cut.pay).replace(/^\w+, /, '').replace(/, \d{4}$/, '')}`, IC.bag(20)),
               teamTile('#/team/leaves', 'Leave requests', 'Approve or decline', IC.cal(20)),
               teamTile('#/hr/staff', 'Staff pay', 'Rates and app links', IC.users(20))] : [])];
-  const more = [['/app/clock/', 'Time clock page', 1], ...(hr ? [['#/team/ir', 'Incident reports'], ['#/hr/files', 'Staff files'], ['#/hr/leave', 'Encode paper leave'], ['#/hr/ded', 'Cash advances'], ['#/hr/settings', 'Payroll settings']] : []),
+  const more = [...(hr || isAdmin() ? [['/app/clock/', 'Time clock page', 1]] : []), ...(hr ? [['#/team/ir', 'Incident reports'], ['#/hr/files', 'Staff files'], ['#/hr/leave', 'Encode paper leave'], ['#/hr/ded', 'Cash advances'], ['#/hr/settings', 'Payroll settings']] : []),
     ...(isAdmin() || isMgr() ? [['#/usage', 'Team app usage']] : []), ...(isAdmin() ? [['#/people', 'People & roles']] : [])];
   return `<div class="row"><h1>Team &amp; HR</h1></div>
     ${boss ? `<div class="tm-wait">${wait.length ? `<b>Waiting on you</b>${wait.map(([h, t]) => `<a href="${h}">${esc(t)}</a>`).join('')}` : '<span class="mut">Nothing waiting on you.</span>'}</div>` : wait.length ? `<div class="tm-wait">${wait.map(([h, t]) => `<a href="${h}">${esc(t)}</a>`).join('')}</div>` : ''}
     ${sch || (roster && !roster.me && !hr && !isAdmin() ? '<p class="alert warn small">Your app account isn’t linked to your name on the time clock yet, so your schedule can’t show here. Ask HR to link it.</p>' : '')}
     ${atWork || ''}
     <div class="tm-grid">${tiles.join('')}</div>
-    <p class="small tm-more">${more.map(([h, l, x]) => `<a href="${h}"${x ? ' target="_blank" rel="noopener"' : ''}>${esc(l)}</a>`).join(' · ')}</p>`;
+    ${more.length ? `<p class="small tm-more">${more.map(([h, l, x]) => `<a href="${h}"${x ? ' target="_blank" rel="noopener"' : ''}>${esc(l)}</a>`).join(' · ')}</p>` : ''}`;
 };
 // Times: a day with only a start time is shown ending 9 hours later (the usual shift)
 const schEnd = c => { if (!c?.start) return null; if (c.end) return c.end.slice(0, 5); const [h, m] = c.start.split(':').map(Number), t = h * 60 + m + Math.round((num(SCH.data?.shift_hours) || 9) * 60); return `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
@@ -7951,6 +7952,15 @@ function pokeBody(body) {
   const hi = t => esc(t).replace(/\b(\d{1,2}(?::\d{2})? ?(?:AM|PM))\b/g, '<b>$1</b>');
   return `<div class="pk-b pk-fmt"><div class="pk-hd">${esc(head)}</div><div class="pk-ln">${rest.map(x => `<span>${hi(x)}</span>`).join('')}</div>${ref ? `<div class="pk-ref">${esc(ref)}</div>` : ''}</div>`;
 }
+// Long system messages, said in fewer words (the button under the poke already says where to go)
+const POKE_SHORT = [
+  [/^Your cash advance request \(PHP ([\d,.]+)\) was approved: PHP ([\d,.]+) is deducted each cut-off for (\d+) cut-offs?\. Sign the cash advance form when you receive the cash\.*$/, (m, a, b, n) => `Cash advance approved: ₱${a}. ₱${b} off each pay day for ${n} pay day${n > 1 ? 's' : ''}. Sign the form when you get the cash.`],
+  [/^Your cash advance request \(PHP ([\d,.]+)\) was not approved(.*)$/, (m, a, r) => `Cash advance of ₱${a} not approved${r.replace(/\.+$/, '')}.`],
+  [/^You are still on (break|lunch) since (.+?) \((\d+) min\)\..*$/, (m, w, t, n) => `Still on ${w} since ${t} (${n} min). Tap Back from ${w[0].toUpperCase() + w.slice(1)} on the clock.`],
+  [/^You are still clocked in since (.+?) \((\d+) hours\)\..*$/, (m, t, h) => `Still clocked in since ${t} (${h} hours). Tap Time Out on the clock.`],
+  [/\s*Open (Payroll|Team & HR|Inquiries|Kitchen stocks)( → [^.]+)?\.$/, ''],
+  [/ · see Inquiries$/, ''], [/\.\.+$/, '.']];
+const pokeShort = b => { let x = String(b || ''); for (const [re, to] of POKE_SHORT) x = x.replace(re, to); return x; };
 function pokeCard(p, mode) {
   // mode: 'in' (for me), 'sent' (I sent it), 'all' (overseer view)
   const head = mode === 'in' ? `<b>${esc(p.from_name)}</b>${p.others > 0 ? ` <span class="mut small">to you + ${p.others} other${p.others > 1 ? 's' : ''}</span>` : ''}`
@@ -7971,13 +7981,13 @@ function pokeCard(p, mode) {
   const allDone = p.recipients && p.recipients.every(r => r.done_at);
   const acts = p.cancelled_at ? `<span class="chip mut">Taken back</span>`
     : mode === 'in' ? (p.done_at ? `<span class="chip ok">Done ${ago(p.done_at)}</span>${p.reply ? ` <span class="small mut">“${esc(p.reply)}”</span>` : ''} <button class="lnk" data-act="pokeUndo" data-id="${p.id}">Undo</button>`
-        : `${pokeGo(p)}<button class="pri" data-act="pokeDone" data-id="${p.id}">✓ Done</button><button class="ghost" data-act="pokeReply" data-id="${p.id}">Reply</button><button class="lnk" data-act="pokeToTask" data-poke="${esc(JSON.stringify({ id: p.id, body: p.body, due: p.due_at }))}">＋ My tasks</button>`)
+        : `${pokeGo(p)}<button class="pri" data-act="pokeDone" data-id="${p.id}">✓ Done</button>${pokeIsAuto(p) ? '' : `<button class="ghost" data-act="pokeReply" data-id="${p.id}">Reply</button>`}<button class="lnk" data-act="pokeToTask" data-poke="${esc(JSON.stringify({ id: p.id, body: p.body, due: p.due_at }))}">＋ My tasks</button>`)
     : (allDone ? '<span class="chip ok">All done</span>' : '') + (p.event_id && member('catering') ? `<a class="small" href="#/c/event/${p.event_id}">Open event →</a>` : '')
       + ((mode === 'sent' || isAdmin()) && !allDone ? `<button class="lnk pk-back" data-act="pokeCancel" data-id="${p.id}">Take back</button>` : '');
   const face = av(mode === 'sent' ? S.me.id : p.from_user, mode === 'sent' ? S.me.full_name : p.from_full || p.from_name, 'sm');
   return `<div class="poke${p.urgent ? ' urgent' : ''}${p.event_id ? ' auto' : ''}${(mode === 'in' && p.done_at) || p.cancelled_at ? ' done' : ''}">${p.urgent && !(p.done_at || p.cancelled_at) ? `<div class="pk-urgbar">${IC.bell ? IC.bell(14) : ''}<b>URGENT</b><span>do this first</span></div>` : ''}
     <div class="pk-h"><span class="pk-who">${face}<span>${head}</span></span><span class="mut small">${ago(p.created_at)}</span></div>
-    ${pokeBody(p.body)}
+    ${pokeBody(mode === 'in' ? pokeShort(p.body) : p.body)}
     ${p.urgent || p.due_at ? `<div class="pk-tags">${p.due_at ? `<span class="chip ${pokeLate(p) ? 'bad' : 'warn'}">${esc(pokeDue(p.due_at))}${pokeLate(p) ? ' · late' : ''}</span>` : ''}</div>` : ''}
     ${rec}<div class="pk-a">${acts}</div></div>`;
 }
