@@ -6596,7 +6596,8 @@ async function hrOtPage(at) {
     ${o.status === 'pending' ? `<div class="ot-act"><label class="small">Hours to pay<input type="number" step="0.5" min="0" value="${hrsTxt(o.minutes) || 0}" data-othrs="${o.id}"></label>
       <button type="button" class="pri sm" data-act="hrOt" data-id="${o.id}" data-ok="1">Approve</button><button type="button" class="ghost sm" data-act="hrOt" data-id="${o.id}">Decline</button></div>` : chip(o.status === 'approved' ? 'Approved' : 'Not approved', o.status === 'approved' ? 'ok' : 'bad')}</div>`;
   return `${hrTabs('ot')}<div class="row hr-cut"><a class="btn ghost" href="#/hr/ot/${prev.end}">‹</a><div><b>${cutoffName(c)}</b><div class="small mut">Pay day ${fmtD(c.pay)}</div></div><a class="btn ghost" href="#/hr/ot/${next.start}">›</a></div>
-    <section class="card"><h2>Overtime to approve</h2><p class="small mut">Staff get an alert when they stay one overtime block past their shift, and give a reason here. Overtime with no decision is not paid.</p>
+    <section class="card"><div class="row"><h2>Overtime to approve</h2><span class="sp"></span>${pend.length > 1 ? `<button type="button" class="pri" data-act="hrOtAll" data-ids="${pend.map(o => o.id).join(',')}">Approve all ${pend.length} (${hrsTxt(pend.reduce((t, o) => t + num(o.minutes), 0))} h)</button>` : ''}</div>
+      <p class="small mut">Staff get an alert when they stay one overtime block past their shift, and give a reason here. Overtime with no decision is not paid. <b>Approve all</b> pays the hours typed in each box; change a box first to pay less, or decline that one.</p>
       ${pend.length ? `<div class="list">${pend.map(item).join('')}</div>` : '<p class="small mut">Nothing waiting.</p>'}</section>
     ${done.length ? `<section class="card"><h2>Decided</h2><div class="list">${done.map(item).join('')}</div></section>` : ''}`;
 }
@@ -6773,15 +6774,27 @@ async function hrApprovePage() {
     else g.forEach(o => items.push({ d: o.day, html: otCard(o) }));
   });
   items.sort((a, b) => String(a.d).localeCompare(String(b.d)));
+  const bulk = [P.ot.length > 1 && `<button type="button" class="pri" data-act="hrOtAll" data-ids="${P.ot.map(o => o.id).join(',')}">Approve all overtime (${P.ot.length}, ${hrsTxt(P.ot.reduce((t, o) => t + num(o.minutes), 0))} h)</button>`,
+    P.fx.length > 1 && `<button type="button" class="pri" data-act="hrReqAll" data-ids="${P.fx.map(r => r.id).join(',')}">Approve all missed-punch fixes (${P.fx.length})</button>`].filter(Boolean);
   return `${hrTabs('approve')}
     <p class="small mut">Everything waiting for a decision, oldest first. Approved fixes, overtime and leave go straight into the payroll.</p>
+    ${bulk.length ? `<div class="row ap-bulk">${bulk.join('')}<span class="small mut">Overtime is paid for the hours typed in each box. Leave is decided one by one (paid or unpaid).</span></div>` : ''}
     ${items.length ? `<div class="ap-list">${items.map(i => i.html).join('')}</div>` : '<div class="card"><p class="ok-t">Nothing waiting. All caught up.</p></div>'}`;
 }
 ACT.hrOtAll = async el => {
-  const ids = el.dataset.ids.split(',');
-  if (!confirm(`Approve ${ids.length} overtime claims with the hours shown?`)) return;
-  for (const id of ids) { const hrs = num(document.querySelector(`[data-othrs="${id}"]`)?.value); await db.rpc('hr_ot_decide', { p_id: +id, p_ok: true, p_minutes: Math.round(hrs * 60), p_note: '' }); }
+  const ids = el.dataset.ids.split(','), hrs = id => num(document.querySelector(`[data-othrs="${id}"]`)?.value), tot = ids.reduce((t, id) => t + hrs(id), 0);
+  const noReason = ids.filter(id => /No reason/.test(document.querySelector(`[data-othrs="${id}"]`)?.closest('.li,.ap-c')?.textContent || '')).length;
+  if (!confirm(`Approve ${ids.length} overtime claims, ${Math.round(tot * 10) / 10} hours in total?${noReason ? `\n\n${noReason} of them have no reason from the staff member yet.` : ''}\n\nThey are paid in this cut-off.`)) return;
+  el.disabled = true; let done = 0;
+  for (const id of ids) { el.textContent = `Approving ${++done} of ${ids.length}…`; await db.rpc('hr_ot_decide', { p_id: +id, p_ok: true, p_minutes: Math.round(hrs(id) * 60), p_note: '' }); }
   toast(`${ids.length} approved. They are now in the payroll.`); HR.data = null; HR.pendAt = 0; refresh();
+};
+ACT.hrReqAll = async el => {
+  const ids = el.dataset.ids.split(',');
+  if (!confirm(`Approve all ${ids.length} missed-punch fixes with the times the staff typed? They go into the payroll.`)) return;
+  el.disabled = true; let done = 0;
+  for (const id of ids) { el.textContent = `Approving ${++done} of ${ids.length}…`; await db.rpc('hr_punch_decide', { p_id: +id, p_approve: true, p_note: null }); }
+  toast(`${ids.length} fixes approved`); HR.data = null; HR.pendAt = 0; refresh();
 };
 document.addEventListener('click', e => { const r = e.target.closest('tr.hr-row[data-href]'); if (r && !e.target.closest('a,button')) go(r.dataset.href); });
 

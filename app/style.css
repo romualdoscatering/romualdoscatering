@@ -2117,3 +2117,4 @@ html.night .tm-wait a{background:#f2c4bf!important;color:#000!important}   /* ni
 .ap-gh{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
 @media (max-width:640px){.hr-cg{grid-template-columns:1fr}.hr-cb{justify-content:flex-start}}
 html.night .hr-wait{background:#f2c4bf!important;color:#000!important}
+.ap-bulk{gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
