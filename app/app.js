@@ -8057,6 +8057,13 @@ document.addEventListener('click', async e => {
   const sec = document.getElementById('homePokes'); if (sec) sec.outerHTML = await homePokes();
 });
 routes.pokes = async arg => {
+  // opened from a phone notification: go straight to what the poke is about
+  if ((arg || '').startsWith('open/')) {
+    const id = arg.slice(5), d = await db.rpc('my_pokes').catch(() => null), p = d?.inbox.find(x => x.id === id) || d?.sent?.find(x => x.id === id);
+    const g = p && POKE_GO.find(([re, , , ok]) => re.test(p.body || '') && (!ok || ok()));
+    const to = g ? g[1] : p && pokeIsAuto(p) ? '#/pokes/auto' : '#/pokes';
+    setTimeout(() => location.replace(to), 0); return '<p class="mut">Opening…</p>';
+  }
   const tab = ['sent', 'all', 'done', 'auto'].includes(arg) ? arg : 'in', compose = (arg || '').startsWith('new'), preTo = (arg || '').split('~')[1] || '';
   const [d, people] = await Promise.all([db.rpc('my_pokes'), compose ? db.rpc('poke_people') : null]);
   // For me = still open; Done = ones I've finished (or that were taken back), newest first
@@ -8073,7 +8080,7 @@ routes.pokes = async arg => {
   <p class="mut small" style="margin-top:-4px">Quick notes to a person or a team. They pop up on their home screen and phone.</p>
   ${compose ? pokeForm(people, preTo) : ''}
   ${compose ? '' : `<div class="row pk-tabs"><div class="seg">${tabs.map(([k, l]) => `<a href="#/pokes${k === 'in' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><span class="sp"></span>${(tab === 'in' || tab === 'auto') && nOpen > 1 ? `<button type="button" class="ghost sm" data-act="pokeAllDone" data-auto="${tab === 'auto' ? 1 : 0}">✓ Mark all ${nOpen} done</button>` : ''}</div>
-  <div class="pk-list mt">${lists[tab].length ? lists[tab].map(p => pokeCard(p, tab === 'done' || tab === 'auto' ? 'in' : tab)).join('') : `<div class="card mut">${tab === 'in' ? 'No messages waiting. Finished pokes are under Done.' : tab === 'auto' ? 'No updates waiting. Booking and reminder notices show up here.' : tab === 'done' ? 'Nothing marked done in the last 14 days.' : tab === 'sent' ? "You haven't sent any pokes in the last 14 days." : 'No pokes in the last 7 days.'}</div>`}</div>
+  <div class="pk-list mt">${lists[tab].length ? lists[tab].map(p => pokeCard(p, tab === 'done' || tab === 'auto' ? 'in' : tab)).join('') : `<div class="card mut">${tab === 'in' ? `No messages waiting.${lists.auto?.length ? ` <a href="#/pokes/auto">${lists.auto.length} update${lists.auto.length > 1 ? 's' : ''} waiting →</a>` : ' Finished pokes are under Done.'}` : tab === 'auto' ? 'No updates waiting. Booking and reminder notices show up here.' : tab === 'done' ? 'Nothing marked done in the last 14 days.' : tab === 'sent' ? "You haven't sent any pokes in the last 14 days." : 'No pokes in the last 7 days.'}</div>`}</div>
   ${await pushCard(d)}`}`;
 };
 function pokeTeams(people) {

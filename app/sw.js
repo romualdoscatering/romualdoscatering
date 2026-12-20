@@ -73,7 +73,9 @@ self.addEventListener('push', e => {
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const url = new URL(e.notification.data?.url || './#/pokes', self.registration.scope).href;
+  // a poke opens what it is about (e.g. a cash advance request opens To approve), not just the Pokes list
+  const tag = e.notification.tag || '', pk = /^poke-([0-9a-f-]{36})$/.exec(tag);
+  const url = new URL(pk ? './#/pokes/open/' + pk[1] : (e.notification.data?.url || './#/pokes'), self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     const w = list.find(c => c.url.startsWith(self.registration.scope));
     if (w) { w.navigate(url).catch(() => {}); return w.focus(); }
