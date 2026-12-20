@@ -6378,13 +6378,6 @@ async function hrLoad(c, full) {
   return { S, staff, prof, hol, cas, caPaid, others, runs, run, lines, fixes: fBy, punches: pBy, ctx };
 }
 const hrTotals = lines => ['gross', 'sss', 'ph', 'pagibig', 'tax', 'caAmt', 'otherAmt', 'ded', 'net', 'regPay', 'otPay', 'nightPay', 'holPay'].reduce((o, k) => (o[k] = r2(lines.reduce((t, l) => t + num(l[k]), 0)), o), {});
-const HR_TAB = { today: 'today', day: 'today', act: 'today', approve: 'approve', fix: 'approve', ot: 'approve', '': 'cut', c: 'cut', p: 'cut', sc: 'cut', oot: 'cut', leave: 'cut', staff: 'setup', files: 'setup', ded: 'setup', settings: 'setup' };
-const HR_SUB = { today: [['today', 'Now'], ['day', 'Day review'], ['act', 'Clock activity']], approve: [['approve', 'Inbox'], ['ot', 'Overtime history'], ['fix', 'Corrections history']],
-  cut: [['c', 'Payroll'], ['leave', 'Leave (paper forms)'], ['sc', 'Service charge'], ['oot', 'Out-of-town days']], setup: [['staff', 'Staff pay'], ['files', 'Staff files'], ['ded', 'Cash advances'], ['settings', 'Settings and holidays']] };
-const hrTabs = on => { const k = HR_TAB[on] ?? 'cut', sub = on === '' || on === 'p' ? 'c' : on, n = HR.pendN || 0;
-  return `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['today', 'Today', '#/hr/today'], ['approve', `To approve${n ? ` <i class="hr-n">${n}</i>` : ''}`, '#/hr/approve'], ['cut', 'Cut-off', '#/hr/c'], ['setup', 'Setup', '#/hr/staff']]
-    .map(([t, l, h]) => `<a class="${k === t ? 'on' : ''}" href="${h}">${l}</a>`).join('')}</div></div>
-    <div class="hr-sub">${HR_SUB[k].map(([t, l]) => `<a class="${sub === t ? 'on' : ''}" href="#/hr/${t}">${l}</a>`).join('')}</div>`; };
 // How many things wait for a decision (missed-punch fixes, overtime, leave); kept for a minute
 async function hrPendCount(force) {
   if (!force && HR.pendAt && Date.now() - HR.pendAt < 60000) return HR.pendN;
@@ -6690,6 +6683,11 @@ async function qaPhotos() {
     } catch (e) { el.innerHTML = '<span>Photo not available</span>'; }
   }
 }
+ACT.qaRevAll = async el => {
+  const keys = el.dataset.keys.split('\n').filter(Boolean); el.disabled = true;
+  for (const k of keys) await db.rpc('hr_activity_review', { p_key: k, p_status: 'ok', p_note: '' });
+  toast(keys.length > 1 ? `${keys.length} marked fine` : 'Saved'); refresh();
+};
 ACT.qaRev = async el => {
   let note = '';
   if (el.dataset.st === 'note') { note = prompt('What happened? (saved with your name and the time)'); if (!note) return; }
@@ -6710,7 +6708,8 @@ routes.hr = async arg => {
   const [tab, a1, a2] = (arg || '').split('/');
   try { await db.select('hr_settings', { limit: 1 }); } catch (e) { return `${hrTabs('')}<div class="card"><p>Payroll needs the latest database update (SQL 35).</p></div>`; }
   await hrPendCount().catch(() => 0);
-  if (!tab || tab === 'today') return hrTodayPage();
+  if (!tab || tab === 'today' || tab === 'people') return hrPeoplePage(a1);
+  if (tab === 'more') return hrMorePage();
   if (tab === 'approve') return hrApprovePage();
   if (tab === 'files') return hrFilesPage();
   if (tab === 'leave') return hrLeavePage();
@@ -6729,7 +6728,7 @@ routes.hr = async arg => {
   const L = D.lines, T = hrTotals(L), approved = D.run?.status === 'approved';
   const allFlags = L.flatMap(l => l.flags.map(f => ({ ...f, l }))), bad = allFlags.filter(f => f.level === 'bad'), warn = allFlags.filter(f => f.level === 'warn');
   const prev = cutoffShift(c, -1), next = cutoffShift(c, 1), chk = hrChecks(L, c, approved);
-  return `${hrTabs('')}
+  return `${hrTabs('c')}
     <div class="row hr-cut"><a class="btn ghost" href="#/hr/c/${prev.end}">‹</a><div><b>${cutoffName(c)}</b><div class="small mut">Pay day ${fmtD(c.pay)} · ${approved ? `Approved ${D.run.approved_at ? fmtD(D.run.approved_at) : ''}, locked` : 'Draft: updates as punches come in'}</div></div><a class="btn ghost" href="#/hr/c/${next.end}">›</a>
       <span class="sp"></span><span class="chip ${approved ? 'ok' : 'warn'}">${approved ? 'Approved' : 'Draft'}</span></div>
     <div class="kpis hr-k"><div><span>Net pay</span><b>${peso(T.net)}</b><small>${L.length} people</small></div><div><span>Gross pay</span><b>${peso(T.gross)}</b><small>deductions ${peso(T.ded)}</small></div>
@@ -6748,7 +6747,7 @@ routes.hr = async arg => {
     <p class="small mut">Rules: ${esc(D.S.wage_order || '')}, minimum wage ${peso(D.S.min_wage)}. ${D.S.shift_hours} h shift (${D.S.paid_hours} h paid), grace ${D.S.grace_min} min, OT in ${D.S.ot_block_min}-min blocks${D.S.ot_needs_approval ? ' with approval' : ''}. Change them in Setup.</p>`;
 };
 // "To check": one line per person per kind of problem, must-fix first, each with the button that fixes it here
-function hrChecks(L, c, locked) {
+function hrChecks(L, c, locked, noName) {
   const kindOf = t => /^Missing time-out/.test(t) ? ['out', 'missing time-out', 'Fix time'] : /^Missing time-in/.test(t) ? ['in', 'missing time-in', 'Fix time']
     : /overtime not approved/.test(t) ? ['ot', 'overtime not approved yet'] : /^Absent/.test(t) ? ['abs', 'absent, no punches', 'Mark day'] : /^No pay rate/.test(t) ? ['rate', 'no pay rate set'] : /below the minimum wage/.test(t) ? ['wage', null]
     : /^Net pay is negative/.test(t) ? ['neg', null] : /never came back in/.test(t) ? ['brk', 'break or lunch never closed', 'Fix time'] : /separate time-ins/.test(t) ? ['multi', 'more than one time-in on a day', 'Check']
@@ -6763,11 +6762,11 @@ function hrChecks(L, c, locked) {
   const md = d => fmtD(d).replace(/^\w+, /, '').replace(/, \d{4}$/, '');
   const row = g => {
     const what = g.k === 'ot' ? `${g.n} overtime claim${g.n > 1 ? 's' : ''}, ${hrsTxt(g.hours * 60)} h, not approved yet` : g.n > 1 && g.days.length ? `${g.n} days: ${esc(g.label)}` : esc(g.label);
-    const act = locked ? '' : g.k === 'ot' ? '<a class="btn pri sm" href="#/hr/approve">Approve overtime</a>'
+    const act = locked ? '' : g.k === 'ot' ? (noName ? '<span class="small mut">decide it above</span>' : '<a class="btn pri sm" href="#/hr/approve">Approve overtime</a>')
       : g.k === 'rate' || g.k === 'wage' ? `<button type="button" class="pri sm" data-act="hrRate" data-id="${g.l.id}" data-name="${esc(g.l.name)}">Set rate</button>`
       : g.btn && g.days.length ? g.days.map(d => `<button type="button" class="${g.level === 'bad' ? 'pri' : 'ghost'} sm" data-act="hrFix" data-id="${g.l.id}" data-d="${d}">${esc(g.btn)} · ${esc(md(d))}</button>`).join('')
       : `<a class="btn ghost sm" href="#/hr/p/${g.l.id}/${c.end}">Open</a>`;
-    return `<div class="hr-cg ${g.level}"><a href="#/hr/p/${g.l.id}/${c.end}"><b>${esc(g.l.name)}</b></a><span class="${flagCls(g.level)}">${what}</span><div class="hr-cb">${act}</div></div>`;
+    return `<div class="hr-cg ${g.level}">${noName ? '' : `<a href="#/hr/p/${g.l.id}/${c.end}"><b>${esc(g.l.name)}</b></a>`}<span class="${flagCls(g.level)}">${what}</span><div class="hr-cb">${act}</div></div>`;
   };
   return { bad: all.filter(g => g.level === 'bad'), warn: all.filter(g => g.level !== 'bad'), row };
 }
@@ -6786,38 +6785,18 @@ FORMS.hrRate = async (fd, form) => {
   form.closest('.modal')?.remove(); HR.data = null; toast('Rate saved'); refresh();
 };
 
-// ---- Today: who is in, on break or late; open breaks and shifts; what waits on HR ----
-async function hrTodayPage() {
-  const t = today(), [atWork, staff, P] = await Promise.all([teamToday().catch(() => ''), db.rpc('hr_staff').catch(() => []), db.rpc('hr_punches', { p_from: addDays(t, -1), p_to: t }).catch(() => [])]);
-  const nm = Object.fromEntries((staff || []).map(e => [e.id, e])), by = {};
-  (P || []).forEach(p => (by[p.employee_id] ||= []).push(p));
-  const now = Date.now(), mins = x => Math.round((now - new Date(x)) / 60000), hm = x => fmtHM(x);
-  const brk = [], shift = [];
-  Object.entries(by).forEach(([id, ps]) => {
-    ps.sort((a, b) => new Date(a.punched_at) - new Date(b.punched_at));
-    const last = ps[ps.length - 1]; if (!last || last.kind === 'out' || now - new Date(last.punched_at) > 20 * 36e5) return;
-    const tin = [...ps].reverse().find(p => p.kind === 'in'), e = nm[id] || {};
-    if (/_out$/.test(last.kind)) { const lunch = last.kind === 'lunch_out', m = mins(last.punched_at), lim = lunch ? 75 : 30;
-      brk.push({ e, txt: `On ${lunch ? 'lunch' : 'break'} since ${mnlDate(last.punched_at) < t ? 'yesterday ' : ''}${hm(last.punched_at)} · ${m < 120 ? m + ' min' : hrsTxt(m) + ' h'}`, bad: m > lim }); }
-    if (tin && mins(tin.punched_at) >= 600) shift.push({ e, txt: `Clocked in ${mnlDate(tin.punched_at) < t ? 'yesterday ' : ''}${hm(tin.punched_at)} · ${hrsTxt(mins(tin.punched_at))} h, no time-out` });
-  });
-  const pend = HR.pend || { fx: [], ot: [], lv: [] }, n = HR.pendN || 0;
-  const li = x => `<div class="tm-r"><b>${esc(x.e.full_name || '?')}</b><span class="small mut">${esc(x.e.position || '')}</span><span class="tm-st ${x.bad === false ? 'warn' : 'bad'}">${esc(x.txt)}</span></div>`;
-  return `${hrTabs('today')}
-    ${n ? `<a class="hr-wait" href="#/hr/approve"><b>${n} waiting for your decision</b><span>${[pend.fx.length && `${pend.fx.length} missed-punch fix${pend.fx.length > 1 ? 'es' : ''}`, pend.ot.length && `${pend.ot.length} overtime`, pend.lv.length && `${pend.lv.length} leave`,
-      pend.ir?.length && `${pend.ir.length} incident report${pend.ir.length > 1 ? 's' : ''}`, pend.ca?.length && `${pend.ca.length} cash advance${pend.ca.length > 1 ? 's' : ''}`, pend.rtw?.length && `${pend.rtw.length} back after absence`].filter(Boolean).join(' · ')}</span><em>Open →</em></a>` : '<p class="ok-t small">Nothing waiting for a decision.</p>'}
-    ${brk.length || shift.length ? `<section class="card hr-open"><h2>Open right now</h2>
-      ${brk.length ? `<h3>On break or lunch</h3><div class="tm-list">${brk.map(li).join('')}</div>` : ''}
-      ${shift.length ? `<h3>Over 10 hours with no time-out</h3><div class="tm-list">${shift.map(x => li({ ...x, bad: true })).join('')}</div>` : ''}
-      <p class="small mut">Staff on a break past 30 minutes (lunch 75) get a poke on their phone; at 45 (lunch 90) the supervisors and the owner get one too.</p></section>` : ''}
-    ${atWork}`;
+// Approval cards, for everyone (To approve) or for one person (their page)
+function apFilter(P, emp) {
+  if (!emp) return P;
+  return { fx: P.fx.filter(r => r.employee_id === emp), ot: P.ot.filter(o => o.emp === emp), lv: P.lv.filter(l => l.employee_id === emp),
+    ir: (P.ir || []).filter(r => (r.people || []).some(x => x.id === emp)), ca: (P.ca || []).filter(q => q.employee_id === emp), rtw: (P.rtw || []).filter(r => r.employee_id === emp) };
 }
-
-// ---- To approve: one inbox for missed-punch fixes, overtime and leave ----
-async function hrApprovePage() {
-  await hrPendCount(true).catch(() => 0);
-  const P = HR.pend || { fx: [], ot: [], lv: [], ir: [], ca: [], rtw: [] }, otDays = P.ot.map(o => o.day).sort();
-  const PU = otDays.length ? await db.rpc('hr_punches', { p_from: otDays[0], p_to: addDays(otDays[otDays.length - 1], 1) }).catch(() => []) : [], tm = t => t ? fmtHM(atMnl('2000-01-01', String(t).slice(0, 5))) : '';
+async function apPunches(P) {
+  const otDays = P.ot.map(o => o.day).sort();
+  return otDays.length ? await db.rpc('hr_punches', { p_from: otDays[0], p_to: addDays(otDays[otDays.length - 1], 1) }).catch(() => []) : [];
+}
+function apItems(P, PU) {
+  const tm = t => t ? fmtHM(atMnl('2000-01-01', String(t).slice(0, 5))) : '';
   const items = [
     ...P.fx.map(r => ({ d: r.work_date, html: `<div class="ap-c"><div class="ap-h"><b>${esc(r.full_name)}</b>${chip('Missed punch', 'bad')}<span class="small mut">${esc(fmtD(r.work_date))}</span></div>
       <div>${esc(PK_L[r.kind] || r.kind)} at <b>${tm(r.at_time)}</b></div><div class="small">Reason: ${esc(r.reason)}${r.witness ? ` · witness: ${esc(r.witness)}` : ''}</div>
@@ -6850,7 +6829,11 @@ async function hrApprovePage() {
       <button type="button" class="pri sm" data-act="hrOtAll" data-ids="${g.map(o => o.id).join(',')}">Approve all ${g.length} (${hrsTxt(g.reduce((t, o) => t + num(o.minutes), 0))} h)</button></div>${g.map(otCard).join('')}</div>` });
     else g.forEach(o => items.push({ d: o.day, html: otCard(o) }));
   });
-  items.sort((a, b) => String(a.d).localeCompare(String(b.d)));
+  return items.sort((a, b) => String(a.d).localeCompare(String(b.d)));
+}
+async function hrApprovePage() {
+  await hrPendCount(true).catch(() => 0);
+  const P = HR.pend || { fx: [], ot: [], lv: [], ir: [], ca: [], rtw: [] }, items = apItems(P, await apPunches(P));
   const bulk = [P.ot.length > 1 && `<button type="button" class="pri" data-act="hrOtAll" data-ids="${P.ot.map(o => o.id).join(',')}">Approve all overtime (${P.ot.length}, ${hrsTxt(P.ot.reduce((t, o) => t + num(o.minutes), 0))} h)</button>`,
     P.fx.length > 1 && `<button type="button" class="pri" data-act="hrReqAll" data-ids="${P.fx.map(r => r.id).join(',')}">Approve all missed-punch fixes (${P.fx.length})</button>`].filter(Boolean);
   return `${hrTabs('approve')}
@@ -6977,31 +6960,144 @@ ACT.hrReq = async el => {
 };
 
 // One person: every day, with a Fix button
+// ---- Payroll navigation: People (home) · To approve · Payroll · More ----
+const HR_MORE = { day: 'Day review', act: 'Clock activity', ot: 'Overtime history', fix: 'Corrections history', leave: 'Leave (paper forms)', sc: 'Service charge', oot: 'Out-of-town days', staff: 'Staff pay', files: 'Staff files', ded: 'Cash advances', settings: 'Settings and holidays' };
+const hrTabs = on => { const k = on === 'approve' ? 'approve' : on === '' || on === 'c' ? 'pay' : on === 'more' || HR_MORE[on] ? 'more' : 'people', n = HR.pendN || 0;
+  return `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['people', 'People', '#/hr'], ['approve', `To approve${n ? ` <i class="hr-n">${n}</i>` : ''}`, '#/hr/approve'], ['pay', 'Payroll', '#/hr/c'], ['more', 'More', '#/hr/more']]
+    .map(([t, l, h]) => `<a class="${k === t ? 'on' : ''}" href="${h}">${l}</a>`).join('')}</div></div>
+    ${HR_MORE[on] ? `<div class="hr-crumb"><a href="#/hr/more">‹ More</a><b>${esc(HR_MORE[on])}</b></div>` : ''}`; };
+function hrMorePage() {
+  const g = [['Day to day', [['day', 'One day for everyone, or one person, with punch photos'], ['act', 'Clock events worth a second look']]],
+    ['Cut-off', [['leave', 'Encode approved paper leave forms'], ['sc', 'Split the service charge'], ['oot', 'Catering days out of town']]],
+    ['History', [['ot', 'Overtime decided'], ['fix', 'Missed-punch fixes decided']]],
+    ['Setup', [['staff', 'Rates, shifts, rest days, contributions'], ['files', 'Government numbers, papers, health certificates'], ['ded', 'Cash advances released'], ['settings', 'Pay rules and holidays']]]];
+  return `${hrTabs('more')}<div class="hr-more-g">${g.map(([h, L]) => `<section class="card"><h3>${h}</h3>${L.map(([t, d]) => `<a class="hr-ml" href="#/hr/${t}"><b>${esc(HR_MORE[t])}</b><span>${esc(d)}</span></a>`).join('')}</section>`).join('')}</div>`;
+}
+// What a person is doing right now, from the last day of punches
+function hrNowOf(ps, todayRow) {
+  const t = today(), now = Date.now(), last = ps[ps.length - 1], min = x => Math.round((now - new Date(x)) / 60000);
+  if (last && now - new Date(last.punched_at) < 20 * 36e5) {
+    if (/_out$/.test(last.kind)) { const lunch = last.kind === 'lunch_out', m = min(last.punched_at);
+      return { k: m > (lunch ? 75 : 30) ? 'bad' : 'warn', t: `On ${lunch ? 'lunch' : 'break'} · ${m < 120 ? m + ' min' : hrsTxt(m) + ' h'}`, at: 1 }; }
+    if (last.kind !== 'out') { const tin = [...ps].reverse().find(p => p.kind === 'in') || last, m = min(tin.punched_at);
+      return m >= 600 ? { k: 'bad', t: `In since ${mnlDate(tin.punched_at) < t ? 'yesterday ' : ''}${fmtHM(tin.punched_at)} · ${hrsTxt(m)} h, no time-out`, at: 1 } : { k: 'ok', t: `At work since ${fmtHM(tin.punched_at)}`, at: 1 }; }
+    if (mnlDate(last.punched_at) === t) return { k: '', t: `Done · out ${fmtHM(last.punched_at)}` };
+  }
+  if (!todayRow) return null;
+  if (todayRow.type === 'rest' || /Rest day/.test(todayRow.status || '')) return { k: '', t: 'Rest day' };
+  if (/leave|Day off|Excused|Out of town|holiday/i.test(todayRow.status || '')) return { k: 'info', t: todayRow.status.replace(/ \(.*\)$/, '') };
+  return { k: 'mut', t: 'Not in yet' };
+}
+const hrCutNav = (c, base) => { const prev = cutoffShift(c, -1), next = cutoffShift(c, 1);
+  return `<div class="row hr-cut"><a class="btn ghost" href="${base}/${prev.end}">‹</a><div><b>${cutoffName(c)}</b><div class="small mut">Pay day ${fmtD(c.pay)}</div></div>${next.start <= today() ? `<a class="btn ghost" href="${base}/${next.end}">›</a>` : '<span></span>'}</div>`; };
+const plu = (n, w, ws) => `${n} ${n === 1 ? w : ws || w + 's'}`;
+
+// ---- People: everyone at a glance; the ones that need something first ----
+async function hrPeoplePage(end) {
+  const c = cutoffOf(/^\d{4}-\d\d-\d\d$/.test(end || '') ? end : today()), t = today(), live = c.start <= t && t <= c.end;
+  const [D, PN] = await Promise.all([HR.data && HR.c?.end === c.end ? HR.data : hrLoad(c), live ? db.rpc('hr_punches', { p_from: addDays(t, -1), p_to: t }).catch(() => []) : []]);
+  HR.data = D; HR.c = c;
+  const P = HR.pend || { fx: [], ot: [], lv: [], ir: [], ca: [], rtw: [] }, by = {};
+  (PN || []).forEach(p => (by[p.employee_id] ||= []).push(p)); Object.values(by).forEach(a => a.sort((x, y) => new Date(x.punched_at) - new Date(y.punched_at)));
+  const rows = D.lines.map(l => {
+    const f = apFilter(P, l.id), pend = Object.values(f).reduce((s, a) => s + a.length, 0), bad = l.flags.filter(x => x.level === 'bad').length, warn = l.flags.filter(x => x.level === 'warn').length;
+    const now = live ? hrNowOf(by[l.id] || [], (l.days || []).find(r => r.d === t)) : null;
+    return { l, pend, bad, warn, now, score: pend * 3 + bad * 2 + warn + (now?.k === 'bad' ? 5 : 0) };
+  }).sort((a, b) => b.score - a.score || a.l.name.localeCompare(b.l.name));
+  const f = HR.pf || 'all', need = rows.filter(r => r.score), atw = rows.filter(r => r.now?.at);
+  const shown = f === 'need' ? need : f === 'at' ? atw : rows, alerts = rows.filter(r => r.now?.k === 'bad');
+  const card = ({ l, pend, bad, warn, now }) => `<a class="pp" href="#/hr/p/${l.id}/${c.end}" data-pname="${esc(l.name.toLowerCase())}">
+    <div class="pp-h"><b>${esc(l.name)}</b>${now ? `<span class="now ${now.k}">${esc(now.t)}</span>` : ''}</div>
+    <div class="small mut">${esc(l.position || '')}${l.active ? '' : ' · inactive'}</div>
+    ${pend || bad || warn ? `<div class="pp-b">${pend ? `<span class="warn">${plu(pend, 'to approve', 'to approve')}</span>` : ''}${bad ? `<span class="bad">${plu(bad, 'must fix', 'must fix')}</span>` : ''}${warn ? `<span class="mut">${plu(warn, 'to check', 'to check')}</span>` : ''}</div>` : ''}
+    <div class="pp-s"><span><b>${l.daysWorked}</b> days</span>${l.absent ? `<span class="bad-t"><b>${l.absent}</b> absent</span>` : ''}${l.lateCount ? `<span class="${l.lateCount >= 3 ? 'warn-t' : ''}"><b>${l.lateCount}×</b> late</span>` : ''}${l.otMin ? `<span><b>${hrsTxt(l.otMin)} h</b> OT</span>` : ''}<span class="pp-net">${peso(l.net)}</span></div></a>`;
+  const n = HR.pendN || 0;
+  return `${hrTabs('people')}
+    ${hrCutNav(c, '#/hr/people')}
+    ${n ? `<a class="hr-wait" href="#/hr/approve"><b>${n} waiting for a decision</b><span>Open a person to decide theirs, or see them all</span><em>All →</em></a>` : ''}
+    ${alerts.length ? `<div class="hr-alert">${alerts.map(r => `<a href="#/hr/p/${r.l.id}/${c.end}"><b>${esc(r.l.name)}</b> ${esc(r.now.t)}</a>`).join('')}</div>` : ''}
+    <div class="row pp-tools"><div class="seg">${[['need', `Needs attention (${need.length})`], ['all', `Everyone (${rows.length})`], ...(live ? [['at', `At work now (${atw.length})`]] : [])].map(([k, lb]) => `<button type="button" class="${f === k ? 'on' : ''}" data-act="hrPf" data-f="${k}">${lb}</button>`).join('')}</div>
+      <input type="search" placeholder="Find a name" data-ppfind aria-label="Find a name"></div>
+    ${shown.length ? `<div class="pp-grid">${shown.map(card).join('')}</div>` : `<div class="card"><p class="ok-t">${f === 'need' ? 'Nobody needs anything right now.' : 'Nobody here.'}</p></div>`}
+    <p class="small mut">Days, late and overtime are for ${cutoffName(c)}; the amount is pay so far. Tap a person for their approvals, things to check, days and record.</p>`;
+}
+ACT.hrPf = el => { HR.pf = el.dataset.f; refresh(); };
+document.addEventListener('input', e => { const q = e.target.closest?.('[data-ppfind]'); if (!q) return; const v = q.value.trim().toLowerCase();
+  document.querySelectorAll('.pp[data-pname]').forEach(a => a.hidden = !!v && !a.dataset.pname.includes(v)); });
+
+// ---- One person: approvals, things to check, performance, days, pay, record ----
 async function hrPersonPage(id, end) {
-  const c = cutoffOf(end || today()); const D = (HR.data && HR.c?.end === c.end) ? HR.data : (HR.data = await hrLoad(c)); HR.c = c;
-  const l = D.lines.find(x => x.id === id); if (!l) return `${hrTabs('')}<div class="card">This person has no payroll line in this cut-off. <a href="#/hr/c/${c.end}">Back</a></div>`;
-  const approved = D.run?.status === 'approved', fx = D.fixes[id] || {};
-  const busy = r => r.d <= today() && (r.in || r.out || r.pay || fx[r.d] || r.flags.some(t => !/^Absent/.test(t))), shown = (l.days || []).filter(r => HR.allDays || busy(r)), hidden = (l.days || []).length - (l.days || []).filter(busy).length;
-  return `${hrTabs('')}<p><a href="#/hr/c/${c.end}">‹ ${cutoffName(c)}</a></p>
-    <div class="row"><h2>${esc(l.name)} <span class="small mut">${esc(l.code)} · ${esc(l.position || '')}</span></h2><span class="sp"></span><button type="button" data-act="hrPrint" data-what="slip" data-id="${id}">Payslip</button></div>
-    <div class="kpis hr-k"><div><span>Net pay</span><b>${peso(l.net)}</b><small>gross ${peso(l.gross)}</small></div><div><span>Rate</span><b>${peso(l.daily)}</b><small>${l.basis.toLowerCase()} · ${peso(l.hourly)}/h${l.mwe ? ' · minimum wage earner' : ''}</small></div>
-      <div><span>Days worked</span><b>${l.daysWorked}</b><small>${l.absent} absent · OT ${hrsTxt(l.otMin)} h</small></div><div><span>Late / undertime / overbreak</span><b>${l.late} / ${l.under} / ${l.over}</b><small>minutes</small></div></div>
-    ${l.flags.filter(f => !f.day).map(f => `<p class="${flagCls(f.level)}">${esc(f.text)}</p>`).join('')}
-    <section class="card"><div class="tw"><table class="hr-t hr-days"><thead><tr><th>Date</th><th>Day</th><th>In</th><th>Out</th><th class="n">Late</th><th class="n">Undertime</th><th class="n">Overbreak</th><th class="n">Paid hours</th><th class="n">Overtime</th><th class="n">Night hours</th><th class="n">Pay</th><th>Notes</th><th></th></tr></thead><tbody>
-      ${shown.map(r => `<tr class="${r.flags.length ? 'flag' : ''}"><td>${fmtD(r.d)}</td><td>${r.oot ? '<b>Out of town</b> · ' : ''}${DT_LABEL[r.type]}${r.mult !== 1 ? ` <span class="small mut">${Math.round(r.mult * 100)}%</span>` : ''}</td><td>${fmtHM(r.in)}</td><td>${fmtHM(r.out)}</td>
+  const c = cutoffOf(/^\d{4}-\d\d-\d\d$/.test(end || '') ? end : today()), t = today(), live = c.start <= t && t <= c.end;
+  const [D, , info, irs, act, PN] = await Promise.all([HR.data && HR.c?.end === c.end ? HR.data : hrLoad(c), hrPendCount(true).catch(() => 0), db.rpc('hr_info').catch(() => null), db.rpc('ir_list').catch(() => []),
+    db.rpc('hr_activity', { p_from: c.start, p_to: c.end < t ? c.end : t }).catch(() => []), live ? db.rpc('hr_punches', { p_from: addDays(t, -1), p_to: t }).catch(() => []) : []]);
+  HR.data = D; HR.c = c; if (info) HR.info = info;
+  const l = D.lines.find(x => x.id === id), e = D.staff.find(x => x.id === id) || {};
+  if (!l) return `${hrTabs('people')}<p><a href="#/hr/people/${c.end}">‹ People</a></p>${hrCutNav(c, '#/hr/p/' + id)}<div class="card">${esc(e.full_name || 'This person')} has no days in this cut-off.</div>`;
+  const approved = D.run?.status === 'approved', fx = D.fixes[id] || {}, P = apFilter(HR.pend || { fx: [], ot: [], lv: [], ir: [], ca: [], rtw: [] }, id);
+  const items = apItems(P, P.ot.length ? await apPunches(P) : []);
+  const mine = (PN || []).filter(p => p.employee_id === id).sort((a, b) => new Date(a.punched_at) - new Date(b.punched_at)), now = live ? hrNowOf(mine, (l.days || []).find(r => r.d === t)) : null;
+  const chk = hrChecks([l], c, approved, true), qa = (act || []).filter(i => i.emp === id && !i.review && i.kind !== 'ot' && i.kind !== 'noout');
+  const inf = (info || []).find(x => x.id === id), I = inf?.info || {};
+  const miss = inf ? [!I.mobile && 'mobile', !I.emergency_phone && 'emergency contact', ['sss', 'philhealth', 'pagibig', 'tin'].filter(k => !I[k]).length && 'government numbers',
+    DOCS.some(([k]) => !I.docs?.[k]) && 'papers', !(I.health_cert_expiry >= t) && 'health certificate', !inf.pin_set && 'clock PIN'].filter(Boolean) : [];
+  // performance
+  const lost = l.late + l.under + l.over, onTime = l.daysWorked ? Math.round((l.daysWorked - l.lateCount) / l.daysWorked * 100) : null;
+  const due = (l.days || []).filter(r => r.d <= t && (r.in || r.status === 'Absent')).length;
+  const kp = [['Days worked', `${l.daysWorked}`, due && due !== l.daysWorked ? `of ${due} expected` : 'this cut-off'], ['Absent', `${l.absent || 0}`, l.absent ? 'no punches, not excused' : 'none', l.absent ? 'bad' : ''],
+    ['On time', onTime == null ? '–' : onTime + '%', l.lateCount ? `late ${plu(l.lateCount, 'time')}, ${l.late} min` : 'never late', l.lateCount >= 3 ? 'warn' : ''],
+    ['Minutes lost', `${lost}`, `late ${l.late} · undertime ${l.under} · over break ${l.over}`, lost > 60 ? 'warn' : ''], ['Overtime', `${hrsTxt(l.otMin) || 0} h`, 'approved and paid'], ['Pay so far', peso(l.net), `gross ${peso(l.gross)}`]];
+  // calendar of the cut-off
+  const sh = x => fmtHM(x).replace(/ ?([AP])M$/, (m, a) => a.toLowerCase()), dows = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const lead = (new Date(c.start + 'T00:00:00Z').getUTCDay() + 6) % 7;
+  const cell = r => {
+    const st = r.status || '', flag = r.flags.length && !fx[r.d], fut = r.d > t;
+    const cls = fut ? 'fut' : r.in ? (r.late ? 'late' : 'wk') : st === 'Absent' ? 'abs' : /leave|Day off|Excused|Out of town|holiday \(unworked, paid\)/i.test(st) ? 'lv' : 'rest';
+    const body = fut ? '' : r.in ? `${sh(r.in)}<br>${r.out ? sh(r.out) : '<b class="bad-t">no out</b>'}` : st === 'Absent' ? 'Absent' : /Rest day/.test(st) ? 'Rest' : esc(st.replace(/ \(.*\)$/, '').replace('Regular holiday', 'Holiday').replace('Special holiday', 'Holiday'));
+    const tags = [r.late && `late ${r.late}m`, r.ot && `+${hrsTxt(r.ot)}h OT`, !r.ot && r.otExtra && `${hrsTxt(r.otExtra)}h OT?`].filter(Boolean);
+    return `<a class="pc-d ${cls}${flag ? ' flg' : ''}${r.d === t ? ' tdy' : ''}" href="#/hr/day/${r.d}/${id}" title="${esc(fmtD(r.d))}"><i>${+r.d.slice(8)}</i><span>${body}</span>${tags.length ? `<em>${tags.join(' · ')}</em>` : ''}</a>`;
+  };
+  // record: earlier approved cut-offs
+  const hist = (D.runs || []).filter(r => r.status === 'approved' && r.cutoff_end < c.end).slice(-6).reverse().map(r => ({ r, x: (r.lines || []).find(y => y.id === id) })).filter(h => h.x);
+  const caBal = (l.ca || []).length ? (l.ca || []).reduce((s, x) => s + num(x.left), 0) : (D.cas || []).filter(a => a.employee_id === id).reduce((s, a) => s + Math.max(0, num(a.amount) - num(D.caPaid[a.id])), 0);
+  const myIr = (irs || []).filter(r => (r.people || []).some(x => x.id === id) && (r.happened_at || r.filed_at || '') >= addDays(t, -180));
+  const sec = (h, inner, n, cls = '') => `<section class="card pc-sec ${cls}"><h2>${h}${n != null ? ` <span class="pc-n">${n}</span>` : ''}</h2>${inner}</section>`;
+  const nChk = chk.bad.length + chk.warn.length + qa.length;
+  return `${hrTabs('people')}
+    <p class="pc-back"><a href="#/hr/people/${c.end}">‹ People</a></p>
+    <div class="pc-top"><div><h2>${esc(l.name)}</h2><div class="small mut">${[l.code, l.position, I.emp_status, e.hired_on && 'hired ' + fmtD(e.hired_on).replace(/^\w+, /, '')].filter(Boolean).map(esc).join(' · ')}</div>
+      ${now ? `<span class="now ${now.k}">${esc(now.t)}</span>` : ''}</div>
+      <div class="pc-btn"><button type="button" class="ghost sm" data-act="hrPrint" data-what="slip" data-id="${id}">Payslip</button>${inf ? `<button type="button" class="ghost sm" data-act="hrInfoEdit" data-id="${id}">Details${miss.length ? ` <i class="hr-n">${miss.length}</i>` : ''}</button>` : ''}</div></div>
+    ${hrCutNav(c, '#/hr/p/' + id)}
+    <div class="pc-k">${kp.map(([k, v, s, cl]) => `<div class="${cl || ''}"><span>${k}</span><b>${esc(v)}</b><small>${esc(s)}</small></div>`).join('')}</div>
+    ${items.length ? sec('Waiting for your decision', `<div class="ap-list">${items.map(i => i.html).join('')}</div>`, items.length, 'pc-wait') : ''}
+    ${sec('Possible discrepancies', nChk ? `${chk.bad.map(chk.row).join('')}${chk.warn.map(chk.row).join('')}
+      ${Object.values(qa.reduce((g, i) => ((g[i.kind] ||= { k: i.kind, bad: false, L: [] }).L.push(i), i.level === 'bad' && (g[i.kind].bad = true), g), {})).map(g => `<div class="hr-cg ${g.bad ? 'bad' : 'warn'}"><span class="${g.bad ? 'bad-t' : 'warn-t'}">${esc(QA_KIND[g.k] || g.k)}${g.L.length > 1 ? ` · ${g.L.length} days` : `: ${esc(g.L[0].text)}`}</span>
+        <div class="hr-cb">${g.L.sort((a, b) => a.day.localeCompare(b.day)).map(i => `<a class="btn ghost sm" href="#/hr/day/${i.day}/${id}" title="${esc(i.text)}">${esc(fmtD(i.day).replace(/^\w+, /, '').replace(/, \d{4}$/, ''))}</a>`).join('')}<button type="button" class="ghost sm" data-act="qaRevAll" data-keys="${esc(g.L.map(i => i.key).join('\n'))}">Looks fine${g.L.length > 1 ? ', all' : ''}</button></div></div>`).join('')}`
+      : '<p class="ok-t small">Nothing looks off in this cut-off.</p>', nChk || null)}
+    ${sec('Days', `<div class="pc-cal">${dows.map(d => `<b>${d}</b>`).join('')}${'<span></span>'.repeat(lead)}${(l.days || []).map(cell).join('')}</div>
+      <p class="small mut pc-leg"><i class="wk"></i>worked <i class="late"></i>late <i class="abs"></i>absent <i class="lv"></i>leave or paid day <i class="flg"></i>to check · Tap a day for its punches and photos.</p>
+      <details class="pc-tbl"><summary>Full table${approved ? '' : ' and fixes'}</summary><div class="tw"><table class="hr-t hr-days"><thead><tr><th>Date</th><th>Day</th><th>In</th><th>Out</th><th class="n">Late</th><th class="n">UT</th><th class="n">OB</th><th class="n">Paid h</th><th class="n">OT</th><th class="n">Night</th><th class="n">Pay</th><th>Notes</th><th></th></tr></thead><tbody>
+      ${(l.days || []).filter(r => r.d <= t).map(r => `<tr class="${r.flags.length ? 'flag' : ''}"><td>${fmtD(r.d).replace(/, \d{4}$/, '')}</td><td>${r.oot ? '<b>Out of town</b> · ' : ''}${DT_LABEL[r.type]}${r.mult !== 1 ? ` <span class="small mut">${Math.round(r.mult * 100)}%</span>` : ''}</td><td>${fmtHM(r.in)}</td><td>${fmtHM(r.out)}</td>
         <td class="n">${r.late || ''}</td><td class="n">${r.under || ''}</td><td class="n">${r.over || ''}</td><td class="n">${r.reg ? hrsTxt(r.reg) : ''}</td><td class="n">${r.ot ? hrsTxt(r.ot) : r.otExtra ? `<span class="warn-t">0 of ${hrsTxt(r.otExtra)}</span>` : ''}</td><td class="n">${r.night ? hrsTxt(r.night) : ''}</td>
-        <td class="n">${r.pay ? peso(r.pay) : ''}</td><td class="small">${esc(r.status || '')}${r.flags.map(t => `<div class="warn-t">${esc(t)}</div>`).join('')}${fx[r.d]?.note ? `<div class="mut">${esc(fx[r.d].note)}</div>` : ''}</td>
-        <td>${approved || !(HR.allDays || fx[r.d] || r.flags.length) ? '' : `<button type="button" class="${r.flags.length && !fx[r.d] ? 'pri' : 'ghost'} sm" data-act="hrFix" data-id="${id}" data-d="${r.d}">${fx[r.d] ? 'Edit fix' : 'Fix'}</button>`}</td></tr>`).join('')}
-    </tbody></table></div>${hidden ? `<button type="button" class="lnk small" data-act="hrAllDays">${HR.allDays ? 'Hide days with nothing to do' : `Show all days (${hidden} more: absent, rest days, not yet)`}</button>` : ''}</section>
-    <section class="card hr-sum"><h3>This cut-off</h3><table class="hr-t"><tbody>
+        <td class="n">${r.pay ? peso(r.pay) : ''}</td><td class="small">${esc(r.status || '')}${r.flags.map(x => `<div class="warn-t">${esc(x)}</div>`).join('')}${fx[r.d]?.note ? `<div class="mut">${esc(fx[r.d].note)}</div>` : ''}</td>
+        <td>${approved ? '' : `<button type="button" class="${r.flags.length && !fx[r.d] ? 'pri' : 'ghost'} sm" data-act="hrFix" data-id="${id}" data-d="${r.d}">${fx[r.d] ? 'Edit fix' : 'Fix'}</button>`}</td></tr>`).join('')}
+      </tbody></table></div></details>`)}
+    <section class="card pc-sec"><details><summary><h2>Pay this cut-off <span class="small mut">${peso(l.net)} net${approved ? ' · approved' : ' so far'}</span></h2></summary>
+      <p class="small mut">Rate ${peso(l.daily)} ${l.basis.toLowerCase()} · ${peso(l.hourly)}/h${l.mwe ? ' · minimum wage earner' : ''}</p>
+      <table class="hr-t hr-sum"><tbody>
       ${l.basis === 'Monthly' ? `<tr><td>Basic (half month, less absences and lost minutes)</td><td class="n">${peso(l.base)}</td></tr>` : `<tr><td>Regular pay</td><td class="n">${peso(l.regPay)}</td></tr>`}
       <tr><td>Overtime</td><td class="n">${peso(l.otPay)}</td></tr><tr><td>Night differential</td><td class="n">${peso(l.nightPay)}</td></tr>${l.holPay ? `<tr><td>Holiday pay (unworked)</td><td class="n">${peso(l.holPay)}</td></tr>` : ''}
       <tr class="tot"><td>Gross pay</td><td class="n">${peso(l.gross)}</td></tr>
       ${l.govLater ? `<tr><td class="mut">SSS, PhilHealth, Pag-IBIG (${peso(l.govLater.total)}): taken when the cut-off ends</td><td class="n">–</td></tr>` : `<tr><td>SSS</td><td class="n">${peso(l.sss)}</td></tr><tr><td>PhilHealth</td><td class="n">${peso(l.ph)}</td></tr><tr><td>Pag-IBIG</td><td class="n">${peso(l.pagibig)}</td></tr>`}
-      <tr><td>Withholding tax${l.mwe ? ' (minimum wage earner, exempt)' : ''}</td><td class="n">${peso(l.tax)}</td></tr>
+      <tr><td>Withholding tax${l.mwe ? ' (exempt)' : ''}</td><td class="n">${peso(l.tax)}</td></tr>
       ${(l.ca || []).map(x => `<tr><td>Cash advance${x.purpose ? ': ' + esc(x.purpose) : ''} <span class="small mut">balance after ${peso(x.left)}</span></td><td class="n">${peso(x.amt)}</td></tr>`).join('')}
       ${(l.other || []).map(x => `<tr><td>${esc(x.label)}</td><td class="n">${peso(x.amt)}</td></tr>`).join('')}
-      <tr class="tot"><td>Net pay</td><td class="n">${peso(l.net)}</td></tr></tbody></table></section>`;
+      <tr class="tot"><td>Net pay</td><td class="n">${peso(l.net)}</td></tr></tbody></table></details></section>
+    ${sec('Record', `${hist.length ? `<div class="tw"><table class="hr-t"><thead><tr><th>Cut-off</th><th class="n">Days</th><th class="n">Absent</th><th class="n">Late</th><th class="n">OT h</th><th class="n">Net</th></tr></thead><tbody>
+      ${hist.map(({ r, x }) => `<tr><td><a href="#/hr/p/${id}/${r.cutoff_end}">${esc(cutoffName(cutoffOf(r.cutoff_end)))}</a></td><td class="n">${x.daysWorked}</td><td class="n">${x.absent || ''}</td><td class="n">${x.lateCount ? x.lateCount + '× · ' + x.late + 'm' : ''}</td><td class="n">${x.otMin ? hrsTxt(x.otMin) : ''}</td><td class="n">${peso(x.net)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small mut">No approved cut-offs yet.</p>'}
+      <div class="pc-rec"><div><span>Cash advance owed</span><b>${caBal ? peso(caBal) : 'None'}</b></div>
+        <div><span>Incident reports (6 months)</span><b>${myIr.length || 'None'}</b>${myIr.map(r => `<a class="small" href="#/team/ir/${r.id}">${esc(r.no)} · ${esc(IR_KIND[r.kind] || r.kind)}</a>`).join('')}</div>
+        <div><span>Missing details</span><b class="${miss.length ? 'warn-t' : ''}">${miss.length ? esc(miss.join(', ')) : 'None'}</b></div></div>`)}`;
 }
 ACT.hrAllDays = () => { HR.allDays = !HR.allDays; refresh(); };
 ACT.hrFix = el => {
@@ -7979,7 +8075,7 @@ const pokeDue = d => {
 const pokeLate = p => p.due_at && !p.done_at && new Date(p.due_at) < new Date();
 // Message layout for quick reading: "Headline: part · part · part (EV-…)" → bold headline, one detail per line, times in bold, ref small
 const POKE_GO = [[/^(You are past your shift end|Past your shift end)/, '#/team/time', 'Add overtime reason'], [/^You are still (on break|on lunch|clocked in)/, '#/team/time', 'Fix my time'], [/^(New incident report|Cash advance request:)/, '#/hr/approve', 'Open To approve', () => hrCan()], [/^Your cash advance request/, '#/team/ca', 'Open Cash advance'], [/^Health certificate renewal/, '#/hr/files', 'Open Staff files', () => hrCan()],
-  [/^(Still on (break|lunch)|Still clocked in)/, '#/hr/today', 'Open Payroll · Today', () => hrCan()], [/^Missed punch:/, '#/hr/approve', 'Open To approve', () => hrCan()],
+  [/^(Still on (break|lunch)|Still clocked in)/, '#/hr', 'Open Payroll · People', () => hrCan()], [/^Missed punch:/, '#/hr/approve', 'Open To approve', () => hrCan()],
   [/^Leave request:/, '#/hr/approve', 'Open To approve', () => hrCan()], [/^(Time-in change:|Swap request:)/, '#/schedule', 'Open schedule'],
   [/^(After-event check|After-event check due|After-event check overdue|Still no after-event)/, '#/c/after', 'Open after-event checks'], [/^Time clock:/, '#/hr/act', 'Open Activity', () => hrCan()],
   [/^Overtime (approved|not approved)/, '#/team/time', 'My attendance'], [/^(Leave approved|Leave not approved)/, '#/team/leave', 'My leave']];
