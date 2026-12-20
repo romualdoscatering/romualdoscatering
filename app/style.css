@@ -2141,3 +2141,12 @@ html.night .hr-wait{background:#f2c4bf!important;color:#000!important}
 .hw-go .hw-card{padding:10px 12px;min-height:0;gap:10px}.hw-go .hw-card .hw-tx span{display:none}.hw-go .hw-card .hw-ic{width:30px;height:30px;flex:0 0 30px}.hw-go .hw-card b{font-size:15px}
 .tk-old{color:#a5620a}
 html.night .poke.urgent.done{background:var(--card)!important;border-color:var(--line)!important;box-shadow:none!important}   /* taken back or done: no longer looks urgent */
+
+/* Day review */
+.hr-cut input[type=date]{width:auto}
+.dr-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0}
+.dr-stats div{background:#f8f5ea;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}.dr-stats span{font-size:12.5px;color:#5b6274}.dr-stats b{font-size:18px;color:var(--navy)}
+.dr-flags{display:flex;flex-direction:column;gap:4px}
+.dr-tl{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.dr-p{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px}.dr-p .qa-ph{width:84px;height:84px;flex:0 0 84px}
+.hr-day td{vertical-align:top}

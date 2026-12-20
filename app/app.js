@@ -6372,8 +6372,8 @@ async function hrLoad(c, full) {
   return { S, staff, prof, hol, cas, caPaid, others, runs, run, lines, fixes: fBy, punches: pBy, ctx };
 }
 const hrTotals = lines => ['gross', 'sss', 'ph', 'pagibig', 'tax', 'caAmt', 'otherAmt', 'ded', 'net', 'regPay', 'otPay', 'nightPay', 'holPay'].reduce((o, k) => (o[k] = r2(lines.reduce((t, l) => t + num(l[k]), 0)), o), {});
-const HR_TAB = { today: 'today', act: 'today', approve: 'approve', fix: 'approve', ot: 'approve', '': 'cut', c: 'cut', p: 'cut', sc: 'cut', oot: 'cut', leave: 'cut', staff: 'setup', files: 'setup', ded: 'setup', settings: 'setup' };
-const HR_SUB = { today: [['today', 'Now'], ['act', 'Clock activity']], approve: [['approve', 'Inbox'], ['ot', 'Overtime history'], ['fix', 'Corrections history']],
+const HR_TAB = { today: 'today', day: 'today', act: 'today', approve: 'approve', fix: 'approve', ot: 'approve', '': 'cut', c: 'cut', p: 'cut', sc: 'cut', oot: 'cut', leave: 'cut', staff: 'setup', files: 'setup', ded: 'setup', settings: 'setup' };
+const HR_SUB = { today: [['today', 'Now'], ['day', 'Day review'], ['act', 'Clock activity']], approve: [['approve', 'Inbox'], ['ot', 'Overtime history'], ['fix', 'Corrections history']],
   cut: [['c', 'Payroll'], ['leave', 'Leave (paper forms)'], ['sc', 'Service charge'], ['oot', 'Out-of-town days']], setup: [['staff', 'Staff pay'], ['files', 'Staff files'], ['ded', 'Cash advances'], ['settings', 'Settings and holidays']] };
 const hrTabs = on => { const k = HR_TAB[on] ?? 'cut', sub = on === '' || on === 'p' ? 'c' : on, n = HR.pendN || 0;
   return `<div class="row hr-head"><h1>Payroll</h1><span class="sp"></span><div class="seg hr-tabs">${[['today', 'Today', '#/hr/today'], ['approve', `To approve${n ? ` <i class="hr-n">${n}</i>` : ''}`, '#/hr/approve'], ['cut', 'Cut-off', '#/hr/c'], ['setup', 'Setup', '#/hr/staff']]
@@ -6618,21 +6618,59 @@ async function hrOtPage(at) {
 // Questionable activity on the time clock: owner + HR review each item (Looks fine / Note), photos to check faces
 const QA_KIND = { photo: 'No photo', buddy: 'Same device, two people', pin: 'Wrong PIN', dayoff: 'In on a day off', leave: 'In while on leave', inactive: 'Inactive staff',
   early: 'Very early time-in', night: 'Late-night punch', noout: 'No time-out', late: 'Late 3+ times', break: 'Break / lunch', requests: 'Many missed-punch requests', ot: 'Overtime, no reason' };
+// ---- Day review: one day for everyone, or one person's whole day ----
+async function hrDayPage(day, emp) {
+  const d = /^\d{4}-\d\d-\d\d$/.test(day || '') ? day : today(), c = cutoffOf(d);
+  const [D, P, A] = await Promise.all([HR.data && HR.c?.end === c.end ? HR.data : hrLoad(c), db.rpc('hr_day_punches', { p_day: d }).catch(() => null), db.rpc('hr_activity', { p_from: d, p_to: d }).catch(() => [])]);
+  HR.data = D; HR.c = c;
+  if (!P) return `${hrTabs('day')}<div class="card"><p>Day review needs the latest database update (SQL 96).</p></div>`;
+  const PU = P.map(x => ({ employee_id: x.emp, punched_at: x.at, kind: x.kind })), act = (A || []).filter(i => i.kind !== 'ot' && i.kind !== 'noout');
+  const L = D.lines.slice().sort((a, b) => a.name.localeCompare(b.name)), row = l => (l.days || []).find(r => r.d === d), approved = D.run?.status === 'approved';
+  const nav = `<div class="row hr-cut"><a class="btn ghost" href="#/hr/day/${addDays(d, -1)}${emp ? '/' + emp : ''}">‹</a><div><b>${esc(fmtD(d))}</b>${d === today() ? '<div class="small mut">today</div>' : ''}</div>${d < today() ? `<a class="btn ghost" href="#/hr/day/${addDays(d, 1)}${emp ? '/' + emp : ''}">›</a>` : '<span></span>'}
+    <select data-hrday="${d}"><option value="">Everyone</option>${L.map(l => opt(l.id, l.name, l.id === emp)).join('')}</select><input type="date" value="${d}" max="${today()}" data-hrdate="${emp || ''}" aria-label="Pick a day"></div>`;
+  const hrs = m => m ? hrsTxt(m) + ' h' : '';
+  if (!emp) {
+    const rows = L.map(l => ({ l, r: row(l), a: act.filter(i => i.emp === l.id), ps: P.filter(x => x.emp === l.id) })).filter(x => x.ps.length || x.r?.flags?.length || x.a.length || (x.r?.status && !/Rest day|Not yet/.test(x.r.status)));
+    return `${hrTabs('day')}${nav}<p class="small mut">Everyone who punched or has something to check on this day. Tap a name for their whole day with photos.</p>
+      ${rows.length ? `<section class="card"><div class="tw"><table class="hr-t hr-day"><thead><tr><th>Name</th><th>Shift</th><th class="n">Paid</th><th class="n">Late</th><th class="n">Overtime</th><th>To check</th></tr></thead><tbody>
+      ${rows.map(({ l, r, a }) => `<tr class="${(r?.flags?.length || a.some(i => i.level === 'bad')) ? 'flag' : ''}"><td><a href="#/hr/day/${d}/${l.id}"><b>${esc(l.name)}</b></a></td><td>${otShift(PU, l.id, d) || `<span class="small mut">${esc(r?.status || 'No punches')}</span>`}</td>
+        <td class="n">${hrs(r?.reg)}</td><td class="n">${r?.late ? r.late + ' min' : ''}</td><td class="n">${r?.ot ? hrs(r.ot) : r?.otExtra ? `<span class="warn-t">${hrs(r.otExtra)} not approved</span>` : ''}</td>
+        <td class="small">${[...(r?.flags || []).map(t => `<div class="warn-t">${esc(t)}</div>`), ...a.map(i => `<div class="${i.review ? 'mut' : i.level === 'bad' ? 'bad-t' : 'warn-t'}">${esc(QA_KIND[i.kind] || i.kind)}${i.review ? ' · checked' : ''}</div>`)].join('')}</td></tr>`).join('')}
+      </tbody></table></div></section>` : '<div class="card mut">Nobody punched on this day.</div>'}`;
+  }
+  const l = L.find(x => x.id === emp); if (!l) return `${hrTabs('day')}${nav}<div class="card">Staff not found in this cut-off.</div>`;
+  const r = row(l) || { flags: [] }, ps = P.filter(x => x.emp === emp), a = act.filter(i => i.emp === emp), fx = D.fixes?.[emp]?.[d];
+  setTimeout(qaPhotos, 50);
+  const stat = [['In', fmtHM(r.in) || '—'], ['Out', fmtHM(r.out) || '—'], ['Paid hours', r.reg ? hrsTxt(r.reg) : '0'], ['Late', r.late ? r.late + ' min' : '—'], ['Overtime', r.ot ? hrsTxt(r.ot) + ' h' : r.otExtra ? hrsTxt(r.otExtra) + ' h, not approved' : '—'], ['Pay', r.pay ? peso(r.pay) : '—']];
+  return `${hrTabs('day')}${nav}
+    <div class="row"><h2 style="margin:0">${esc(l.name)}</h2><span class="small mut">${esc(l.code || '')}</span><span class="sp"></span><a class="btn ghost sm" href="#/hr/p/${emp}/${c.end}">Whole cut-off</a>${approved ? '' : `<button type="button" class="pri sm" data-act="hrFix" data-id="${emp}" data-d="${d}">${fx ? 'Edit fix' : 'Fix this day'}</button>`}</div>
+    <div class="dr-stats">${stat.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>
+    ${r.status || r.flags.length || fx?.note ? `<div class="card dr-flags">${r.status ? `<div><b>${esc(r.status)}</b></div>` : ''}${r.flags.map(t => `<div class="warn-t">${esc(t)}</div>`).join('')}${fx?.note ? `<div class="mut small">HR note: ${esc(fx.note)}</div>` : ''}</div>` : ''}
+    <section class="card"><h3>Punches</h3>${ps.length ? `<div class="dr-tl">${ps.map(x => `<div class="dr-p"><div class="qa-ph" data-qaphoto="${x.id}">${x.photo ? '<span>Loading photo…</span>' : '<span>No photo</span>'}</div>
+        <div><b>${esc(fmtHM(x.at))}</b>${mnlDate(x.at) > d ? ' <span class="small mut">next day</span>' : ''}<div>${esc(PK_L[x.kind] || x.kind)}</div>${!x.photo && x.npr ? `<div class="small mut">${esc(x.npr)}</div>` : ''}${x.source && x.source !== 'kiosk' ? `<div class="small mut">from ${esc(x.source)}</div>` : ''}</div></div>`).join('')}</div>` : '<p class="mut">No punches on this day.</p>'}</section>
+    ${a.length ? `<section class="card"><h3>Worth a second look</h3>${a.map(i => `<div class="qa-i ${i.level}${i.review ? ' rev' : ''}"><div class="qa-b"><div>${chip(QA_KIND[i.kind] || i.kind, i.level === 'bad' ? 'bad' : 'warn')}</div><div>${esc(i.text)}</div>
+        ${i.review ? `<div class="small mut">${i.review.status === 'ok' ? 'Looks fine' : 'Note: ' + esc(i.review.note || '')} · ${esc(i.review.by || '')}</div>` : `<div class="row qa-btn"><button type="button" class="ghost sm" data-act="qaRev" data-key="${esc(i.key)}" data-st="ok">Looks fine</button><button type="button" class="ghost sm" data-act="qaRev" data-key="${esc(i.key)}" data-st="note">Note / incident</button></div>`}</div></div>`).join('')}</section>` : ''}`;
+}
+document.addEventListener('change', e => {
+  const s = e.target.closest?.('[data-hrday]'); if (s) location.hash = `#/hr/day/${s.dataset.hrday}${s.value ? '/' + s.value : ''}`;
+  const t = e.target.closest?.('[data-hrdate]'); if (t && t.value) location.hash = `#/hr/day/${t.value}${t.dataset.hrdate ? '/' + t.dataset.hrdate : ''}`;
+});
 async function hrActPage(at, kindF) {
   const c = cutoffOf(/^\d{4}-\d\d-\d\d$/.test(at || '') ? at : today()), prev = cutoffShift(c, -1), next = cutoffShift(c, 1);
   let L; try { L = await db.rpc('hr_activity', { p_from: c.start, p_to: c.end }); }
   catch (e) { if (/hr_activity|function/i.test(e.message)) return `${hrTabs('act')}<div class="card"><p>Activity needs the latest database update (SQL 66).</p></div>`; throw e; }
+  L = L.filter(i => i.kind !== 'ot' && i.kind !== 'noout');   // overtime is in To approve, missing time-outs in To check
   const kinds = [...new Set(L.map(i => i.kind))], show = L.filter(i => !kindF || i.kind === kindF), open = show.filter(i => !i.review), seen = show.filter(i => i.review);
   const byDay = {}; open.forEach(i => (byDay[i.day] ||= []).push(i));
   const card = i => `<div class="qa-i ${i.level}${i.review ? ' rev' : ''}">${i.punch ? `<div class="qa-ph" data-qaphoto="${i.punch}">${i.has_photo ? '<span>Loading photo…</span>' : '<span>No photo</span>'}</div>` : ''}
-      <div class="qa-b"><div><b>${esc(i.name)}</b> <span class="small mut">${esc(i.code || '')}</span> ${chip(QA_KIND[i.kind] || i.kind, i.level === 'bad' ? 'bad' : 'warn')}</div>
+      <div class="qa-b"><div><a href="#/hr/day/${i.day}/${i.emp}"><b>${esc(i.name)}</b></a> <span class="small mut">${esc(i.code || '')}</span> ${chip(QA_KIND[i.kind] || i.kind, i.level === 'bad' ? 'bad' : 'warn')}</div>
         <div>${esc(i.text)}</div>${i.extra?.other_punch ? `<div class="qa-ph sm" data-qaphoto="${i.extra.other_punch}"><span>…</span></div>` : ''}
         ${i.review ? `<div class="small mut">${i.review.status === 'ok' ? 'Looks fine' : 'Note: ' + esc(i.review.note || '')} · ${esc(i.review.by || '')}, ${esc(ago(i.review.at))} <button type="button" class="lnk small" data-act="qaRev" data-key="${esc(i.key)}" data-st="clear">Undo</button></div>`
           : `<div class="row qa-btn"><button type="button" class="ghost sm" data-act="qaRev" data-key="${esc(i.key)}" data-st="ok">Looks fine</button><button type="button" class="ghost sm" data-act="qaRev" data-key="${esc(i.key)}" data-st="note">Note / incident</button></div>`}</div></div>`;
   setTimeout(qaPhotos, 50);
   return `${hrTabs('act')}<div class="row hr-cut"><a class="btn ghost" href="#/hr/act/${prev.end}">‹</a><div><b>${cutoffName(c)}</b><div class="small mut">${open.length} to look at · ${seen.length} reviewed</div></div><a class="btn ghost" href="#/hr/act/${next.start}">›</a>
       <select data-qakind="${c.end}"><option value="">All kinds (${L.length})</option>${kinds.map(k => opt(k, `${QA_KIND[k] || k} (${L.filter(i => i.kind === k).length})`, k === kindF)).join('')}</select></div>
-    <p class="small mut">Things on the time clock worth a second look. Check each one and mark it <b>Looks fine</b>, or write a note for an incident report. HR gets a poke at 9 AM when there are new ones.</p>
+    <p class="small mut">Things on the time clock worth a second look: mark each <b>Looks fine</b> or write a note. Tap a name to see that person's whole day. Overtime is decided in To approve, and missing time-outs are fixed from Cut-off.</p>
     ${open.length ? Object.entries(byDay).map(([d, l]) => `<section class="card"><h2>${esc(fmtD(d))}</h2>${l.map(card).join('')}</section>`).join('') : '<div class="card mut">Nothing new to look at.</div>'}
     ${seen.length ? `<details class="card"><summary><b>Reviewed (${seen.length})</b></summary>${seen.map(card).join('')}</details>` : ''}`;
 }
@@ -6675,6 +6713,7 @@ routes.hr = async arg => {
   if (tab === 'ot') return hrOtPage(a1);
   if (tab === 'oot') return hrOotPage(a1);
   if (tab === 'act') return hrActPage(a1, a2);
+  if (tab === 'day') return hrDayPage(a1, a2);
   if (tab === 'sc') return hrScPage(a1);
   if (tab === 'ded') return hrDedPage(a1);
   if (tab === 'settings') return hrSettingsPage();

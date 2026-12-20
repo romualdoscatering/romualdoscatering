@@ -186,7 +186,10 @@ function renderPad() {
     p.innerHTML += `<div class="cam"><video id="camv" muted playsinline autoplay></video><div><b>${esc(t('camTitle'))}</b><div id="camnote" class="camnote"></div></div></div>`;
     startCam();
     // one big button for the punch that makes sense next; break and lunch smaller underneath
-    const main = K.offline ? null : ['IN', 'BRK_IN', 'LUNCH_IN', 'OUT'].find(a => acts.includes(a));
+    // just timed out (last 6 hours): no big Time In, so a second tap doesn't start a new shift by mistake
+    const lastP = (i?.punches || []).slice(-1)[0], justOut = lastP && lastP.kind === 'out' && Date.now() - new Date(lastP.at) < 6 * 36e5;
+    const main = K.offline || justOut ? null : ['IN', 'BRK_IN', 'LUNCH_IN', 'OUT'].find(a => acts.includes(a));
+    if (justOut) p.innerHTML += `<div class="msg ok">${esc(t('doneToday'))}</div>`;
     const ordered = main ? [main, ...acts.filter(a => a !== main)] : acts;
     const missed = (i?.missed || []).map(d => niceDate(d));
     if (missed.length) p.innerHTML += `<div class="msg bad missed">${esc(t(missed.length > 1 ? 'missedMany' : 'missed', { d: missed.join(', ') }))}</div>`;
