@@ -2150,3 +2150,8 @@ html.night .poke.urgent.done{background:var(--card)!important;border-color:var(-
 .dr-tl{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
 .dr-p{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px}.dr-p .qa-ph{width:84px;height:84px;flex:0 0 84px}
 .hr-day td{vertical-align:top}
+
+/* Facebook / Instagram conversation on an inquiry */
+.sx{display:flex;flex-direction:column;gap:8px;max-height:460px;overflow:auto;padding:4px}
+.sx-m{max-width:80%;display:flex;flex-direction:column;gap:2px}.sx-m>div{padding:9px 12px;border-radius:14px;background:#f1ede2;white-space:pre-wrap}
+.sx-m.out{align-self:flex-end;text-align:right}.sx-m.out>div{background:#dfe6f3}.sx-m span{font-size:11.5px;color:#5b6274}.sx-m img{display:block;max-width:220px;border-radius:10px;margin-top:6px}

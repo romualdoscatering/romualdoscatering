@@ -2983,7 +2983,7 @@ const BK_KIND = { package: 'Package', custom: 'Custom menu', tray: 'Food trays',
 const COURSE_OF = { soup: 'Soup', appetizer: 'Appetizer', chicken: 'Chicken', pork: 'Pork', beef: 'Beef', fish: 'Fish / seafood', veg: 'Vegetables', pasta: 'Pasta / noodles', dessert: 'Dessert', drinks: 'Drinks', rice: 'Rice' };
 routes['c/inquiries'] = async arg => {
   const tab = arg || 'open';
-  const rows = await db.select('bookings', { cols: 'id,ref,website_ref,kind,status,received_at,client_name,phone,event_date,pax,event_type,event_id', order: [['received_at', false]], limit: 300 });
+  const rows = await db.select('bookings', { cols: 'id,ref,website_ref,kind,status,received_at,client_name,phone,event_date,pax,event_type,event_id,source,payload->>last_in_at,payload->>last_out_at,payload->>last_text', order: [['received_at', false]], limit: 300 });
   const groups = { open: ['new', 'contacted', 'quoted'], won: ['won'], closed: ['lost', 'spam'], all: null };
   const isOpen = r => groups.open.includes(r.status), past = r => isOpen(r) && r.event_date && r.event_date < today();
   const list = rows.filter(r => (!groups[tab] || groups[tab].includes(r.status)) && !(tab === 'open' && past(r)));
@@ -2997,7 +2997,9 @@ routes['c/inquiries'] = async arg => {
   const pct = x => x.w + x.l ? Math.round(100 * x.w / (x.w + x.l)) + '%' : '–';
   const waited = r => { const h = Math.floor((Date.now() - new Date(r.received_at)) / 36e5); return h < 1 ? 'just now' : h < 48 ? `waiting ${h} h` : `waiting ${Math.floor(h / 24)} days`; };
   const item = (b, btns) => `${btns ? '<div class="bk-past">' : ''}<a class="li" href="#/c/inquiry/${b.id}"><div class="li-date"><b>${b.event_date ? esc(fmtD(b.event_date).split(',')[0]) : '—'}</b><span>${b.event_date ? esc(fmtD(b.event_date).split(',').slice(1).join(',')) : 'no date'}</span></div>
-      <div class="li-main"><b>${esc(b.client_name || 'No name')}${b.event_type ? ' · ' + esc(b.event_type) : ''}</b><span class="mut small">${esc(BK_KIND[b.kind] || 'Inquiry')}${b.pax ? ' · ' + b.pax + ' guests' : ''} · received ${esc(fmtT(b.received_at))}${b.event_id ? ' · event made' : ''}</span>
+      <div class="li-main"><b>${esc(b.client_name || 'No name')}${b.event_type ? ' · ' + esc(b.event_type) : ''}</b><span class="mut small">${b.source === 'facebook' ? 'Facebook message' : b.source === 'instagram' ? 'Instagram message' : esc(BK_KIND[b.kind] || 'Inquiry')}${b.pax ? ' · ' + b.pax + ' guests' : ''} · received ${esc(fmtT(b.received_at))}${b.event_id ? ' · event made' : ''}</span>
+      ${b.last_text && b.source !== 'website' ? `<span class="small">“${esc(String(b.last_text).slice(0, 90))}”</span>` : ''}
+      ${b.status !== 'new' && ['contacted', 'quoted'].includes(b.status) && b.last_in_at && b.last_in_at > (b.last_out_at || '') ? `<span class="bk-wait late">Customer wrote again · no reply yet</span>` : ''}
       ${b.status === 'new' ? `<span class="bk-wait${Date.now() - new Date(b.received_at) > 6 * 36e5 ? ' late' : ''}">No reply yet · ${waited(b)}</span>` : ''}</div>
       ${chip(BK_STATUS[b.status], BK_TONE[b.status])}</a>
       ${btns ? `<div class="bk-btns"><button type="button" class="sm pri" data-act="bkSet" data-id="${b.id}" data-st="won">We got it</button><button type="button" class="sm ghost" data-act="bkSet" data-id="${b.id}" data-st="lost">Lost</button></div></div>` : ''}`;
@@ -3020,8 +3022,12 @@ routes['c/inquiry'] = async id => {
   let G = null;
   if (eventAdmin() && b.quote && canPrice() && pl.kind !== 'tray' && items.length) { G = await priceFloor(items, b.quote.pax || ev.pax).catch(() => null); (S.qGuard ||= {})[b.id] = G ? { floor: G.floor, ph: quotePerHead(b.quote), n: G.priced.length } : null; }
   const plan = pl.kind === 'package' ? `${esc(pl.packageName || 'Package')}${canBill() && num(pl.pricePerHead) ? ` · ${peso(pl.pricePerHead)} per head` : ''}` : esc(BK_KIND[pl.kind] || pl.kind || '');
+  const social = p.platform ? await db.rpc('social_thread', { p_booking: b.id }).catch(() => []) : null;
   return `<div class="row"><a href="#/c/inquiries" class="back">‹ Inquiries</a></div>
   <div class="row"><h1>${esc(b.client_name || 'Inquiry')}</h1>${chip(BK_STATUS[b.status], BK_TONE[b.status])}</div>
+  ${social ? `<section class="card"><div class="row"><h2>Conversation on ${p.platform === 'instagram' ? 'Instagram' : 'Facebook'}</h2><span class="sp"></span><a class="btn pri sm" href="https://business.facebook.com/latest/inbox/all" target="_blank" rel="noopener">Reply in Business Suite</a></div>
+    <div class="sx">${social.map(m => `<div class="sx-m ${m.dir}"><div>${esc(m.text || '')}${(m.att || []).length && m.text && !/^\[/.test(m.text) ? `<div class="small mut">[${(m.att || []).map(x => x.type === 'image' ? 'photo' : x.type).join(', ')} sent: open Business Suite to see it]</div>` : ''}</div><span>${m.dir === 'out' ? 'Romualdo’s · ' : ''}${esc(fmtT(m.at))}</span></div>`).join('') || '<p class="mut">No messages yet.</p>'}</div>
+    <p class="small mut">Reply from Meta Business Suite; replies show here and set the inquiry to Contacted. Photos and long numbers (card, account, ID) are not copied here. Once you know the date and guests, create the event from this inquiry.</p></section>` : ''}
   <p class="lede">${esc(b.ref)}${b.website_ref ? ' · website ref ' + esc(b.website_ref) : ''} · received ${esc(fmtT(b.received_at))}</p>
   <section class="card"><h2>Customer and event</h2><table class="kv"><tbody>
    ${row('Event / date', esc([ev.type, ev.date ? fmtD(ev.date) : '', ev.time ? fmtClock(ev.time) : ''].filter(Boolean).join(' · ')))}${row('Venue', esc(ev.venue || ''))}${row('Guests', ev.pax ? esc(ev.pax) : '')}
