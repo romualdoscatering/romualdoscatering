@@ -821,11 +821,10 @@ routes['c/event'] = async id => {
     db.select('event_costing', { eq: { event_id: id } }).then(r => r[0]),
     db.select('event_extra_needs', { eq: { event_id: id } }),
   ]);
-  const check = await db.select('event_checks', { eq: { event_id: id } }).then(r => r[0]).catch(() => null);
-  const xfers = await db.select('kitchen_moves', { eq: { event_id: id }, order: [['count_date']] }).catch(() => []);
-  ev.contract_price = (await contractOf([ev.id]))[ev.id] ?? null;
+  const [check, xfers, cp, names] = await Promise.all([db.select('event_checks', { eq: { event_id: id } }).then(r => r[0]).catch(() => null),
+    db.select('kitchen_moves', { eq: { event_id: id }, order: [['count_date']] }).catch(() => []), contractOf([ev.id]), namesOf([ev.updated_by, ev.created_by])]);
+  ev.contract_price = cp[ev.id] ?? null;
   const B = await billBundle(ev, client);
-  const names = await namesOf([ev.updated_by, ev.created_by]);
   watchEvent(ev, names);
   const recipeState = {}; const dishIds = [...new Set(menu.map(m => m.dish_id).filter(Boolean))];
   if (dishIds.length) (await db.select('recipes', { cols: 'dish_id,status', in: { dish_id: dishIds } })).forEach(r => recipeState[r.dish_id] = r.status);

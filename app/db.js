@@ -17,6 +17,15 @@ function withDevice(init = {}) {
   const k = deviceKey(); if (!k) return init;
   const h = new Headers(init.headers || {}); h.set('x-pos-device', k); return { ...init, headers: h };
 }
+// Login lock kept inside this tab only. The library's default lock is shared by every open tab, and a
+// background tab (slowed down by the browser) can hold it for a minute, making every page wait.
+const tabLocks = {};
+async function tabLock(name, _timeout, fn) {
+  const prev = tabLocks[name] || Promise.resolve(); let done; const mine = new Promise(r => done = r);
+  tabLocks[name] = prev.then(() => mine);
+  await Promise.race([prev, new Promise(r => setTimeout(r, 5000))]);
+  try { return await fn(); } finally { done(); }
+}
 async function supa() {
   if (!sb) {
     const { createClient } = await import(SUPA_JS);
@@ -25,7 +34,7 @@ async function supa() {
       if (!localStorage.getItem('rom-staff-auth') && localStorage.getItem(old)) localStorage.setItem('rom-staff-auth', localStorage.getItem(old)); } catch (e) {}
     // Staff stay signed in: the session is kept on the device and renewed in the background
     // until they tap Log out (or the owner switches the account off).
-    sb = createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'rom-staff-auth' },
+    sb = createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'rom-staff-auth', lock: tabLock },
       global: { fetch: (input, init) => fetch(input, withDevice(init)) } });
     sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && signedOutCb) signedOutCb(); });
     // Ask the phone not to clear the app's storage (keeps the login on Android / installed apps)
