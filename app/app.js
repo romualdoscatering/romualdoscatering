@@ -1297,16 +1297,31 @@ ACT.daySum = () => {
   const t = addDays(today(), 1), team = isAdmin() || can('catering', 'event_specialist', 'coordinator', 'manager');
   const box = document.createElement('div'); box.className = 'modal';
   box.innerHTML = `<form class="card sum-card" data-form="none" id="sumForm"><div class="row"><h2>Events summary</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
-    <p class="small mut">Pick the days, tick the events, then print or share them. No prices or client phone numbers.</p>
-    <div class="grid"><label>From<input type="date" name="from" value="${t}"></label><label>To<input type="date" name="to" value="${t}"></label></div>
-    <div class="row wrap" style="gap:6px;margin:4px 0 8px">${[['Today', today(), today()], ['Tomorrow', t, t], ['Next 3 days', t, addDays(t, 2)], ['Next 7 days', today(), addDays(today(), 6)]].map(([l, a, b]) => `<button type="button" class="ghost sm" data-sumq="${a}|${b}">${l}</button>`).join('')}</div>
+    <div class="seg sum-mode"><button type="button" class="on" data-summode="date">By date</button><button type="button" data-summode="client">By client</button></div>
+    <p class="small mut sum-help">Pick the days, tick the events, then print or share them. No prices or client phone numbers.</p>
+    <div class="sum-cl" hidden><label>Client<input name="who" list="sumClients" placeholder="Type a name, e.g. Marivic" autocomplete="off"></label><datalist id="sumClients"></datalist>
+      <label class="inline"><input type="checkbox" name="past" checked> Include past bookings</label><p class="small mut sum-match"></p></div>
+    <div class="sum-dt"><div class="grid"><label>From<input type="date" name="from" value="${t}"></label><label>To<input type="date" name="to" value="${t}"></label></div>
+    <div class="row wrap" style="gap:6px;margin:4px 0 8px">${[['Today', today(), today()], ['Tomorrow', t, t], ['Next 3 days', t, addDays(t, 2)], ['Next 7 days', today(), addDays(today(), 6)]].map(([l, a, b]) => `<button type="button" class="ghost sm" data-sumq="${a}|${b}">${l}</button>`).join('')}</div></div>
     <div class="row" style="align-items:center;margin-top:6px"><b class="small">Events</b><span class="sum-n small mut" style="margin-left:6px"></span><span class="sp"></span><button type="button" class="lnk small" data-sumall="1">Select all</button><button type="button" class="lnk small" data-sumall="0">Clear</button></div>
     <div class="sum-list"><p class="small mut">Loading…</p></div>
     <label class="inline"><input type="checkbox" name="menu" checked> Include menus</label>
     <div class="row end mt" style="flex-wrap:wrap;gap:8px">${navigator.share ? '<button type="button" class="ghost" data-sumgo="share">Share</button>' : ''}<button type="button" class="ghost" data-sumgo="copy">Copy text</button>${team ? '<button type="button" class="ghost" data-sumgo="kitchen">Kitchen sheets</button>' : ''}<button type="button" class="pri" data-sumgo="pic">Print summary</button></div>
     <div class="sum-out"></div></form>`;
   document.body.appendChild(box);
-  const f = box.querySelector('#sumForm'), listEl = box.querySelector('.sum-list'); let rows = [], seq = 0;
+  const f = box.querySelector('#sumForm'), listEl = box.querySelector('.sum-list'); let rows = [], seq = 0, mode = 'date', clients = null, who = '';
+  const norm = x => String(x || '').toLowerCase().replace(/\b(ma'?am|sir|mrs?\.?|ms\.?|atty\.?|dr\.?)\s+/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const loadClient = async () => {
+    const q = norm(f.who.value), my = ++seq; who = '';
+    if (q.length < 3) { listEl.innerHTML = '<p class="small mut">Type at least 3 letters of the client\'s name.</p>'; box.querySelector('.sum-match').textContent = ''; rows = []; return count(); }
+    listEl.innerHTML = '<p class="small mut">Loading…</p>';
+    const hit = (clients || []).filter(c => norm(c.name).includes(q) || (q.includes(norm(c.name)) && norm(c.name).length > 4));
+    box.querySelector('.sum-match').textContent = hit.length ? `Matching: ${[...new Set(hit.map(c => c.name))].join(', ')}` : 'No client with that name.';
+    if (!hit.length) { listEl.innerHTML = ''; rows = []; return count(); }
+    try { const r = await sumClientRows(hit, f.past.checked); if (my !== seq) return; rows = r; who = hit.length === 1 ? hit[0].name : f.who.value.trim(); }
+    catch (e) { listEl.innerHTML = `<p class="small bad-t">${esc(e.message)}</p>`; rows = []; return count(); }
+    renderList(true);
+  };
   const count = () => { const n = box.querySelectorAll('.sum-ck:checked').length; box.querySelector('.sum-n').textContent = rows.length ? `${n} of ${rows.length} selected` : ''; };
   const load = async () => {
     const from = f.from.value, to = f.to.value || from, my = ++seq;
@@ -1314,30 +1329,54 @@ ACT.daySum = () => {
     listEl.innerHTML = '<p class="small mut">Loading…</p>';
     try { const r = await db.rpc('events_board', { p_from: from, p_to: to }); if (my !== seq) return; rows = r; }
     catch (e) { listEl.innerHTML = `<p class="small bad-t">${esc(e.message)}</p>`; rows = []; return count(); }
-    listEl.innerHTML = rows.length ? sumGroups(rows).map(([d, l]) => `${from !== to ? `<div class="sum-day">${esc(fmtD(d))}</div>` : ''}${l.map(e => `<label class="sum-row"><input type="checkbox" class="sum-ck" value="${e.id}" checked><span><b>${esc(e.client)}</b>${SUM_TENT.includes(e.status) ? ' <span class="sum-tent">Tentative</span>' : ''}<small>${esc(sumKind(e))}${e.pax ? ' · ' + e.pax + ' pax' : ''} · ${esc(e.kind === 'buffet' || e.kind === 'tasting' ? (e.serve_time ? fmtClock(e.serve_time) : 'no time yet') : (e.fulfil || 'Pick-up') + (e.serve_time ? ' ' + fmtClock(e.serve_time) : ''))}${e.venue ? ' · ' + esc(e.venue) : ''}</small></span></label>`).join('')}`).join('')
-      : '<p class="small mut">No events on those days.</p>';
+    renderList(from !== to);
+  };
+  const renderList = multi => {
+    listEl.innerHTML = rows.length ? sumGroups(rows).map(([d, l]) => `${multi ? `<div class="sum-day">${d < today() ? '<span class="sum-tent">Past</span> ' : ''}${esc(fmtD(d))}</div>` : ''}${l.map(e => `<label class="sum-row"><input type="checkbox" class="sum-ck" value="${e.id}" checked><span><b>${esc(e.client)}</b>${SUM_TENT.includes(e.status) ? ' <span class="sum-tent">Tentative</span>' : ''}<small>${esc(sumKind(e))}${e.pax ? ' · ' + e.pax + ' pax' : ''} · ${esc(e.kind === 'buffet' || e.kind === 'tasting' ? (e.serve_time ? fmtClock(e.serve_time) : 'no time yet') : (e.fulfil || 'Pick-up') + (e.serve_time ? ' ' + fmtClock(e.serve_time) : ''))}${e.venue ? ' · ' + esc(e.venue) : ''}</small></span></label>`).join('')}`).join('')
+      : `<p class="small mut">${mode === 'client' ? 'No bookings for this client.' : 'No events on those days.'}</p>`;
     count();
   };
+  let wt; f.who.addEventListener('input', () => { clearTimeout(wt); wt = setTimeout(loadClient, 350); }); f.past.addEventListener('change', loadClient);
   f.from.addEventListener('change', () => { if (f.to.value < f.from.value) f.to.value = f.from.value; load(); }); f.to.addEventListener('change', load);
   listEl.addEventListener('change', count);
   load();
   box.addEventListener('click', async ev => {
     if (ev.target.closest('[data-close]') || ev.target === box) return box.remove();
+    const md = ev.target.closest('[data-summode]');
+    if (md) { mode = md.dataset.summode; box.querySelectorAll('[data-summode]').forEach(b => b.classList.toggle('on', b === md));
+      box.querySelector('.sum-cl').hidden = mode !== 'client'; box.querySelector('.sum-dt').hidden = mode === 'client';
+      box.querySelector('.sum-help').textContent = mode === 'client' ? 'All bookings of one client, past and coming. Tick the ones to include. No prices or phone numbers.' : 'Pick the days, tick the events, then print or share them. No prices or client phone numbers.';
+      if (mode === 'client') { if (!clients) { clients = await db.select('clients', { cols: 'id,name', order: [['name']] }).catch(() => []); box.querySelector('#sumClients').innerHTML = [...new Set(clients.map(c => c.name))].map(n => `<option value="${esc(n)}">`).join(''); } f.who.focus(); return loadClient(); }
+      return load(); }
     const q = ev.target.closest('[data-sumq]'); if (q) { [f.from.value, f.to.value] = q.dataset.sumq.split('|'); return load(); }
     const all = ev.target.closest('[data-sumall]'); if (all) { box.querySelectorAll('.sum-ck').forEach(c => c.checked = all.dataset.sumall === '1'); return count(); }
     const go = ev.target.closest('[data-sumgo]'); if (!go) return;
     const ids = new Set([...box.querySelectorAll('.sum-ck:checked')].map(c => c.value)), pick = rows.filter(e => ids.has(e.id));
     if (!pick.length) return toast('Tick at least one event.', true);
     const from = pick[0].event_date, to = pick[pick.length - 1].event_date, kind = go.dataset.sumgo;
-    if (kind === 'kitchen') return kitchenOpen(`Kitchen sheets - ${from}${to !== from ? ' to ' + to : ''}`, pick.map(e => e.id)).catch(e => toast(e.message, true));
+    if (kind === 'kitchen') return kitchenOpen(`Kitchen sheets - ${mode === 'client' && who ? who + ' - ' : ''}${from}${to !== from ? ' to ' + to : ''}`, pick.map(e => e.id)).catch(e => toast(e.message, true));
     if (kind === 'pic') { const w = window.open('', '_blank'); if (!w) return toast('The browser blocked the window. Allow pop-ups for romualdos.ph and try again.', true);
-      try { await loadLogo(); w.document.open(); w.document.write(sumDoc(pick, from, to, f.menu.checked)); w.document.close(); } catch (e) { w.close(); toast(e.message, true); } return; }
-    const txt = sumText(pick, from, to, f.menu.checked);
+      try { await loadLogo(); w.document.open(); w.document.write(sumDoc(pick, from, to, f.menu.checked, mode === 'client' ? who : '')); w.document.close(); } catch (e) { w.close(); toast(e.message, true); } return; }
+    const txt = sumText(pick, from, to, f.menu.checked, mode === 'client' ? who : '');
     if (kind === 'share') { try { await navigator.share({ text: txt }); } catch (e) { if (e.name !== 'AbortError') toast(e.message, true); } return; }
     try { await navigator.clipboard.writeText(txt); toast('Copied. Paste it in the group chat.'); }
     catch (e) { box.querySelector('.sum-out').innerHTML = `<p class="small mut">Copy this:</p><textarea rows="12" style="width:100%">${esc(txt)}</textarea>`; box.querySelector('.sum-out textarea').select(); }
   });
 };
+// All bookings of one client (any dates), in the same shape as the events board
+async function sumClientRows(hit, past) {
+  const nm = Object.fromEntries(hit.map(c => [c.id, c.name]));
+  const evs = (await db.select('events', { cols: 'id,ref,title,client_id,event_type,kind,event_date,serve_time,venue,pax,status,sheet', in: { client_id: hit.map(c => c.id) }, order: [['event_date']] }))
+    .filter(e => e.status !== 'cancelled' && (past || e.event_date >= today())).sort((a, b) => (a.event_date + (a.serve_time || '99')).localeCompare(b.event_date + (b.serve_time || '99')));
+  if (!evs.length) return [];
+  const menu = await db.select('event_menu', { in: { event_id: evs.map(e => e.id) }, order: [['sort'], ['course']] });
+  const dIds = [...new Set(menu.map(m => m.dish_id).filter(Boolean))], pIds = [...new Set(menu.map(m => m.pack_id).filter(Boolean))];
+  const [ds, ps] = await Promise.all([dIds.length ? db.select('dishes', { cols: 'id,name', in: { id: dIds } }) : [], pIds.length ? db.select('pack_sets', { cols: 'id,name', in: { id: pIds } }).catch(() => []) : []]);
+  const dn = Object.fromEntries(ds.map(d => [d.id, d.name])), pn = Object.fromEntries(ps.map(d => [d.id, d.name]));
+  return evs.map(e => { const sh = e.sheet || {}; return { id: e.id, ref: e.ref, title: e.title, client: nm[e.client_id] || sh.client || e.title, event_type: e.event_type, kind: e.kind, event_date: e.event_date,
+    serve_time: e.serve_time, venue: e.venue, pax: e.pax, status: e.status, fulfil: sh.fulfil, call: sh.call, pkg: sh.pkg, allergy: sh.allergy, special: sh.special,
+    menu: menu.filter(m => m.event_id === e.id).map(m => ({ course: m.course, name: m.custom_name || dn[m.dish_id] || pn[m.pack_id] || '', qty: m.qty, servings: m.servings, note: m.note })) }; });
+}
 function sumGroups(rows) { const days = {}; rows.forEach(e => (days[e.event_date] ||= []).push(e)); return Object.entries(days).sort(([a], [b]) => a.localeCompare(b)); }
 const sumKind = e => e.kind === 'trays' ? 'Food trays' : e.kind === 'packs' ? 'Food packs' : e.kind === 'tasting' ? 'Food tasting' : 'Catering';
 const sumWhen = e => e.kind === 'tasting' ? (e.serve_time ? 'Tasting at ' + fmtClock(e.serve_time) : 'No tasting time yet') : e.kind === 'buffet' ? (e.serve_time ? 'Serving ' + fmtClock(e.serve_time) : 'No serving time yet') : [(e.fulfil || 'Pick-up'), e.serve_time ? 'ready by ' + fmtClock(e.serve_time) : 'no time yet'].join(', ');
@@ -1347,10 +1386,10 @@ function sumCourses(e) {
   const ix = c => { const i = COURSES.findIndex(x => x.toLowerCase() === String(c).toLowerCase()); return i < 0 ? 98 : i; };
   return Object.entries(by).sort(([a], [b]) => ix(a) - ix(b));
 }
-function sumText(rows, from, to, withMenu) {
-  const out = [from === to ? `EVENTS FOR ${fmtLong(from).toUpperCase()}` : `EVENTS ${fmtD(from).toUpperCase()} TO ${fmtD(to).toUpperCase()}`, `${rows.length} booking${rows.length > 1 ? 's' : ''}`];
+function sumText(rows, from, to, withMenu, who) {
+  const out = [who ? `EVENTS FOR ${who.toUpperCase()}${from === to ? ' · ' + fmtLong(from).toUpperCase() : ` · ${fmtD(from).toUpperCase()} TO ${fmtD(to).toUpperCase()}`}` : from === to ? `EVENTS FOR ${fmtLong(from).toUpperCase()}` : `EVENTS ${fmtD(from).toUpperCase()} TO ${fmtD(to).toUpperCase()}`, `${rows.length} booking${rows.length > 1 ? 's' : ''}`];
   sumGroups(rows).forEach(([d, list]) => {
-    if (from !== to) out.push('', `== ${fmtLong(d)} ==`);
+    if (from !== to || who) out.push('', `== ${fmtLong(d)}${who && d < today() ? ' (past)' : ''} ==`);
     list.forEach((e, i) => {
       out.push('', `${i + 1}. ${sumKind(e)}: ${e.client}${e.event_type ? ' - ' + e.event_type : ''} (${e.ref})`);
       out.push(`${SUM_ST[e.status] || EVENT_STATUS[e.status]}${e.pax ? ' · ' + e.pax + ' pax' : ''} · ${sumWhen(e)}${e.call && e.kind === 'buffet' ? ' · Call time ' + fmtClock(e.call) : ''}`);
@@ -1365,9 +1404,9 @@ function sumText(rows, from, to, withMenu) {
   out.push('', 'Details and kitchen sheets: romualdos.ph/app');
   return out.join('\n');
 }
-function sumDoc(rows, from, to, withMenu) {
+function sumDoc(rows, from, to, withMenu, who) {
   const logo = S.logoData || new URL('../assets/logo.png', location.href).href;
-  const title = from === to ? fmtLong(from) : `${fmtD(from)} to ${fmtD(to)}`;
+  const span = from === to ? fmtLong(from) : `${fmtD(from)} to ${fmtD(to)}`, title = who || span;
   const card = (e, i) => `<div class="ev${SUM_TENT.includes(e.status) ? ' tent' : ''}"><div class="eh"><span class="no">${i + 1}</span><div><div class="k">${esc(sumKind(e))}${e.event_type ? ' · ' + esc(e.event_type) : ''}</div><div class="c">${esc(e.client)}</div></div><span class="st">${SUM_TENT.includes(e.status) ? 'Tentative' : esc(EVENT_STATUS[e.status] || '')}</span></div>
     <div class="facts">${e.pax ? `<span><b>${e.pax}</b> pax</span>` : ''}<span>${esc(sumWhen(e))}</span>${e.call && e.kind === 'buffet' ? `<span>Call time ${esc(fmtClock(e.call))}</span>` : ''}${e.venue ? `<span>${esc(e.venue)}</span>` : ''}</div>
     ${withMenu ? ((e.menu || []).length ? `<div class="menu">${sumCourses(e).map(([c, l]) => `<div><i>${esc(c)}</i><span>${l.map(m => esc(m.name) + esc(sumQty(e, m)) + (m.note ? ` <em>(${esc(m.note)})</em>` : '')).join(', ')}</span></div>`).join('')}</div>` : '<div class="menu none">Menu not encoded yet</div>') : ''}
@@ -1397,8 +1436,8 @@ footer{text-align:center;font-size:10.5px;color:#4A5265;border-top:1px solid #9C
 @media print{body{background:#fff}.bar,.hint{display:none}.sheet{box-shadow:none;margin:0;width:auto;min-height:0!important;padding:0}.ev{break-inside:avoid;page-break-inside:avoid}h2{break-after:avoid;page-break-after:avoid}footer{break-inside:avoid}@page{size:A4;margin:10mm 11mm 11mm}}</style></head><body>
 <div class="bar"><button onclick="window.print()">Save as PDF / Print</button><button class="alt" onclick="window.close()">Close</button></div>
 <p class="hint">A4 page. Use Save as PDF / Print, or pinch to zoom and take a screenshot for the group chat.</p>
-<div class="sheet"><header><img src="${logo}" alt="Romualdo's"><div><div class="tag">Events summary · Internal</div><h1>${esc(title)}</h1><div class="cnt">${rows.length} booking${rows.length > 1 ? 's' : ''}</div></div></header>
-${sumGroups(rows).map(([d, list]) => `${from !== to ? `<h2>${esc(fmtLong(d))}</h2>` : ''}<div class="evs${list.length < 2 ? ' one' : ''}">${list.map(card).join('')}</div>`).join('')}
+<div class="sheet"><header><img src="${logo}" alt="Romualdo's"><div><div class="tag">${who ? 'Client summary' : 'Events summary'} · Internal</div><h1>${esc(title)}</h1><div class="cnt">${rows.length} booking${rows.length > 1 ? 's' : ''}${who ? ' · ' + esc(span) : ''}</div></div></header>
+${sumGroups(rows).map(([d, list]) => `${from !== to || who ? `<h2>${esc(fmtLong(d))}${who && d < today() ? ' <small>past</small>' : ''}</h2>` : ''}<div class="evs${list.length < 2 ? ' one' : ''}">${list.map((e, i) => card(e, who ? rows.indexOf(e) : i)).join('')}</div>`).join('')}
 <footer>Details and kitchen sheets in the staff app · romualdos.ph/app</footer></div>
 <script>/* One page when it nearly fits (shrink up to 15%); longer summaries run over several full-width pages */
 function fit(pr){var p=document.querySelector('.sheet');p.style.zoom=1;p.style.width='';var L=p.offsetWidth*(pr?257/188:257/210),h=p.scrollHeight;var z=h>L&&h<L*1.18?Math.max(.85,L/h):1;p.style.zoom=z;if(pr&&z<1)p.style.width=(100/z)+'%';
