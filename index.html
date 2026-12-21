@@ -755,6 +755,16 @@ footer{background:var(--wine);color:#F3E7D3;border-top:4px solid var(--gold)}foo
 .nexth{margin:18px 0 6px;text-align:left}.nextsteps{text-align:left;margin:0 0 12px;padding-left:22px;line-height:1.5}.nextsteps li{margin:4px 0}
 .dupnote{background:#fff4dc;border:1px solid #e8c77e;border-radius:10px;padding:10px 12px;text-align:left}
 @media(max-width:520px){.sentsum{grid-template-columns:1fr}}
+/* Corporate band: keep the moving photo inside its half; early booking promo */
+.pf-corp>*,.home-hero>*,.corp-hero>*,.pf-two>*,.pf-cap>*,.cf-grid>*{min-width:0}
+.pf-corp .ph{overflow:hidden;position:relative}.pf-corp .tx{position:relative;z-index:1;background:var(--navy)}
+.eb-promo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);background:var(--navy);color:#fff;border-radius:18px;overflow:hidden;margin:6px 0 28px;text-decoration:none;box-shadow:0 18px 40px -24px rgba(26,44,84,.6)}
+.eb-promo img{width:100%;height:100%;min-height:220px;object-fit:cover;display:block}
+.eb-promo .tx{padding:26px 28px;display:flex;flex-direction:column;gap:10px;justify-content:center}
+.eb-promo .k{align-self:flex-start;background:#e3c27a;color:var(--navy);border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.eb-promo h2{color:#fff;margin:0;font-size:26px;line-height:1.2}.eb-promo p{color:#D9DDEA;margin:0}.eb-promo .btn{align-self:flex-start}
+.eb-promo:hover h2{text-decoration:underline;text-decoration-color:#e3c27a}
+@media (max-width:760px){.eb-promo{grid-template-columns:1fr}.eb-promo img{min-height:180px;max-height:220px}.eb-promo .tx{padding:20px}.eb-promo h2{font-size:22px}}
 </style>
 </head>
 <body>
@@ -1857,6 +1867,12 @@ function bindMotion(v){
   addEventListener("scroll",onScroll,{passive:true});addEventListener("resize",onScroll);frame();
   MO.cleanup=()=>{removeEventListener("scroll",onScroll);removeEventListener("resize",onScroll);io.disconnect();if(raf)cancelAnimationFrame(raf)};
 }
+// Early booking 2027 promo on the home page (hides itself from Feb 1, 2027)
+function ebPromo(){
+  const end=Date.parse("2027-02-01T00:00:00+08:00"),left=Math.ceil((end-Date.now())/864e5);
+  if(left<=0)return "";
+  return `<a class="eb-promo" href="/book-2027/"><img src="/assets/book-2027/kare-kare.jpg" alt="Romualdo's Kare-Kare" loading="lazy"><div class="tx"><span class="k">Early booking · ${left} day${left>1?"s":""} left</span><h2>Book your 2027 event by January 31 and keep 2026 prices</h2><p>For events from January to June 2027. Free tray of our Kare-Kare for 50 guests and up. Hold your date with PHP 5,000.</p><span class="btn gold">See the offer →</span></div></a>`;
+}
 function viewHome(){
   const a=state.about;
   const pics=state.gallery.slice(0,4);
@@ -1869,6 +1885,7 @@ function viewHome(){
     </div>
     <div class="home-photo">${a.homePhoto?imgTag(a.homePhoto,1400,"",a.homePhotoAlt):""}</div>
   </section>
+  ${ebPromo()}
   ${viewFilm()}
   ${a.homeHighlights.length?`<ul class="home-highlights">${a.homeHighlights.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
   ${viewSigBand()}
