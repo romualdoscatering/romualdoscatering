@@ -16,48 +16,96 @@ nav{display:flex;flex-wrap:wrap;gap:4px;margin-left:auto}nav a{padding:6px 10px;
 footer{font-size:13.5px;color:#5B6478;padding:20px 0 34px}footer a{color:#294074}.crumbs{font-size:13px;color:#5B6478;margin-bottom:8px}.crumbs a{color:#5B6478}</style>
 
 <style>
-.eb-hero{background:linear-gradient(135deg,#1c2a44,#2a3b5c);color:#fff;border-radius:18px;padding:28px 24px;margin:0 0 18px}
-.eb-hero .k{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#e3c27a;font-weight:700;margin:0 0 8px}
-.eb-hero h1{color:#fff;margin:0 0 10px;font-size:clamp(26px,5vw,38px);line-height:1.15}
-.eb-hero p{color:#dfe5f1;margin:0 0 16px;font-size:16px}
-.eb-cta{display:flex;gap:10px;flex-wrap:wrap}.eb-cta a{display:inline-block;padding:12px 18px;border-radius:999px;font-weight:700;text-decoration:none}
-.eb-cta .a{background:#e3c27a;color:#1c2a44}.eb-cta .b{border:1.5px solid #ffffff80;color:#fff}
-.eb-get{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:0 0 18px}
-.eb-get div{background:#fff;border:1px solid #e6dfcf;border-radius:14px;padding:16px}.eb-get b{display:block;font-size:17px;color:#1c2a44;margin:0 0 4px}.eb-get span{color:#5b6170;font-size:14.5px}
-.eb-steps{counter-reset:s;list-style:none;padding:0;margin:0 0 6px}.eb-steps li{counter-increment:s;position:relative;padding:0 0 12px 44px}
-.eb-steps li:before{content:counter(s);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:#1c2a44;color:#fff;display:grid;place-items:center;font-weight:700}
-.eb-dates{width:100%;border-collapse:collapse;font-size:15px}.eb-dates td{padding:9px 6px;border-top:1px solid #eee6d6;vertical-align:top}.eb-dates td:first-child{font-weight:700;color:#1c2a44;white-space:nowrap;width:30%}
+.eb-hero{position:relative;overflow:hidden;color:#fff;border-radius:0 0 28px 28px;margin:0 -20px 26px;min-height:560px;display:flex;align-items:flex-end}
+.eb-hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.06);animation:ebzoom 18s ease-out forwards}
+.eb-hero:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(17,26,44,.25) 0%,rgba(17,26,44,.55) 40%,rgba(17,26,44,.94) 100%)}
+.eb-hin{position:relative;z-index:1;padding:110px 28px 34px;max-width:760px}
+.eb-k{display:inline-flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#1c2a44;background:#e3c27a;font-weight:700;border-radius:999px;padding:6px 14px;margin:0 0 16px}
+.eb-k i{width:8px;height:8px;border-radius:50%;background:#a3241b;animation:ebdot 1.4s ease-in-out infinite}
+.eb-hero h1{color:#fff;margin:0 0 12px;font-size:clamp(32px,6.4vw,58px);line-height:1.08;text-wrap:balance}
+.eb-hero h1 em{font-style:normal;color:#e3c27a}
+.eb-hero p.l{color:#e6ebf5;margin:0 0 20px;font-size:17px;max-width:560px}
+.eb-cd{display:flex;gap:10px;margin:0 0 22px}
+.eb-cd div{background:rgba(255,255,255,.1);border:1px solid rgba(227,194,122,.45);border-radius:14px;padding:10px 0;min-width:72px;text-align:center;backdrop-filter:blur(4px)}
+.eb-cd b{display:block;font-size:28px;line-height:1;color:#fff;font-variant-numeric:tabular-nums}.eb-cd span{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#e3c27a}
+.eb-cta{display:flex;gap:10px;flex-wrap:wrap}.eb-cta a{display:inline-block;padding:13px 20px;border-radius:999px;font-weight:700;text-decoration:none;transition:transform .15s}
+.eb-cta a:hover{transform:translateY(-2px)}
+.eb-cta .a{background:#e3c27a;color:#1c2a44;animation:ebpulse 2.4s ease-out infinite}
+.eb-cta .b{border:1.5px solid rgba(255,255,255,.6);color:#fff;background:rgba(255,255,255,.06)}
+.eb-sec{margin:0 0 30px}.eb-sec>h2{font-size:clamp(24px,4vw,32px);margin:0 0 6px;color:#1c2a44}.eb-sec>p.s{margin:0 0 16px;color:#5b6170}
+.eb-get{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}
+.eb-get article{background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 10px 30px rgba(28,42,68,.1);transition:transform .2s,box-shadow .2s}
+.eb-get article:hover{transform:translateY(-4px);box-shadow:0 16px 40px rgba(28,42,68,.16)}
+.eb-get img{width:100%;height:170px;object-fit:cover;display:block}
+.eb-get article>div{padding:16px 18px 18px}.eb-get small{display:block;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#a36a10;font-weight:700;margin:0 0 4px}
+.eb-get b{display:block;font-size:18px;color:#1c2a44;margin:0 0 4px;font-family:"Libre Baskerville",Georgia,serif}.eb-get span{color:#5b6170;font-size:14.5px}
+.eb-strip{overflow:hidden;margin:0 -20px 30px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+.eb-strip>div{display:flex;gap:12px;width:max-content;animation:ebscroll 50s linear infinite}
+.eb-strip img{height:180px;width:260px;object-fit:cover;border-radius:16px;display:block}
+.eb-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;list-style:none;padding:0;margin:0;counter-reset:s}
+.eb-steps li{counter-increment:s;background:#1c2a44;color:#e6ebf5;border-radius:18px;padding:20px 18px;position:relative;overflow:hidden}
+.eb-steps li:before{content:counter(s);display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#e3c27a;color:#1c2a44;font-weight:800;font-size:17px;margin:0 0 12px}
+.eb-steps li:after{content:counter(s);position:absolute;right:-6px;bottom:-34px;font-size:120px;font-weight:800;color:rgba(255,255,255,.05);font-family:"Libre Baskerville",Georgia,serif}
+.eb-steps b{display:block;color:#fff;font-size:17px;margin:0 0 6px}
+.eb-dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.eb-dates>div{background:#fff;border-radius:16px;padding:14px 16px;display:flex;gap:14px;align-items:flex-start;border:1px solid #eee4cf}
+.eb-dates p{margin:0}.eb-dates em{flex:none;font-style:normal;background:#f6ecd5;color:#8a5a12;border-radius:12px;min-width:54px;text-align:center;padding:7px 6px;font-weight:800;font-size:13px;line-height:1.15;text-transform:uppercase}
+.eb-dates b{display:block;color:#1c2a44}.eb-dates span{font-size:14px;color:#5b6170}
+.eb-team{display:grid;grid-template-columns:1.1fr 1fr;background:#1c2a44;color:#fff;border-radius:22px;overflow:hidden;margin:0 0 30px}
+.eb-team img{width:100%;height:100%;min-height:240px;object-fit:cover;display:block}
+.eb-team>div{padding:26px}.eb-team h2{color:#fff;margin:0 0 8px;font-size:26px}.eb-team p{color:#dfe5f1;margin:0 0 16px}
 .eb-fine{font-size:13.5px;color:#5b6170}.eb-fine li{margin:0 0 4px}
+.eb-bar{position:fixed;left:12px;right:12px;bottom:12px;z-index:50;display:none;align-items:center;justify-content:space-between;gap:10px;background:#1c2a44;color:#fff;border-radius:16px;padding:10px 12px 10px 16px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.eb-bar b{font-size:14px}.eb-bar a{background:#e3c27a;color:#1c2a44;border-radius:999px;padding:10px 16px;font-weight:700;text-decoration:none;white-space:nowrap}
+.js .rv{opacity:0;transform:translateY(24px);transition:opacity .7s ease,transform .7s ease}.js .rv.in{opacity:1;transform:none}
+@keyframes ebzoom{to{transform:scale(1)}}@keyframes ebdot{50%{opacity:.25}}
+@keyframes ebpulse{0%{box-shadow:0 0 0 0 rgba(227,194,122,.65)}70%{box-shadow:0 0 0 14px rgba(227,194,122,0)}100%{box-shadow:0 0 0 0 rgba(227,194,122,0)}}
+@keyframes ebscroll{to{transform:translateX(-50%)}}
+@media (max-width:700px){.eb-hero{min-height:620px}.eb-hin{padding:120px 20px 26px}.eb-team{grid-template-columns:1fr}.eb-bar{display:flex}.eb footer{padding-bottom:90px}.eb-strip img{height:140px;width:200px}}
+@media (prefers-reduced-motion:reduce){.eb-hero>img,.eb-k i,.eb-cta .a,.eb-strip>div{animation:none}.eb-hero>img{transform:none}.js .rv{opacity:1;transform:none;transition:none}}
 </style></head><body>
 <div class="official"><b>Official website of Romualdo's Catering Services</b> · romualdos.ph · 0945 542 5300</div>
 <header><div class="w"><a href="/"><img src="/assets/logo.png" alt="Romualdo's Catering Services logo" width="520" height="112"></a><nav><a href="/catering-packages/">Packages</a><a href="/build-your-own-menu/">Build your menu</a><a href="/food-trays/">Food trays</a><a href="/packed-meals/">Packed meals</a><a href="/birthday-catering/">Birthday package</a><a href="/grazing-stations/">Grazing stations</a><a href="/wedding-catering/">Weddings</a><a href="/corporate-catering/">Corporate</a><a href="/contact/">Contact</a></nav></div></header>
-<main><div class="w"><div class="crumbs"><a href="/">Home</a> › Book your 2027 event</div>
-<section class="eb-hero"><p class="k">Early booking · until January 31, 2027</p>
-<h1>Book your 2027 celebration now and keep 2026 prices</h1>
-<p>Planning a party, a company event or a family celebration between January and June 2027? Book before January 31 and your price stays the same, even if ingredient costs go up.</p>
-<div class="eb-cta"><a class="a" href="/#packages">Send an inquiry</a><a class="b" href="https://m.me/romualdoscatering">Message us</a><a class="b" href="tel:+639455425300">Call 0945 542 5300</a></div></section>
-<div class="eb-get"><div><b>2026 prices, locked</b><span>Any event from January to June 2027 booked by January 31.</span></div>
-<div><b>A free tray of Tuna Bicol Express</b><span>Our signature dish, good for 10 to 12, for celebrations of 50 guests and up.</span></div>
-<div><b>Free food tasting for two</b><span>For weddings, debuts and company events of 100 guests and up.</span></div></div>
-<div class="card"><h2>How to book</h2><ol class="eb-steps">
-<li><b>Send your date and headcount.</b> Use our inquiry form, message us on Facebook, or call. We will check the date and send your quotation.</li>
-<li><b>Hold your date with PHP 5,000.</b> The hold fee goes toward your down payment, so you can lock a date now and settle the rest after the holidays.</li>
-<li><b>Confirm by January 31.</b> Pay the 50% down payment by January 31 and your 2026 price is locked. The balance follows your catering contract.</li></ol></div>
-<div class="card"><h2>Good dates to plan for</h2><table class="eb-dates"><tbody>
-<tr><td>January</td><td>Company kickoffs, planning sessions, belated Christmas parties</td></tr>
-<tr><td>February 6</td><td>Chinese New Year: lauriat-style buffets and trays for the family</td></tr>
-<tr><td>February 14</td><td>Valentine's: office celebrations and party trays</td></tr>
-<tr><td>February to March</td><td>School foundation weeks and recognition days: snack boxes and seminar packages</td></tr>
-<tr><td>March</td><td>Araw ng Dabaw handaan and graduation season (dates fill early)</td></tr>
-<tr><td>Any month</td><td>Birthdays, debuts, christenings, weddings and anniversaries</td></tr></tbody></table></div>
-<div class="card"><h2>The fine print</h2><ul class="eb-fine">
+<main><div class="w">
+<section class="eb-hero"><img src="/assets/about/hero-garden-reception.jpg" alt="A Romualdo's garden reception set for guests">
+<div class="eb-hin"><p class="eb-k"><i></i>Early booking · until January 31</p>
+<h1>Your 2027 celebration, at <em>2026 prices</em></h1>
+<p class="l">Book any event from January to June 2027 before January 31 and your price stays the same, even if ingredient costs go up.</p>
+<div class="eb-cd" id="ebCd" aria-label="Time left to book"><div><b id="cdD">–</b><span>days</span></div><div><b id="cdH">–</b><span>hours</span></div><div><b id="cdM">–</b><span>minutes</span></div></div>
+<div class="eb-cta"><a class="a" href="/#packages">Send an inquiry</a><a class="b" href="https://m.me/romualdoscatering">Message us</a><a class="b" href="tel:+639455425300">Call 0945 542 5300</a></div></div></section>
+<section class="eb-sec rv"><h2>What you get when you book early</h2><p class="s">Three reasons to pick your date now.</p>
+<div class="eb-get"><article><img src="/assets/gallery/buffet-setup.jpg" alt="A Romualdo's buffet line" loading="lazy"><div><small>Everyone</small><b>2026 prices, locked</b><span>Any event from January to June 2027, booked by January 31.</span></div></article>
+<article><img src="/assets/gallery/filipino-feast.jpg" alt="A spread of Filipino dishes" loading="lazy"><div><small>50 guests and up</small><b>A free tray of Tuna Bicol Express</b><span>Our signature dish, good for 10 to 12, on the house.</span></div></article>
+<article><img src="/assets/gallery/plating-in-the-kitchen.jpg" alt="Our chefs plating in the kitchen" loading="lazy"><div><small>100 guests and up</small><b>Free food tasting for two</b><span>For weddings, debuts and company events. Taste your menu before the big day.</span></div></article></div></section>
+<div class="eb-strip" aria-hidden="true"><div><img src="/assets/gallery/buffet-setup.jpg" alt="" loading="lazy"><img src="/assets/gallery/filipino-feast.jpg" alt="" loading="lazy"><img src="/assets/gallery/garden-table-setting.jpg" alt="" loading="lazy"><img src="/assets/gallery/roast-beef.jpg" alt="" loading="lazy"><img src="/assets/gallery/dessert-station.jpg" alt="" loading="lazy"><img src="/assets/gallery/grill-and-salads.jpg" alt="" loading="lazy"><img src="/assets/gallery/pasta-station.jpg" alt="" loading="lazy"><img src="/assets/gallery/welcome-display.jpg" alt="" loading="lazy"><img src="/assets/gallery/buffet-setup.jpg" alt="" loading="lazy"><img src="/assets/gallery/filipino-feast.jpg" alt="" loading="lazy"><img src="/assets/gallery/garden-table-setting.jpg" alt="" loading="lazy"><img src="/assets/gallery/roast-beef.jpg" alt="" loading="lazy"><img src="/assets/gallery/dessert-station.jpg" alt="" loading="lazy"><img src="/assets/gallery/grill-and-salads.jpg" alt="" loading="lazy"><img src="/assets/gallery/pasta-station.jpg" alt="" loading="lazy"><img src="/assets/gallery/welcome-display.jpg" alt="" loading="lazy"></div></div>
+<section class="eb-sec rv"><h2>How to book</h2><p class="s">Three steps. Your date is held from the second one.</p>
+<ol class="eb-steps"><li><b>Send your date and headcount</b>Use our inquiry form, message us on Facebook, or call. We check the date and send your quotation.</li>
+<li><b>Hold your date with PHP 5,000</b>It goes toward your down payment, so you can lock a date now and settle the rest after the holidays.</li>
+<li><b>Confirm by January 31</b>Pay the 50% down payment by January 31 and your 2026 price is locked. The balance follows your catering contract.</li></ol></section>
+<section class="eb-sec rv"><h2>Dates worth planning now</h2><p class="s">These fill up first.</p>
+<div class="eb-dates"><div><em>Jan</em><p><b>Company kickoffs</b><span>Planning sessions and belated Christmas parties</span></p></div>
+<div><em>Feb<br>6</em><p><b>Chinese New Year</b><span>Lauriat-style buffets and trays for the family</span></p></div>
+<div><em>Feb<br>14</em><p><b>Valentine's</b><span>Office celebrations and party trays</span></p></div>
+<div><em>Feb–<br>Mar</em><p><b>School events</b><span>Foundation weeks and recognition days: snack boxes and seminar packages</span></p></div>
+<div><em>Mar</em><p><b>Araw ng Dabaw and graduations</b><span>Handaan and graduation buffets</span></p></div>
+<div><em>Any</em><p><b>Family milestones</b><span>Birthdays, debuts, christenings, weddings and anniversaries</span></p></div></div></section>
+<section class="eb-team rv"><img src="/assets/about/team-2026.jpg" alt="The Romualdo's team"><div><h2>Real food, real people</h2><p>Our kitchen in Juna Subdivision has fed celebrations across Davao since 2020, from 30 guests to more than 2,000. Book early and your date is ours to take care of.</p><div class="eb-cta"><a class="a" href="/#packages">Send an inquiry</a></div></div></section>
+<div class="card rv"><h2>The fine print</h2><ul class="eb-fine">
 <li>Book and confirm by January 31, 2027 for events from January 1 to June 30, 2027.</li>
 <li>The PHP 5,000 hold fee is credited to your down payment. If you do not confirm by January 31, the date is released and the hold fee is not refunded.</li>
 <li>One date per booking. Dates are first come, first served.</li>
 <li>The free Tuna Bicol Express tray is one tray per booking, for catering of 50 guests and up. The free tasting is for two people, for weddings, debuts and company events of 100 guests and up.</li>
 <li>Out-of-town van rental is billed separately, as usual.</li>
-<li>All other terms follow your catering contract.</li></ul>
-<a class="cta" href="/#packages">Send an inquiry</a></div>
+<li>All other terms follow your catering contract.</li></ul></div>
 </div></main>
+<div class="eb-bar"><b>Lock 2026 prices by Jan 31</b><a href="/#packages">Hold my date</a></div>
+<script>
+document.documentElement.classList.add('js');document.body.classList.add('eb');
+(function(){var end=Date.parse('2027-01-31T23:59:59+08:00');function t(){var ms=Math.max(0,end-Date.now()),d=Math.floor(ms/864e5),h=Math.floor(ms%864e5/36e5),m=Math.floor(ms%36e5/6e4);
+document.getElementById('cdD').textContent=d;document.getElementById('cdH').textContent=h;document.getElementById('cdM').textContent=m;if(!ms){document.getElementById('ebCd').style.display='none'}}t();setInterval(t,30000);
+var els=document.querySelectorAll('.rv');if(!('IntersectionObserver' in window)){els.forEach(function(e){e.classList.add('in')});return}
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{threshold:.12});els.forEach(function(e){io.observe(e)})})();
+</script>
+
 <footer><div class="w"><b>Romualdo's Catering Services</b> — catering in Davao City since 2020 · 13 Juna Avenue, Juna Subdivision, Davao City · <a href="tel:+639455425300">0945 542 5300</a> · <a href="mailto:romualdoscatering@gmail.com">romualdoscatering@gmail.com</a> · <a href="https://www.facebook.com/romualdoscatering">Facebook</a> · <a href="https://www.instagram.com/romualdosdavao/">Instagram</a><br>Open Mon, Wed–Sat 8:00 AM–9:00 PM · Sun 7:00 AM–8:00 PM · closed Tuesdays<br>romualdos.ph is our only official website.</div></footer>
 </body></html>
