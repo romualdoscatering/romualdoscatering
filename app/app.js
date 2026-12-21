@@ -1377,6 +1377,8 @@ async function sumClientRows(hit, past) {
     serve_time: e.serve_time, venue: e.venue, pax: e.pax, status: e.status, fulfil: sh.fulfil, call: sh.call, pkg: sh.pkg, allergy: sh.allergy, special: sh.special,
     menu: menu.filter(m => m.event_id === e.id).map(m => ({ course: m.course, name: m.custom_name || dn[m.dish_id] || pn[m.pack_id] || '', qty: m.qty, servings: m.servings, note: m.note })) }; });
 }
+// Summaries go to the team chat: drop any sentence of a note that talks about money
+const noPrice = t => String(t || '').split(/(?<=[.;!?])\s+|\n+/).filter(x => !/(₱|\bphp\b|\bpesos?\b|\bP\s?\d|per head|per pax|\d[\d,.]*\s*[x×]\s*(?:php|₱|p\s?)?\d|=\s*(?:php|₱)?\s*\d|\b(?:price|rate|total|billed|downpayment|deposit|balance)\b)/i.test(x)).join(' ').trim();
 function sumGroups(rows) { const days = {}; rows.forEach(e => (days[e.event_date] ||= []).push(e)); return Object.entries(days).sort(([a], [b]) => a.localeCompare(b)); }
 const sumKind = e => e.kind === 'trays' ? 'Food trays' : e.kind === 'packs' ? 'Food packs' : e.kind === 'tasting' ? 'Food tasting' : 'Catering';
 const sumWhen = e => e.kind === 'tasting' ? (e.serve_time ? 'Tasting at ' + fmtClock(e.serve_time) : 'No tasting time yet') : e.kind === 'buffet' ? (e.serve_time ? 'Serving ' + fmtClock(e.serve_time) : 'No serving time yet') : [(e.fulfil || 'Pick-up'), e.serve_time ? 'ready by ' + fmtClock(e.serve_time) : 'no time yet'].join(', ');
@@ -1397,7 +1399,7 @@ function sumText(rows, from, to, withMenu, who) {
       if (withMenu && (e.menu || []).length) sumCourses(e).forEach(([c, l]) => out.push(`${c}: ${l.map(m => m.name + sumQty(e, m) + (m.note ? ' [' + m.note + ']' : '')).join(', ')}`));
       else if (withMenu) out.push('Menu: not encoded yet');
       if (e.allergy) out.push(`ALLERGY: ${e.allergy}`);
-      if (e.special) out.push(`Note: ${e.special}`);
+      if (noPrice(e.special)) out.push(`Note: ${noPrice(e.special)}`);
       if (SUM_TENT.includes(e.status)) out.push('Not yet confirmed. Please follow up with the client.');
     });
   });
@@ -1410,7 +1412,7 @@ function sumDoc(rows, from, to, withMenu, who) {
   const card = (e, i) => `<div class="ev${SUM_TENT.includes(e.status) ? ' tent' : ''}"><div class="eh"><span class="no">${i + 1}</span><div><div class="k">${esc(sumKind(e))}${e.event_type ? ' · ' + esc(e.event_type) : ''}</div><div class="c">${esc(e.client)}</div></div><span class="st">${SUM_TENT.includes(e.status) ? 'Tentative' : esc(EVENT_STATUS[e.status] || '')}</span></div>
     <div class="facts">${e.pax ? `<span><b>${e.pax}</b> pax</span>` : ''}<span>${esc(sumWhen(e))}</span>${e.call && e.kind === 'buffet' ? `<span>Call time ${esc(fmtClock(e.call))}</span>` : ''}${e.venue ? `<span>${esc(e.venue)}</span>` : ''}</div>
     ${withMenu ? ((e.menu || []).length ? `<div class="menu">${sumCourses(e).map(([c, l]) => `<div><i>${esc(c)}</i><span>${l.map(m => esc(m.name) + esc(sumQty(e, m)) + (m.note ? ` <em>(${esc(m.note)})</em>` : '')).join(', ')}</span></div>`).join('')}</div>` : '<div class="menu none">Menu not encoded yet</div>') : ''}
-    ${e.allergy ? `<div class="al"><b>Allergy</b> ${esc(e.allergy)}</div>` : ''}${e.special ? `<div class="nt"><b>Note</b> ${esc(e.special)}</div>` : ''}
+    ${e.allergy ? `<div class="al"><b>Allergy</b> ${esc(e.allergy)}</div>` : ''}${noPrice(e.special) ? `<div class="nt"><b>Note</b> ${esc(noPrice(e.special))}</div>` : ''}
     ${SUM_TENT.includes(e.status) ? '<div class="tn">Not yet confirmed. Follow up with the client.</div>' : ''}<div class="ref">${esc(e.ref)}</div></div>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Events - ${esc(title)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
