@@ -7332,13 +7332,14 @@ async function teamToday() {
     const late = first && start ? mins(first.hm) - mins(start) : null;
     let st, cls, txt;
     if (!ps.length && c?.kind === 'off') { st = 'off'; cls = 'mut'; txt = 'Day off'; }
+    else if (!first && !ps.length && !c?.set && !start) { st = 'nosched'; cls = 'mut'; txt = 'No schedule set for today'; }
     else if (!first) { const due = start ? nowM > mins(start) + grace : nowM >= 12 * 60;   // flexible shift: flagged from noon
       st = due ? 'missing' : 'later'; cls = due ? 'bad' : 'mut'; txt = start ? (due ? `Not in yet · shift ${schT(start)}` : `Starts ${schT(start)}`) : due ? 'No punch today · flexible shift' : 'Not in yet · flexible shift'; }
     else if (last.kind === 'out') { st = 'done'; cls = 'ok'; txt = `Done · ${schT(first.hm)}–${schT(outs[outs.length - 1].hm)}`; }
     else { st = late > grace ? 'late' : 'in'; cls = late > grace ? 'warn' : 'ok'; txt = `In since ${schT(first.hm)}${late > grace ? ` · ${late} min late` : ''}${/_out$/.test(last.kind) ? ' · on ' + (last.kind === 'lunch_out' ? 'lunch' : 'break') : ''}${c?.kind === 'off' ? ' · on a day off' : ''}`; }
     return { s, st, cls, txt };
   });
-  const order = { missing: 0, late: 1, in: 2, later: 3, done: 4, off: 5 }; rows.sort((a, b) => order[a.st] - order[b.st] || a.s.name.localeCompare(b.s.name));
+  const order = { missing: 0, late: 1, in: 2, later: 3, done: 4, off: 5, nosched: 6 }; rows.sort((a, b) => order[a.st] - order[b.st] || a.s.name.localeCompare(b.s.name));
   const n = k => rows.filter(r => k.includes(r.st)).length;
   const row = r => `<div class="tm-r"><b>${esc(r.s.name)}</b><span class="small mut">${esc(r.s.dept || '')}</span><span class="tm-st ${r.cls}">${esc(r.txt)}</span></div>`;
   const top = rows.filter(r => ['missing', 'late', 'in'].includes(r.st)), rest = rows.filter(r => ['later', 'done'].includes(r.st));
@@ -7348,6 +7349,7 @@ async function teamToday() {
     <div class="tm-sum">${sum}</div>
     <div class="tm-list">${top.map(row).join('') || `<p class="small mut tm-none">${rows.length ? 'Nobody has clocked in yet.' : 'Nobody is scheduled today.'}</p>`}
       ${rest.length ? `<details class="tm-off"><summary>${rest.length} more: ${n(['later']) ? `${n(['later'])} not due yet` : ''}${n(['later']) && n(['done']) ? ', ' : ''}${n(['done']) ? `${n(['done'])} done` : ''}</summary>${rest.map(row).join('')}</details>` : ''}
+      ${n(['nosched']) ? `<details class="tm-off"><summary>No schedule today (${n(['nosched'])})</summary>${rows.filter(r => r.st === 'nosched').map(r => esc(r.s.name)).join(', ')}<div class="small mut">Not counted as late or missing. Set their days in <a href="#/schedule">Schedule</a> so the app knows when they are due.</div></details>` : ''}
       ${n(['off']) ? `<details class="tm-off"><summary>Day off (${n(['off'])})</summary>${rows.filter(r => r.st === 'off').map(r => esc(r.s.name)).join(', ')}</details>` : ''}</div></section>`;
 }
 
