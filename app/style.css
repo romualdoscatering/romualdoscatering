@@ -2067,14 +2067,18 @@ html.night .poke.urgent{background:#ffe2de!important}   /* night mode inverts co
 .hpk-u{font-style:normal;font-weight:800;font-size:11px;color:#fff;background:#d92d20;border-radius:999px;padding:1px 7px;margin-left:6px}
 /* Events: status filter chips */
 .evst{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px}
-.evst button{min-height:36px;padding:6px 12px;border-radius:999px;border:1.5px solid #d3d9e4;background:#fff;color:#1f2a44;font-weight:700;font-size:13px;cursor:pointer}
-.evst button i{font-style:normal;font-weight:800;margin-left:4px;opacity:.7}
-.evst button.on{background:var(--navy);border-color:var(--navy);color:#fff}.evst button.on i{opacity:.9}
-.evst .st-draft:not(.on),.evst .st-inquiry:not(.on){border-color:#c9ced8;color:#5b6474}
-.evst .st-for_client_approval:not(.on){border-color:#e5b94f;color:#8a5a00;background:#fff8e6}
-.evst .st-confirmed:not(.on),.evst .st-in_prep:not(.on){border-color:#7fb08a;color:#25623a;background:#f1f8f2}
-.evst .st-done:not(.on),.evst .st-closed:not(.on){border-color:#9aa6bd;color:#3b4a66}
-.evst .st-cancelled:not(.on){border-color:#e4a3a0;color:#9b2c22;background:#fff4f3}
+.evst button{--c:#1f2a44;--t:#eef1f6;min-height:36px;padding:6px 12px;border-radius:999px;border:1.5px solid var(--c);background:var(--t);color:var(--c);font-weight:700;font-size:13px;cursor:pointer;outline:none}
+.evst button i{font-style:normal;font-weight:800;margin-left:4px;opacity:.75}
+.evst button:focus-visible{box-shadow:0 0 0 3px rgba(31,42,68,.25)}
+.evst button.on{background:var(--d,var(--c));border-color:var(--d,var(--c));color:#fff}.evst button.on i{opacity:1}
+.evst .st-inquiry{--c:#2f6fb2;--d:#17406e;--t:#eef5fc}
+.evst .st-draft{--c:#5b6474;--d:#363c47;--t:#f1f3f6}
+.evst .st-for_client_approval{--c:#a86b00;--d:#5e3c00;--t:#fff6e0}
+.evst .st-confirmed,.evst .st-in_prep{--c:#25623a;--d:#143d22;--t:#eef7f0}
+.evst .st-done,.evst .st-closed{--c:#3b4a66;--d:#232d40;--t:#eef1f6}
+.evst .st-cancelled{--c:#b42318;--d:#6e140d;--t:#fff1ef}
+html.night .evst button{background:var(--card)!important;border-color:var(--c)!important;color:var(--c)!important}
+html.night .evst button.on{background:var(--d,var(--c))!important;border-color:var(--d,var(--c))!important;color:#fff!important}
 @media (max-width:600px){.evst{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.evst button{flex:none}}
 
 /* Team & HR, simpler */
