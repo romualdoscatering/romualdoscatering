@@ -26,6 +26,11 @@ const PO_STATUS = { open: 'Open', partly_received: 'Partly received', received: 
 const KIND = { buffet: 'Buffet', trays: 'Food trays', packs: 'Packed meals', tasting: 'Food tasting' };
 // What one menu quantity counts: trays, packs, or tasting portions
 const kUnit = (k, q = 2) => k === 'packs' ? (num(q) === 1 ? 'pack' : 'packs') : k === 'tasting' ? (num(q) === 1 ? 'portion' : 'portions') : (num(q) === 1 ? 'tray' : 'trays');
+// Tray size on a menu line: blank = large (the standard), 'medium' = medium tray. Medium is kitchen-only, not offered to clients.
+const isMed = m => m?.tray_size === 'medium';
+const trayU = (k, q, m) => (k === 'packs' || k === 'tasting' || k === 'buffet' || !isMed(m) ? '' : 'medium ') + kUnit(k, q);
+const medServes = () => num(CFG.v?.medServes) || 5;
+const medScale = m => isMed(m) ? medServes() / 10 : 1;
 const COURSES = ['Soup', 'Salad / appetizer', 'Main', 'Pasta / noodles', 'Vegetables', 'Rice', 'Dessert', 'Drinks', 'Station'];
 // Serving order for any menu list: soup, salad/appetizer, mains (then pasta, vegetables), rice, dessert, drinks
 const courseRank = c => { const i = COURSES.findIndex(x => x.toLowerCase() === String(c || '').trim().toLowerCase()); return i < 0 ? 98 : i; };
@@ -445,7 +450,7 @@ function boardCard(e, open) {
   const where = cat ? v : del ? (vOk ? 'Deliver to ' + v : 'Delivery') : 'Pick-up ' + (vOk && !/romualdo/i.test(v) ? '· ' + v : 'at Romualdo\'s');
   const facts = [e.event_type, e.pax ? e.pax + ' guests' : '', KIND[e.kind] || '', e.pkg ? 'Package: ' + e.pkg : '', e.call ? 'Call time ' + e.call : ''].filter(Boolean);
   const unit = e.kind === 'buffet' ? '' : ' ' + kUnit(e.kind, 1);
-  const qty = m => num(m.qty) ? ` <span class="evb-q">× ${fq(m.qty)}${unit}${num(m.qty) > 1 && unit ? 's' : ''}</span>` : '';
+  const qty = m => num(m.qty) ? ` <span class="evb-q">× ${fq(m.qty)}${unit ? ' ' + trayU(e.kind, m.qty, m) : ''}</span>` : '';
   const byCourse = {}; (e.menu || []).forEach(m => (byCourse[cat ? (m.course || 'Menu') : 'Menu'] ||= []).push(m));
   const menu = (e.menu || []).length ? Object.entries(byCourse).sort(byServing).map(([c, ms]) => `${cat && Object.keys(byCourse).length > 1 ? `<div class="evb-course">${esc(c)}</div>` : ''}<ul class="evb-menu">${ms.map(m => `<li>${esc(m.name || '—')}${qty(m)}${m.note ? ` <span class="mut small">(${esc(m.note)})</span>` : ''}</li>`).join('')}</ul>`).join('')
     : '<p class="small mut">Menu not set yet.</p>';
@@ -864,11 +869,11 @@ routes['c/event'] = async id => {
   ${xfers.length ? `<section class="card"><div class="row"><h2>Food from the restaurant kitchen</h2><span class="sp"></span>${canSeeCost() ? `<b>${peso(xfers.reduce((a, m) => a + (m.kind === 'from_catering' ? -1 : 1) * kmVal(m), 0))}</b>` : ''}</div>
     ${xfers.map(m => `<div class="mline"><span>${m.kind === 'from_catering' ? 'Back to the restaurant' : 'Sent to the event'} · ${fq(m.qty)} ${esc(S.dishById[m.dish_id]?.name || 'dish')}</span><span class="sp"></span><span class="small mut">${esc(fmtD(m.count_date))}${canSeeCost() && m.unit_cost ? ' · ' + peso(kmVal(m)) : ''}</span></div>`).join('')}</section>` : ''}
   <section class="card menu-card${menuSumOn() && byCourse.length ? ' sum' : ''}"><div class="row"><h2>Menu</h2><span class="sp"></span><span class="small mut">${menu.length} ${menu.length === 1 ? 'dish' : 'dishes'}${ev.kind === 'buffet' && ev.pax ? ` · buffet for ${ev.pax} guests` : ''}</span>${byCourse.length ? `<button type="button" class="ghost sm menu-tg" data-act="menuSum" aria-pressed="${menuSumOn()}">${menuSumOn() ? 'Show full menu' : 'Summary only'}</button>` : ''}</div>
-   ${byCourse.length ? `<div class="menu-sum">${byCourse.map(([c, l]) => `<div><b>${esc(c)}</b><span>${sortMenu(l).map(m => esc(lineName(m)) + (m.qty ? ` <i>(${fq(m.qty)})</i>` : '')).join(', ')}</span></div>`).join('')}</div>` : ''}
+   ${byCourse.length ? `<div class="menu-sum">${byCourse.map(([c, l]) => `<div><b>${esc(c)}</b><span>${sortMenu(l).map(m => esc(lineName(m)) + (m.qty ? ` <i>(${fq(m.qty)}${isMed(m) ? ' medium' : ''})</i>` : '')).join(', ')}</span></div>`).join('')}</div>` : ''}
    ${byCourse.length ? `<div class="mg3">${byCourse.map(([c, l]) => `<div class="mg3-c"><h3 class="mg3-h">${esc(c)}<span>${l.length}</span></h3>${sortMenu(l).map(m => { const d = S.dishById[m.dish_id], fl = lineFlag(m);
      const meta = [c === 'Main' && d ? esc(d.category) : '', fl ? `<span class="mg3-fl">${esc(fl)}</span>` : ''].filter(Boolean).join('<i>·</i>');
-     return `<div class="mg3-r"><div class="mg3-t"><div class="mg3-n">${esc(lineName(m))}${m.qty ? `<span class="mg3-q">${fq(m.qty)} ${kUnit(ev.kind, m.qty)}</span>` : ''}</div>${meta ? `<div class="mg3-m">${meta}</div>` : ''}${m.note ? `<div class="mg3-note">${esc(m.note)}</div>` : ''}</div>
-       ${canMenu ? `<div class="mg3-a"><button type="button" class="mg3-e" data-act="menuNote" data-id="${m.id}" data-name="${esc(lineName(m) || '')}" data-note="${esc(m.note || '')}" data-qty="${m.qty ?? ''}" data-pack="${m.pack_id ? 1 : ''}" data-unit="${ev.kind === 'buffet' ? '' : kUnit(ev.kind)}">Edit</button><button class="mg3-x" title="Remove from the menu" aria-label="Remove ${esc(lineName(m) || 'dish')}" data-act="rmMenu" data-id="${m.id}">✕</button></div>` : ''}</div>`; }).join('')}</div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
+     return `<div class="mg3-r"><div class="mg3-t"><div class="mg3-n">${esc(lineName(m))}${m.qty ? `<span class="mg3-q">${fq(m.qty)} ${trayU(ev.kind, m.qty, m)}</span>` : ''}</div>${meta ? `<div class="mg3-m">${meta}</div>` : ''}${m.note ? `<div class="mg3-note">${esc(m.note)}</div>` : ''}</div>
+       ${canMenu ? `<div class="mg3-a"><button type="button" class="mg3-e" data-act="menuNote" data-id="${m.id}" data-name="${esc(lineName(m) || '')}" data-note="${esc(m.note || '')}" data-qty="${m.qty ?? ''}" data-size="${isMed(m) ? 'medium' : ''}" data-pack="${m.pack_id ? 1 : ''}" data-unit="${ev.kind === 'buffet' ? '' : kUnit(ev.kind)}">Edit</button><button class="mg3-x" title="Remove from the menu" aria-label="Remove ${esc(lineName(m) || 'dish')}" data-act="rmMenu" data-id="${m.id}">✕</button></div>` : ''}</div>`; }).join('')}</div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
    ${canMenu ? `<div class="addbox"><div class="small"><b>Add a dish</b></div><form data-form="addMenu" data-id="${ev.id}" class="addline">
      <select name="course" aria-label="Course">${COURSES.map(c => opt(c, c, c === (S.lastCourse || 'Main'))).join('')}</select>
      ${ev.kind === 'packs' && S.packs.length ? `<select name="pack_id">${opt('', 'Dish (type below)')}${S.packs.map(p => opt(p.id, p.name)).join('')}</select>` : ''}
@@ -978,7 +983,7 @@ function sheetHtml(ev, menuRows, client, money) {
   const issued = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   const menuHtml = !menuRows.length ? '' : cat
     ? `<div class="menu"><h2>The Menu</h2>${courses.map(([c, l]) => `<div class="c">${esc(c === 'Main' ? (l.length > 1 ? 'Main dishes' : 'Main dish') : c)}</div>${l.map(m => `<div class="d">${esc(name(m))}</div>${m.note ? `<div class="n">${esc(m.note)}</div>` : ''}`).join('')}`).join('')}</div>`
-    : `<div class="menu" style="text-align:left"><h2>The Order</h2><table class="items"><thead><tr><th>Item</th><th class="q">Qty</th></tr></thead><tbody>${[['main', k === 'packs' ? 'Meal packs' : k === 'tasting' ? 'Tasting portions' : 'Trays'], ['drink', 'Drinks'], ['addon', 'Add-ons']].filter(([t]) => grp(t).length).map(([t, h]) => `<tr><td colspan="2" class="gh">${h} · ${fq(sum(t))}</td></tr>` + grp(t).map(l => `<tr><td><div class="d">${esc(l.n)}</div>${l.note ? `<div class="n">${esc(l.note)}</div>` : ''}</td><td class="q">${fq(l.q)}</td></tr>`).join('')).join('')}</tbody></table></div>`;
+    : `<div class="menu" style="text-align:left"><h2>The Order</h2><table class="items"><thead><tr><th>Item</th><th class="q">Qty</th></tr></thead><tbody>${[['main', k === 'packs' ? 'Meal packs' : k === 'tasting' ? 'Tasting portions' : 'Trays'], ['drink', 'Drinks'], ['addon', 'Add-ons']].filter(([t]) => grp(t).length).map(([t, h]) => `<tr><td colspan="2" class="gh">${h} · ${fq(sum(t))}</td></tr>` + grp(t).map(l => `<tr><td><div class="d">${esc(l.n)}</div>${l.note ? `<div class="n">${esc(l.note)}</div>` : ''}</td><td class="q">${fq(l.q)}${isMed(l) ? ' medium' : ''}</td></tr>`).join('')).join('')}</tbody></table></div>`;
   const title = `${cat ? 'Event Sheet' : docTitle} - ${who} - ${fmtLong(ev.event_date).replace(/^\w+, /, '')}`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,500&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -1085,6 +1090,7 @@ ACT.menuNote = el => {
   box.innerHTML = `<form class="card" data-form="menuNoteSave" data-id="${D.id}" data-was="${esc(D.name || '')}"><div class="row"><h2>Edit dish</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
     ${D.pack ? `<p><b>${esc(D.name)}</b></p>` : `<label>Dish name<input name="name" required maxlength="100" list="dish-names" value="${esc(D.name || '')}"><datalist id="dish-names">${S.dishes.filter(d => d.active).map(d => `<option value="${esc(d.name)}">`).join('')}</datalist></label>`}
     ${D.unit || D.qty ? `<label>${D.unit ? D.unit[0].toUpperCase() + D.unit.slice(1) : 'Quantity'}<input name="qty" type="number" min="0" step="any" inputmode="decimal" value="${esc(D.qty || '')}" class="qty"></label>` : ''}
+    ${/^trays?$/.test(D.unit || '') && !D.pack ? `<label>Tray size<select name="size">${opt('', 'Large (standard)', D.size !== 'medium')}${opt('medium', `Medium (serves about ${medServes()})`, D.size === 'medium')}</select></label>` : ''}
     <label>Note / specs for the kitchen<textarea name="note" rows="3" maxlength="200" placeholder="e.g. sauce on the side · no chili, kids' party · 2 skewers per pax">${esc(D.note || '')}</textarea></label>
     <p class="small mut">A name that matches a dish on the menu list is linked to that dish and its recipe. The note shows beside the dish on the event page, the Events board and the printed order.</p>
     <div class="row end mt"><button class="pri">Save</button></div></form>`;
@@ -1094,6 +1100,7 @@ ACT.menuNote = el => {
 FORMS.menuNoteSave = async (f, el) => {
   const row = { note: (f.note || '').replace(/\s+/g, ' ').trim() || null };
   if (f.qty !== undefined) row.qty = f.qty === '' ? null : num(f.qty);
+  if (f.size !== undefined) row.tray_size = f.size === 'medium' ? 'medium' : null;
   const name = (f.name || '').replace(/\s+/g, ' ').trim();
   let linked = null;
   if (f.name !== undefined && name && name !== el.dataset.was) {
@@ -1149,7 +1156,7 @@ async function kitchenData(id) {
   const recs = ids.length ? await db.select('recipes', { cols: 'dish_id,batch_serves,status', in: { dish_id: ids } }).catch(() => []) : [];
   const rec = Object.fromEntries(recs.map(r => [r.dish_id, r])), share = Object.fromEntries((kl || []).map(c => [c.course, num(c.share)]));
   const lines = menu.map(m => {
-    const serv = m.servings != null ? num(m.servings) : m.qty != null && m.dish_id ? num(m.qty) * num(S.dishById[m.dish_id]?.tray_serves || 10)
+    const serv = m.servings != null ? num(m.servings) : m.qty != null && m.dish_id ? num(m.qty) * num(S.dishById[m.dish_id]?.tray_serves || 10) * medScale(m)
       : m.qty != null && m.pack_id ? num(m.qty) : num(ev.pax) * (share[m.course] ?? 1);
     const r = rec[m.dish_id];
     return { line_id: m.id, servings: serv, recipe_status: m.pack_id ? 'pack' : !m.dish_id ? 'typed' : r ? r.status : 'none', batch_serves: r ? num(r.batch_serves) : null };
@@ -1191,6 +1198,7 @@ function kitchenSheetHtml(D) {
   if (!['confirmed', 'in_prep', 'done', 'closed'].includes(ev.status)) add('other', 'Not confirmed', 'The client has not confirmed yet.');
   if (k === 'buffet' && !ev.pax) add('menu', 'No guest count', 'The batches are a guess.');
   const noQty = menu.filter(m => k !== 'buffet' && !num(m.qty)); if (noQty.length) add('menu', 'No quantity', [...new Set(noQty.map(name))].join(', ') + '.');
+  const med = menu.filter(m => k === 'trays' && isMed(m)); if (med.length) add('menu', 'Medium tray', `${[...new Set(med.map(name))].join(', ')}. Serves about ${medServes()}${CFG.v?.medSpec ? '. ' + CFG.v.medSpec : ''}.`, true);
   const seen = {}, dup = []; menu.forEach(m => { const n = (name(m) || '').toLowerCase().replace(/[^a-z0-9]/g, ''); if (n && seen[n]) dup.push(name(m)); seen[n] = 1; });
   [...new Set(dup)].forEach(n => add('menu', 'On the list 2 times', `${n}. Ask if it is a mistake.`));
   const noRec = [...new Set(menu.filter(m => !m.pack_id && ['none', 'typed'].includes(KL[m.id]?.recipe_status)).map(name))];
@@ -1229,7 +1237,7 @@ ${times.length ? `<div class="times">${times.map(([l, t, hi]) => `<div class="${
 <section><h2>What to cook<small>Tick when done</small></h2>
 <div class="sum">${summary.map(([t, c]) => `<span class="${c}">${esc(t)}</span>`).join('')}</div>
 <table class="items"><thead><tr><th class="ck"></th><th>Dish</th>${showQty ? `<th class="n">${unit}</th>` : ''}<th>Batches</th><th>From</th><th>Notes</th></tr></thead><tbody>
-${courses.map(([c, l]) => `<tr><td class="gh" colspan="${cols}">${esc(c)}</td></tr>${l.map(m => `<tr class="${[m.note ? 'has-note' : '', isBorrow(m) ? 'is-bw' : ''].join(' ')}"><td class="ck">☐</td><td><span class="d">${esc(name(m) || '')}</span>${twice.has(keyOf(m)) ? ' <span class="tg nr">2×</span>' : ''}${isBorrow(m) ? ' <span class="tg bw">Borrow</span>' : ''}</td>${showQty ? `<td class="n"><b class="bt">${fq(m.qty || 0)}</b></td>` : ''}<td>${batchTxt(m)}</td><td>${esc(srcTxt(m))}</td><td class="note">${esc(m.note || '')}</td></tr>`).join('')}`).join('')}
+${courses.map(([c, l]) => `<tr><td class="gh" colspan="${cols}">${esc(c)}</td></tr>${l.map(m => `<tr class="${[m.note ? 'has-note' : '', isBorrow(m) ? 'is-bw' : ''].join(' ')}"><td class="ck">☐</td><td><span class="d">${esc(name(m) || '')}</span>${twice.has(keyOf(m)) ? ' <span class="tg nr">2×</span>' : ''}${isBorrow(m) ? ' <span class="tg bw">Borrow</span>' : ''}</td>${showQty ? `<td class="n"><b class="bt">${fq(m.qty || 0)}</b>${isMed(m) ? '<div class="small">medium</div>' : ''}</td>` : ''}<td>${batchTxt(m)}</td><td>${esc(srcTxt(m))}</td><td class="note">${esc(m.note || '')}</td></tr>`).join('')}`).join('')}
 </tbody></table></section>
 ${rem.length ? `<section><h2>Reminders<small>Read before cooking</small></h2><ul class="rem">${rem.map(r => `<li class="${r.hi ? 'hi' : ''}"><b>${esc(r.key)}:</b> ${esc(r.t)}</li>`).join('')}</ul></section>` : ''}
 ${d.special || d.equip || d.staff || d.setup ? `<section><h2>From the event team<small>On site</small></h2><table class="kv">${[['Special requests', d.special], ['Equipment', d.equip], ['Service staff', d.staff], ['Setup', d.setup]].filter(x => x[1]).map(([l, v]) => `<tr><th>${l}</th><td>${esc(v)}</td></tr>`).join('')}</table></section>` : ''}
@@ -1375,14 +1383,14 @@ async function sumClientRows(hit, past) {
   const dn = Object.fromEntries(ds.map(d => [d.id, d.name])), pn = Object.fromEntries(ps.map(d => [d.id, d.name]));
   return evs.map(e => { const sh = e.sheet || {}; return { id: e.id, ref: e.ref, title: e.title, client: nm[e.client_id] || sh.client || e.title, event_type: e.event_type, kind: e.kind, event_date: e.event_date,
     serve_time: e.serve_time, venue: e.venue, pax: e.pax, status: e.status, fulfil: sh.fulfil, call: sh.call, pkg: sh.pkg, allergy: sh.allergy, special: sh.special,
-    menu: menu.filter(m => m.event_id === e.id).map(m => ({ course: m.course, name: m.custom_name || dn[m.dish_id] || pn[m.pack_id] || '', qty: m.qty, servings: m.servings, note: m.note })) }; });
+    menu: menu.filter(m => m.event_id === e.id).map(m => ({ course: m.course, name: m.custom_name || dn[m.dish_id] || pn[m.pack_id] || '', qty: m.qty, tray_size: m.tray_size, servings: m.servings, note: m.note })) }; });
 }
 // Summaries go to the team chat: drop any sentence of a note that talks about money
 const noPrice = t => String(t || '').split(/(?<=[.;!?])\s+|\n+/).filter(x => !/(₱|\bphp\b|\bpesos?\b|\bP\s?\d|per head|per pax|\d[\d,.]*\s*[x×]\s*(?:php|₱|p\s?)?\d|=\s*(?:php|₱)?\s*\d|\b(?:price|rate|total|billed|downpayment|deposit|balance)\b)/i.test(x)).join(' ').trim();
 function sumGroups(rows) { const days = {}; rows.forEach(e => (days[e.event_date] ||= []).push(e)); return Object.entries(days).sort(([a], [b]) => a.localeCompare(b)); }
 const sumKind = e => e.kind === 'trays' ? 'Food trays' : e.kind === 'packs' ? 'Food packs' : e.kind === 'tasting' ? 'Food tasting' : 'Catering';
 const sumWhen = e => e.kind === 'tasting' ? (e.serve_time ? 'Tasting at ' + fmtClock(e.serve_time) : 'No tasting time yet') : e.kind === 'buffet' ? (e.serve_time ? 'Serving ' + fmtClock(e.serve_time) : 'No serving time yet') : [(e.fulfil || 'Pick-up'), e.serve_time ? 'ready by ' + fmtClock(e.serve_time) : 'no time yet'].join(', ');
-const sumQty = (e, m) => e.kind !== 'buffet' && num(m.qty) ? ` (${fq(m.qty)} ${kUnit(e.kind, m.qty)})` : '';
+const sumQty = (e, m) => e.kind !== 'buffet' && num(m.qty) ? ` (${fq(m.qty)} ${trayU(e.kind, m.qty, m)})` : '';
 function sumCourses(e) {
   const by = {}; (e.menu || []).forEach(m => (by[m.course || 'Main'] ||= []).push(m));
   const ix = c => { const i = COURSES.findIndex(x => x.toLowerCase() === String(c).toLowerCase()); return i < 0 ? 98 : i; };
@@ -4664,7 +4672,8 @@ routes.people = async arg => {
   const a = decodeURIComponent(arg || '');
   if (a === 'settings') {
     const [tabs, dev, vk] = await Promise.all([db.select('pos_devices', { order: [['registered_at']] }).catch(() => null), db.rpc('pos_device_status').catch(() => null), vapidKey()]);
-    return `${ppTabs('settings')}${tabletsHtml(tabs, dev)}${deliveryCfgHtml(await appCfg(true))}${pushSetupHtml(!!vk)}`;
+    const cfg = await appCfg(true);
+    return `${ppTabs('settings')}${tabletsHtml(tabs, dev)}${trayCfgHtml(cfg)}${deliveryCfgHtml(cfg)}${pushSetupHtml(!!vk)}`;
   }
   const [people, logins] = await Promise.all([db.rpc('admin_people'), db.rpc('admin_logins').catch(() => [])]);
   const L = Object.fromEntries(logins.map(l => [l.id, l]));
@@ -4691,7 +4700,7 @@ routes.people = async arg => {
       <button class="pri" data-act="ppBulk" data-op="add">Add role</button><button class="ghost" data-act="ppBulk" data-op="remove">Remove role</button><button class="lnk" data-act="ppClear">Clear</button></div>
     <p class="small mut">Adding someone new: they need a login first. In Supabase → Authentication → Users → Add user, use <code>username@staff.romualdos.ph</code> (or their own email) and a starting password. They then appear under "Waiting for a role".</p>`;
 };
-const ppTabs = on => `<div class="row"><h1>People &amp; roles</h1></div><div class="seg">${[['people', '#/people', 'People'], ['settings', '#/people/settings', 'Tablets, delivery &amp; notifications']].map(([k, h, l]) => `<a href="${h}" class="${on === k ? 'on' : ''}">${l}</a>`).join('')}</div>`;
+const ppTabs = on => `<div class="row"><h1>People &amp; roles</h1></div><div class="seg">${[['people', '#/people', 'People'], ['settings', '#/people/settings', 'Settings']].map(([k, h, l]) => `<a href="${h}" class="${on === k ? 'on' : ''}">${l}</a>`).join('')}</div>`;
 function ppPerson(people, id) {
   const sel = people.find(p => p.id === id); if (!sel) return '<div class="card">Not found. <a href="#/people">Back to everyone</a></div>';
   const has = (ws, role) => (sel.roles || []).some(r => r.ws === ws && r.role === role);
@@ -5169,7 +5178,7 @@ async function appCfg(force) {
   const rows = await db.select('app_config').catch(() => []), m = Object.fromEntries(rows.map(r => [r.key, r.value]));
   let kitchens = []; try { kitchens = JSON.parse(m.kitchens || '[]') || []; } catch (e) {}
   if (!kitchens.length) { try { const o = JSON.parse(m.origin || 'null'); if (o?.lat != null) kitchens = [{ id: 'k1', name: 'Main kitchen', ...o }]; } catch (e) {} }
-  CFG.v = { gmaps: m.gmaps_key || '', kitchens, setup: Number(m.setup_mins || 30), load: Number(m.load_mins || 15) }; CFG.at = Date.now(); return CFG.v;
+  CFG.v = { gmaps: m.gmaps_key || '', kitchens, setup: Number(m.setup_mins || 30), load: Number(m.load_mins || 15), medServes: Number(m.tray_medium_serves || 5), medSpec: m.tray_medium_spec || '' }; CFG.at = Date.now(); return CFG.v;
 }
 const hav = (a, b) => { const R = 6371, r = x => x * Math.PI / 180, dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
   const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
@@ -5372,6 +5381,20 @@ async function openPin({ title, lat, lng, query, onSave }) {
 }
 
 // ---- Owner: delivery planning settings (People page)
+function trayCfgHtml(cfg) {
+  return `<section class="card mt" id="tray-cfg"><h2>Tray sizes</h2>
+    <p class="small mut">Large is the standard tray: one recipe at 12-pax measurements, counted as 10 servings. Medium is for the kitchen only. It isn't offered on the website or in quotes. When an order needs one, open the dish on the event and set Tray size to Medium. The kitchen sheet, the events board and the printed order then say "medium".</p>
+    <form data-form="cfgTrays" class="tk-pf">
+      <label>Medium tray serves (guests)<input type="number" name="serves" min="1" max="10" step="1" value="${cfg.medServes}"></label>
+      <label style="grid-column:1/-1">Medium tray specs for the kitchen <span class="small mut">(container, portion, fill line)</span><input name="spec" maxlength="160" value="${esc(cfg.medSpec)}" placeholder="e.g. medium foil tray, half the large recipe"></label>
+      <div class="row end"><button class="pri">Save</button></div></form></section>`;
+}
+FORMS.cfgTrays = async f => {
+  const n = Math.round(Number(f.serves)); if (!(n >= 1 && n <= 10)) return toast('Medium tray serves 1 to 10 guests.', true);
+  await db.rpc('admin_set_config', { p_key: 'tray_medium_serves', p_value: String(n) });
+  await db.rpc('admin_set_config', { p_key: 'tray_medium_spec', p_value: (f.spec || '').replace(/\s+/g, ' ').trim() });
+  await appCfg(true); toast('Saved'); refresh();
+};
 function deliveryCfgHtml(cfg) {
   return `<section class="card mt" id="delivery-cfg"><h2>Delivery planning</h2>
     <p class="small mut">Used by the Event assistant to work out send-off times: serving time − set-up buffer − drive time − loading.</p>
@@ -5536,7 +5559,7 @@ routes['c/production'] = async arg => {
     const e = evs[r.event_id], rb = readyBy(e);
     let amt, por;
     if (r.kind === 'buffet') { amt = (r.servings ? num(r.servings) : num(r.pax)) + ' pax'; por = r.servings ? num(r.servings) : num(r.pax); }
-    else if (r.kind === 'trays') { amt = fq(r.qty || 1) + ' tray' + (num(r.qty) > 1 ? 's' : ''); por = r.tray_serves ? num(r.qty || 1) * num(r.tray_serves) : null; }
+    else if (r.kind === 'trays') { amt = fq(r.qty || 1) + ' ' + trayU('trays', r.qty || 1, r); por = r.tray_serves ? num(r.qty || 1) * num(r.tray_serves) * medScale(r) : null; }
     else { amt = fq(r.qty || 1) + (r.kind === 'packs' || r.kind === 'tasting' ? ' ' + kUnit(r.kind, r.qty || 1) : ''); por = num(r.qty || 1); }
     if (por == null) d.exact = false; else d.portions += por;
     if (rb && (!d.ready || rb < d.ready)) d.ready = rb;
@@ -8630,7 +8653,7 @@ function linesFromEvent(ev, menu) {
     const pax = num(ev.pax), c = num(ev.contract_price), items = COURSES.flatMap(c => sortMenu(menu.filter(m => m.course === c))).concat(menu.filter(m => !COURSES.includes(m.course))).map(nm).filter(Boolean).join('\n');
     return [{ label: ev.sheet?.pkg ? ev.sheet.pkg + ' package' : 'Catering package', items, rate: c && pax ? Math.round(c / pax * 100) / 100 : c, qty: c && !pax ? 1 : null, unit: c && !pax ? '' : 'head' }];
   }
-  const L = menu.map(m => ({ label: nm(m) || 'Item', items: m.note || '', rate: 0, qty: num(m.qty) || 1, unit: m.course === 'Drinks' || DRINK_RE.test(nm(m) || '') ? '' : kUnit(ev.kind, 1) }));
+  const L = menu.map(m => ({ label: nm(m) || 'Item', items: m.note || '', rate: 0, qty: num(m.qty) || 1, unit: m.course === 'Drinks' || DRINK_RE.test(nm(m) || '') ? '' : trayU(ev.kind, 1, m) }));
   L.sort((x, y) => (x.unit ? 0 : 1) - (y.unit ? 0 : 1));   // trays / packs first, then drinks
   if (ev.sheet?.fulfil === 'Delivery') L.push({ label: 'Delivery', items: ev.venue || '', rate: 0, qty: 1, unit: '' });
   return L.length ? L : [{ label: 'Food trays', items: '', rate: num(ev.contract_price), qty: 1, unit: '' }];
