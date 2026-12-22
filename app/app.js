@@ -599,7 +599,7 @@ routes['c/events'] = async arg => {
   return `<div class="row"><h1>Events</h1><span class="sp"></span><button class="ghost" data-act="daySum">Events summary</button>${can('catering', 'event_specialist', 'manager') ? '<a class="btn pri" href="#/c/event-new">＋ New event</a>' : ''}</div>
    ${dups.length ? `<a class="hw-inbox" href="#/c/duplicates"><b>${dups.length}</b><span>possible duplicate event${dups.length > 1 ? 's' : ''} (same client, same day)</span><em>Review →</em></a>` : ''}
    <div class="ev-tools"><div class="seg">${tabs.map(([k, l]) => `<a href="#/c/events/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
-     <div class="evs-box"><input type="search" class="evs-in" data-evsearch placeholder="Search client, date (dec 20), ref, venue…" autocomplete="off" aria-label="Search events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
+     <div class="evs-box"><input type="search" class="evs-in" data-evsearch placeholder="Search client, date (dec 20), ref, venue, dish…" autocomplete="off" aria-label="Search events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
    ${stChips}
    ${ev.length ? (tab === 'upcoming' ? [['Today', ev.filter(e => e.event_date === t)], ['Tomorrow', ev.filter(e => e.event_date === addDays(t, 1))], ['Upcoming', ev.filter(e => e.event_date > addDays(t, 1))]] : [['', ev]])
       .filter(([h, g]) => g.length || h === 'Today').map(([h, g]) => `${h ? `<h2 class="ev-grp">${h} <span class="evb-n">${g.length}</span>${h !== 'Upcoming' && g.length ? `<span class="evd-sum">${evDaySum(g)}</span>` : ''}</h2>` : ''}${g.length
@@ -623,16 +623,23 @@ async function evsIndex(src) {
   if (EVS.idx[src] && Date.now() - (EVS.at[src] || 0) < 60000) return EVS.idx[src];
   if (src === 'board') {   // the team board: upcoming events only, no client phones; menus are searchable too
     const rows = (await db.rpc('events_board', { p_from: today(), p_to: addDays(today(), BOARD_DAYS) })).filter(e => !['done', 'closed'].includes(e.status));
-    EVS.idx.board = rows.map(e => ({ e, name: e.client || e.title, href: '#evb-' + e.id,
+    EVS.idx.board = rows.map(e => ({ e, name: e.client || e.title, href: '#evb-' + e.id, dishes: (e.menu || []).map(m => m.name).filter(Boolean),
       hay: evsNorm([e.client, e.title, e.ref, e.venue, e.event_type, KIND[e.kind], fmtD(e.event_date), ...(e.menu || []).map(m => m.name)].join(' · ')) }));
     EVS.at.board = Date.now(); return EVS.idx.board;
   }
-  const ev = await db.select('events', { cols: 'id,ref,title,kind,event_type,event_date,serve_time,pax,status,venue,client_id,sheet', order: [['event_date', false]] });
+  const EVC = 'id,ref,title,kind,event_type,event_date,serve_time,pax,status,venue,client_id,sheet';
+  let ev; try { ev = await db.select('events', { cols: EVC + ',event_menu(custom_name,dishes(name))', order: [['event_date', false]] }); }
+  catch (x) {   // the joined read failed: read the menu lines separately (search still works without dishes if those fail too)
+    ev = await db.select('events', { cols: EVC, order: [['event_date', false]] });
+    try { const [ml, ds] = await Promise.all([db.select('event_menu', { cols: 'event_id,dish_id,custom_name' }), db.select('dishes', { cols: 'id,name' })]);
+      const dn = {}; ds.forEach(d => dn[d.id] = d.name); const by = {}; ml.forEach(m => (by[m.event_id] ||= []).push({ custom_name: m.custom_name, dishes: m.dish_id ? { name: dn[m.dish_id] } : null }));
+      ev.forEach(e => e.event_menu = by[e.id] || []); } catch (y) {} }
   const ids = [...new Set(ev.map(e => e.client_id).filter(Boolean))], cl = {};
   if (ids.length) (await db.select('clients', { cols: 'id,name,phone', in: { id: ids } })).forEach(c => cl[c.id] = c);
   EVS.list = ev.map(e => { const c = cl[e.client_id] || {}, sh = e.sheet || {}, name = evClient(e, c);
     const phone = [c.phone, sh.mobile].filter(Boolean).join(' ');
-    return { e, name, href: '#/c/event/' + e.id, hay: evsNorm([name, e.title, e.ref, e.venue, e.event_type, sh.contact, phone, phone.replace(/\D/g, ''), KIND[e.kind], fmtD(e.event_date)].join(' · ')) }; });
+    const dishes = [...new Set((e.event_menu || []).map(m => m.dishes?.name || m.custom_name).filter(Boolean))];
+    return { e, name, href: '#/c/event/' + e.id, dishes, hay: evsNorm([name, e.title, e.ref, e.venue, e.event_type, sh.contact, phone, phone.replace(/\D/g, ''), KIND[e.kind], fmtD(e.event_date), ...dishes].join(' · ')) }; });
   EVS.at.cat = Date.now(); return (EVS.idx.cat = EVS.list);
 }
 // Dates in the search: "dec 20", "december 20", "20 dec", "12/20", "2026-12-20", "today", "tomorrow", or a month alone ("december")
@@ -656,17 +663,25 @@ function evsFind(q, src) {
   q = evsNorm(q).trim(); if (!q) return [];
   const dt = evsDate(q), words = (dt ? dt.rest : q).split(/\s+/).filter(Boolean);
   const t = today();
-  return (EVS.idx[src || 'cat'] || []).filter(x => (!dt || dt.test(x.e.event_date)) && words.every(w => x.hay.includes(w.replace(/^0/, '')) || x.hay.includes(w)))
-    .map(x => { const n = evsNorm(x.name); const score = (dt || !words.length ? 0 : n.startsWith(words[0]) ? 0 : n.split(/\s+/).some(p => p.startsWith(words[0])) ? 1 : 2) * 1e9 + Math.abs(Date.parse(x.e.event_date) - Date.parse(t)) / 864e5 + (x.e.event_date < t ? 1e5 : 0); return { ...x, score }; })
-    .sort((a, b) => dt ? (a.e.event_date.localeCompare(b.e.event_date) || String(a.e.serve_time || '').localeCompare(String(b.e.serve_time || ''))) : a.score - b.score).slice(0, dt ? 30 : 8);
+  let byDish = false;
+  const hits = (EVS.idx[src || 'cat'] || []).filter(x => (!dt || dt.test(x.e.event_date)) && words.every(w => x.hay.includes(w.replace(/^0/, '')) || x.hay.includes(w)))
+    .map(x => { const n = evsNorm(x.name);
+      // dishes on this event that hold a searched word (shown under the event, and a dish search lists more events)
+      const dm = words.length ? (x.dishes || []).filter(d => { const nd = evsNorm(d); return words.some(w => w.length > 1 && nd.includes(w)); }) : [];
+      if (dm.length && !words.every(w => n.includes(w))) byDish = true; const score = (dt || !words.length ? 0 : n.startsWith(words[0]) ? 0 : n.split(/\s+/).some(p => p.startsWith(words[0])) ? 1 : 2) * 1e9 + Math.abs(Date.parse(x.e.event_date) - Date.parse(t)) / 864e5 + (x.e.event_date < t ? 1e5 : 0); return { ...x, score, dm }; })
+    .sort((a, b) => dt ? (a.e.event_date.localeCompare(b.e.event_date) || String(a.e.serve_time || '').localeCompare(String(b.e.serve_time || ''))) : a.score - b.score);
+  return hits.slice(0, dt || byDish ? 30 : 8);
 }
 const evsMark = (txt, q) => { let h = esc(txt); evsNorm(q).split(/\s+/).filter(w => w.length > 1).forEach(w => { const i = evsNorm(txt).indexOf(w); if (i >= 0 && evsNorm(txt).length === txt.length) h = esc(txt.slice(0, i)) + '<mark>' + esc(txt.slice(i, i + w.length)) + '</mark>' + esc(txt.slice(i + w.length)); }); return h; };
+const evsMore = () => isAdmin() || member('catering');   // the board can fall back to all events (past ones too) for the event team
 function evsShow(inp) {
   const box = inp.parentElement.querySelector('.evs-sug'), q = inp.value.trim(), src = inp.dataset.evsearch || 'cat';
   if (!q || !EVS.idx[src]) { box.hidden = true; box.innerHTML = ''; return; }
-  const hits = evsFind(q, src); EVS.sel = hits.length ? 0 : -1; EVS.hits = hits;
-  box.innerHTML = hits.length ? hits.map((x, i) => `<a class="evs-it${i === 0 ? ' on' : ''}" href="${x.href}" data-i="${i}"><div class="evs-d"><b>${esc(fmtD(x.e.event_date).split(',')[0])}</b><span>${esc(fmtD(x.e.event_date).split(',').slice(1).join(',').trim())}</span></div>
-      <div class="evs-m"><b>${evsMark(x.name, q)}</b><span>${esc([x.e.event_type, x.e.ref, x.e.pax ? x.e.pax + ' guests' : '', x.e.venue].filter(Boolean).join(' · '))}</span></div>${chip(EVENT_STATUS[x.e.status], statusTone(x.e.status))}</a>`).join('')
+  let hits = evsFind(q, src), head = '';
+  if (!hits.length && src === 'board' && EVS.idx.cat && evsMore()) { hits = evsFind(q, 'cat'); if (hits.length) head = `<div class="evs-none">No upcoming event has “${esc(q)}”. Other events, past ones too:</div>`; }
+  EVS.sel = hits.length ? 0 : -1; EVS.hits = hits;
+  box.innerHTML = hits.length ? head + hits.map((x, i) => `<a class="evs-it${i === 0 ? ' on' : ''}" href="${x.href}" data-i="${i}"><div class="evs-d"><b>${esc(fmtD(x.e.event_date).split(',')[0])}</b><span>${esc(fmtD(x.e.event_date).split(',').slice(1).join(',').trim())}</span></div>
+      <div class="evs-m"><b>${evsMark(x.name, q)}</b><span>${esc([x.e.event_type, x.e.ref, x.e.pax ? x.e.pax + ' guests' : '', x.e.venue].filter(Boolean).join(' · '))}</span>${x.dm?.length ? `<span class="evs-dish">Menu: ${x.dm.slice(0, 4).map(d => evsMark(d, q)).join(', ')}${x.dm.length > 4 ? ` +${x.dm.length - 4}` : ''}</span>` : ''}</div>${chip(EVENT_STATUS[x.e.status], statusTone(x.e.status))}</a>`).join('')
     : `<div class="evs-none">No ${src === 'board' ? 'upcoming ' : ''}event matches “${esc(q)}”.</div>`;
   box.hidden = false;
 }
@@ -675,6 +690,8 @@ document.addEventListener('input', async e => {
   const src = inp.dataset.evsearch || 'cat';
   if (!EVS.idx[src] || Date.now() - (EVS.at[src] || 0) > 60000) { try { await evsIndex(src); } catch (x) { return; } }
   evsShow(inp);
+  // nothing upcoming: load all events once so the board can show past or later ones with that client or dish
+  if (src === 'board' && !EVS.hits.length && inp.value.trim() && evsMore() && (!EVS.idx.cat || Date.now() - (EVS.at.cat || 0) > 60000)) { try { await evsIndex('cat'); evsShow(inp); } catch (x) {} }
 });
 document.addEventListener('focusin', e => { const i = e.target.closest('[data-evsearch]'); if (i) evsIndex(i.dataset.evsearch || 'cat').catch(() => {}); });
 // Board: a suggestion scrolls to that event's card, opens its menu and flashes it

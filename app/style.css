@@ -1714,6 +1714,7 @@ html.night .segb span{background:#1b2540;color:#e9ecf5;border-color:#33415f}html
 .evs-d{flex:0 0 74px;display:flex;flex-direction:column;line-height:1.2}.evs-d b{font-size:12px;letter-spacing:.08em;color:#8a5a00}.evs-d span{font-size:12.5px;color:#5b6274}
 .evs-m{flex:1;min-width:0;display:flex;flex-direction:column}.evs-m b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.evs-m span{font-size:12.5px;color:#5b6274;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .evs-m mark{background:#f6e3a8;color:inherit;border-radius:3px;padding:0 1px}
+.evs-m span.evs-dish{color:#8a5a00;font-weight:600}
 .evs-none{padding:14px;color:#5b6274;font-size:14px}
 @media (max-width:640px){.evs-box{max-width:none;margin-left:0;flex-basis:100%}}
 @media print{.evs-box{display:none}}
