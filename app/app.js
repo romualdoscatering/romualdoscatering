@@ -123,6 +123,36 @@ document.addEventListener('change', e => {
 // Ingredient names match whatever the spacing, capitals or punctuation ("aji-ginisa" = "Aji Ginisa")
 const normName = s => String(s || '').toLowerCase().replace(/[^a-z0-9ñ]+/g, '');
 function itemIdFromName(name) { const n = normName(name); return n ? S.items.find(i => normName(i.name) === n)?.id || null : null; }
+// Dish typed by hand: { exact } when it is a dish on the list written differently ("3 cheese caldereta"),
+// { near } when one dish is close enough to ask "Did you mean …?" (a typo, a missing word). Staff can always keep what they typed.
+function editDist(a, b) {
+  if (Math.abs(a.length - b.length) > 3) return 9; let p = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; }
+  return p[b.length];
+}
+function dishGuess(typed) {
+  const n = normName(typed); if (n.length < 3) return {};
+  const list = S.dishes.filter(d => d.active && cateringDish(d));
+  const ex = list.find(d => normName(d.name) === n) || S.dishById[S.aliasMap?.[String(typed).toLowerCase().trim()]] || S.dishById[Object.entries(S.aliasMap || {}).find(([a]) => normName(a) === n)?.[1]];
+  if (ex) return { exact: ex };
+  const words = s => String(s).toLowerCase().split(/[^a-z0-9ñ]+/).filter(w => w.length > 2);
+  const tw = words(typed);
+  const scored = list.map(d => { const m = normName(d.name), dw = words(d.name);
+    const dist = editDist(n, m), tol = n.length >= 12 ? 3 : n.length >= 6 ? 2 : 1;
+    const inWords = tw.length >= 2 && tw.every(w => dw.some(x => x === w || (x.length > 4 && editDist(w, x) <= 1)));   // "pompano soy ginger"
+    const contains = n.length >= 6 && (m.includes(n) || n.includes(m));
+    return { d, s: dist <= tol ? dist : inWords ? 2.5 : contains ? 3 : 99 }; }).filter(x => x.s < 99).sort((a, b) => a.s - b.s);
+  if (!scored.length || (scored[1] && scored[1].s === scored[0].s)) return {};   // nothing close, or two equally close: don't guess
+  return { near: scored[0].d };
+}
+// Before saving a typed dish name: fix spelling to the list's name, or ask about a close match. Returns the name to save.
+function settleDishName(typed) {
+  const t = String(typed || '').replace(/\s+/g, ' ').trim(), g = dishGuess(t);
+  if (g.exact) return g.exact.name;
+  if (g.near && confirm(`"${t}" is not on the dish list.\n\nDid you mean: ${g.near.name}?\n\nOK = use ${g.near.name} (linked to its recipe and costing)\nCancel = keep "${t}" as typed`)) return g.near.name;
+  return t;
+}
+const needsCount = kind => kind && kind !== 'buffet';   // trays, packed meals and tastings are cooked by the count
 // One ingredient that contains what was typed (or the other way round) → offered as "Did you mean …?"
 function itemGuess(name) {
   const n = normName(name); if (n.length < 3) return null;
@@ -475,15 +505,16 @@ routes.events = async () => {
   const [all] = await Promise.all([db.rpc('events_board', { p_from: t, p_to: addDays(t, BOARD_DAYS) }), appCfg()]);
   const FIN = ['done', 'closed'], rows = all.filter(e => !FIN.includes(e.status)), fin = all.filter(e => FIN.includes(e.status));
   const on = d => rows.filter(e => e.event_date === d), later = rows.filter(e => e.event_date > tm);
-  const sec = (cls, title, sub, list, open, empty) => `<section class="evb-sec ${cls}"><h2>${title} <span class="evb-n">${list.length}</span><span class="evb-d">${sub}</span></h2>
+  const lbl = d => on(d).some(e => e.kind !== 'buffet' && ['confirmed', 'in_prep'].includes(e.status)) ? `<button class="ghost sm evb-lbl" data-act="trayLabels" data-day="${d}" title="One label per tray for every confirmed order this day">Tray labels</button>` : '';
+  const sec = (cls, title, sub, list, open, empty, day) => `<section class="evb-sec ${cls}"><h2>${title} <span class="evb-n">${list.length}</span><span class="evb-d">${sub}</span>${day ? lbl(day) : ''}</h2>
     ${list.length ? list.map(e => boardCard(e, open)).join('') : `<div class="evb-empty">${empty}</div>`}</section>`;
   const days = [...new Set(later.map(e => e.event_date))];
   return `<div class="row"><h1>Events</h1><span class="sp"></span><button class="ghost" data-act="daySum">Events summary</button>${member('catering') ? '<a class="btn ghost" href="#/c/events">Catering list</a>' : ''}</div>
     <p class="mut small" style="margin-top:-6px">What's coming up for the whole team — updates by itself every minute. Prices and client contact details aren't shown here.</p>
     <div class="ev-tools evb-tools"><div class="evs-box"><input type="search" class="evs-in" data-evsearch="board" placeholder="Search client, date (dec 20), venue, dish…" autocomplete="off" aria-label="Search upcoming events" aria-autocomplete="list"><div class="evs-sug" hidden></div></div></div>
-    ${sec('today', 'Today', fmtLong(t), on(t), true, fin.length ? 'All of today\'s events are done.' : 'No events today.')}
+    ${sec('today', 'Today', fmtLong(t), on(t), true, fin.length ? 'All of today\'s events are done.' : 'No events today.', t)}
     ${fin.length ? `<details class="card evb-fin"><summary>Done <span class="evb-n">${fin.length}</span> <span class="small mut">moved here once marked done${member('catering') ? ' · older ones are under <a href="#/c/events/past">Catering list → Past</a>' : ''}</span></summary>${fin.map(e => boardCard(e, false)).join('')}</details>` : ''}
-    ${sec('tmr', 'Tomorrow', fmtLong(tm), on(tm), true, 'No events tomorrow.')}
+    ${sec('tmr', 'Tomorrow', fmtLong(tm), on(tm), true, 'No events tomorrow.', tm)}
     <section class="evb-sec later"><h2>Upcoming <span class="evb-n">${later.length}</span><span class="evb-d">next ${BOARD_DAYS - 1} days</span></h2>
     ${later.length ? days.map(d => `<h4 class="evb-day">${esc(fmtLong(d))}</h4>${later.filter(e => e.event_date === d).map(e => boardCard(e, false)).join('')}`).join('') : '<div class="evb-empty">Nothing booked yet.</div>'}</section>`;
 };
@@ -737,6 +768,17 @@ routes['c/event-new'] = async () => {
 const FORMS = {};
 FORMS.newEvent = async f => {
   if (!(f.client_name || '').trim()) return toast('Enter the client name.', true);
+  // Same client on the same day already booked? Ask before making a second order (Dec 24: one order was saved twice).
+  const who = s => normName(String(s || '').replace(/^\s*(ms|mr|mrs|miss|sir|ma'?am|maam|dr|engr|atty)\.?\s+/i, ''));
+  const phone = s => String(s || '').replace(/\D/g, '').slice(-10);
+  const same = (await db.select('events', { cols: 'id,ref,title,status,client_id,serve_time,sheet', eq: { event_date: f.event_date } }).catch(() => [])).filter(e => e.status !== 'cancelled');
+  if (same.length) {
+    const cn = await db.select('clients', { cols: 'id,name,phone', in: { id: [...new Set(same.map(e => e.client_id).filter(Boolean))] } }).catch(() => []);
+    const cBy = Object.fromEntries(cn.map(c => [c.id, c])), me = who(f.client_name), ph = phone(f.client_phone);
+    const dup = same.filter(e => { const c = cBy[e.client_id] || {}, names = [c.name, e.title].map(who);
+      return (me.length >= 4 && names.some(n => n && (n === me || (n.length >= 6 && me.length >= 6 && (n.includes(me) || me.includes(n)))))) || (ph.length >= 10 && [c.phone, e.sheet?.mobile].map(phone).includes(ph)); });
+    if (dup.length && !confirm(`${f.client_name.trim()} already has ${dup.length === 1 ? 'an order' : dup.length + ' orders'} on ${fmtD(f.event_date)}:\n\n${dup.map(e => `${e.ref} · ${cBy[e.client_id]?.name || e.title}${e.serve_time ? ' · ' + fmtClock(e.serve_time) : ''} · ${EVENT_STATUS[e.status] || e.status}`).join('\n')}\n\nAdd to that order instead to avoid cooking it twice.\n\nOK = create a separate order anyway\nCancel = go back`)) return;
+  }
   const client_id = await saveClient(f, null);
   const row = { kind: f.kind, title: (f.title || '').trim() || autoTitle(f.client_name.trim(), f.event_type), event_type: f.event_type || null, event_date: f.event_date, serve_time: f.serve_time || null,
     pax: f.pax ? parseInt(f.pax) : null, venue: f.venue || null, client_id, status: 'draft' };
@@ -857,11 +899,13 @@ routes['c/event'] = async id => {
   const lineName = m => m.dish_id ? S.dishById[m.dish_id]?.name : m.pack_id ? (S.packs.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : m.custom_name;
   const lineFlag = m => m.custom_name && !m.dish_id && !m.pack_id ? 'Off-menu' : m.dish_id ? (recipeState[m.dish_id] === 'verified' ? '' : recipeState[m.dish_id] ? 'Recipe not final' : 'No recipe yet') : '';
   const lineChip = m => lineFlag(m) ? chip(lineFlag(m), 'warn') : '';
+  const noCount = m => needsCount(ev.kind) && !(num(m.qty) > 0);
+  const nNoCount = menu.filter(noCount).length;
   const toBuy = needs.filter(n => num(n.to_buy) > 0);
   const margin = cost && ev.contract_price ? num(ev.contract_price) - num(cost.total_cost) : null;
   return `${evBar(ev, client)}<div class="row"><a href="#/c/events" class="back">‹ Events</a></div>
   <div id="evlive"></div>
-  <div class="row" id="evhead"><h1>${esc(evClient(ev, client))}</h1>${canEdit && ev.status !== 'closed' ? `<label class="st-pick tone-${statusTone(ev.status) || 'plain'}" title="Change the status"><span class="sr">Status</span><select data-evstatus="${ev.id}">${Object.entries(EVENT_STATUS).filter(([k]) => k !== 'closed').map(([k, l]) => opt(k, l, ev.status === k)).join('')}</select></label>` : chip(EVENT_STATUS[ev.status], statusTone(ev.status))}<span class="sp"></span>${doneBtn(ev, 'lg')}<button class="pdf lg" data-act="evPdf" data-id="${ev.id}" title="Print the one-page event sheet: works at any status, for the team's hard copy">Print event sheet (PDF)</button><button class="pdf lg" data-act="kitchenPdf" data-id="${ev.id}" title="Internal sheet for the kitchen: what to cook, times and reminders">Kitchen sheet (PDF)</button></div>
+  <div class="row" id="evhead"><h1>${esc(evClient(ev, client))}</h1>${canEdit && ev.status !== 'closed' ? `<label class="st-pick tone-${statusTone(ev.status) || 'plain'}" title="Change the status"><span class="sr">Status</span><select data-evstatus="${ev.id}">${Object.entries(EVENT_STATUS).filter(([k]) => k !== 'closed').map(([k, l]) => opt(k, l, ev.status === k)).join('')}</select></label>` : chip(EVENT_STATUS[ev.status], statusTone(ev.status))}<span class="sp"></span>${doneBtn(ev, 'lg')}<button class="pdf lg" data-act="evPdf" data-id="${ev.id}" title="Print the one-page event sheet: works at any status, for the team's hard copy">Print event sheet (PDF)</button><button class="pdf lg" data-act="kitchenPdf" data-id="${ev.id}" title="Internal sheet for the kitchen: what to cook, times and reminders">Kitchen sheet (PDF)</button>${ev.kind !== 'buffet' ? `<button class="pdf lg" data-act="trayLabels" data-id="${ev.id}" title="One label per tray: client, order number, time, pick-up or delivery">Tray labels</button>` : ''}</div>
   ${evHero(ev, client)}
   ${await evAssist(ev, client, { menu, prs, run: runTeam() && goesOut(ev) ? (await db.rpc('runs_for', { p_date: ev.event_date }).catch(() => [])).find(r => r.id === ev.id) : null })}
   ${changedLine(ev, names)}
@@ -886,19 +930,20 @@ routes['c/event'] = async id => {
   ${xfers.length ? `<section class="card"><div class="row"><h2>Food from the restaurant kitchen</h2><span class="sp"></span>${canSeeCost() ? `<b>${peso(xfers.reduce((a, m) => a + (m.kind === 'from_catering' ? -1 : 1) * kmVal(m), 0))}</b>` : ''}</div>
     ${xfers.map(m => `<div class="mline"><span>${m.kind === 'from_catering' ? 'Back to the restaurant' : 'Sent to the event'} · ${fq(m.qty)} ${esc(S.dishById[m.dish_id]?.name || 'dish')}</span><span class="sp"></span><span class="small mut">${esc(fmtD(m.count_date))}${canSeeCost() && m.unit_cost ? ' · ' + peso(kmVal(m)) : ''}</span></div>`).join('')}</section>` : ''}
   <section class="card menu-card${menuSumOn() && byCourse.length ? ' sum' : ''}"><div class="row"><h2>Menu</h2><span class="sp"></span><span class="small mut">${menu.length} ${menu.length === 1 ? 'dish' : 'dishes'}${ev.kind === 'buffet' && ev.pax ? ` · buffet for ${ev.pax} guests` : ''}</span>${byCourse.length ? `<button type="button" class="ghost sm menu-tg" data-act="menuSum" aria-pressed="${menuSumOn()}">${menuSumOn() ? 'Show full menu' : 'Summary only'}</button>` : ''}</div>
+   ${nNoCount ? `<div class="alert bad"><b>${nNoCount} ${nNoCount === 1 ? 'dish has' : 'dishes have'} no ${kUnit(ev.kind)} count.</b> The kitchen counts these as 1 until fixed. Tap Edit on the dish to add it.</div>` : ''}
    ${byCourse.length ? `<div class="menu-sum">${byCourse.map(([c, l]) => `<div><b>${esc(c)}</b><span>${sortMenu(l).map(m => esc(lineName(m)) + (m.qty ? ` <i>(${fq(m.qty)}${isMed(m) ? ' medium' : ''})</i>` : '')).join(', ')}</span></div>`).join('')}</div>` : ''}
    ${byCourse.length ? `<div class="mg3">${byCourse.map(([c, l]) => `<div class="mg3-c"><h3 class="mg3-h">${esc(c)}<span>${l.length}</span></h3>${sortMenu(l).map(m => { const d = S.dishById[m.dish_id], fl = lineFlag(m);
-     const meta = [c === 'Main' && d ? esc(d.category) : '', fl ? `<span class="mg3-fl">${esc(fl)}</span>` : ''].filter(Boolean).join('<i>·</i>');
+     const meta = [noCount(m) ? `<span class="mg3-fl bad">No ${kUnit(ev.kind)} count</span>` : '', c === 'Main' && d ? esc(d.category) : '', fl ? `<span class="mg3-fl">${esc(fl)}</span>` : ''].filter(Boolean).join('<i>·</i>');
      return `<div class="mg3-r"><div class="mg3-t"><div class="mg3-n">${esc(lineName(m))}${m.qty ? `<span class="mg3-q">${fq(m.qty)} ${trayU(ev.kind, m.qty, m)}</span>` : ''}</div>${meta ? `<div class="mg3-m">${meta}</div>` : ''}${m.note ? `<div class="mg3-note">${esc(m.note)}</div>` : ''}</div>
        ${canMenu ? `<div class="mg3-a"><button type="button" class="mg3-e" data-act="menuNote" data-id="${m.id}" data-name="${esc(lineName(m) || '')}" data-note="${esc(m.note || '')}" data-qty="${m.qty ?? ''}" data-size="${isMed(m) ? 'medium' : ''}" data-pack="${m.pack_id ? 1 : ''}" data-unit="${ev.kind === 'buffet' ? '' : kUnit(ev.kind)}">Edit</button><button class="mg3-x" title="Remove from the menu" aria-label="Remove ${esc(lineName(m) || 'dish')}" data-act="rmMenu" data-id="${m.id}">✕</button></div>` : ''}</div>`; }).join('')}</div>`).join('')}</div>` : '<p class="mut">No dishes yet.</p>'}
-   ${canMenu ? `<div class="addbox"><div class="small"><b>Add a dish</b></div><form data-form="addMenu" data-id="${ev.id}" class="addline">
+   ${canMenu ? `<div class="addbox"><div class="small"><b>Add a dish</b></div><form data-form="addMenu" data-id="${ev.id}" data-kind="${ev.kind}" class="addline">
      <select name="course" aria-label="Course">${COURSES.map(c => opt(c, c, c === (S.lastCourse || 'Main'))).join('')}</select>
      ${ev.kind === 'packs' && S.packs.length ? `<select name="pack_id">${opt('', 'Dish (type below)')}${S.packs.map(p => opt(p.id, p.name)).join('')}</select>` : ''}
      <select name="cat" aria-label="Main dish type"${(S.lastCourse || 'Main') !== 'Main' ? ' hidden' : ''}>${opt('', 'All mains')}${mainCats().map(c => opt(c, c, c === S.lastCat)).join('')}</select>
      <input name="dish" list="dl-dishes" placeholder="Type or pick a dish" autocomplete="off">
-     ${ev.kind !== 'buffet' ? `<input name="qty" type="number" step="any" min="0" placeholder="${kUnit(ev.kind)}" class="qty">` : ''}
+     ${ev.kind !== 'buffet' ? `<input name="qty" type="number" step="any" min="0" placeholder="${kUnit(ev.kind)} *" class="qty" aria-label="How many ${kUnit(ev.kind)}">` : ''}
      <button class="pri">Add</button></form><datalist id="dl-dishes">${dishOptions(S.lastCourse || 'Main', (S.lastCourse || 'Main') === 'Main' ? S.lastCat || '' : '')}</datalist>
-     <p class="small mut">Pick the course first to shorten the list. Unknown dishes are kept as off-menu for the chef.${ev.kind === 'buffet' ? ' Buffet quantities come from the guest count.' : ''}</p></div>` : ''}
+     <p class="small mut">Pick the course first to shorten the list. You can still type a dish: if it is close to one on the list, the app asks if you meant that one. Unknown dishes are kept as off-menu for the chef.${ev.kind === 'buffet' ? ' Buffet quantities come from the guest count.' : ` How many ${kUnit(ev.kind)} is required.`}</p></div>` : ''}
   </section>
   ${await menuPricingHtml({ ...ev, contract_price: (await contractOf([ev.id]))[ev.id] }, menu)}
 
@@ -1076,11 +1121,13 @@ function evHero(ev, client) {
    <div class="ev-hero">${cells.map(([l, v]) => `<div><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join('')}</div>`;
 }
 FORMS.addMenu = async (f, el) => {
-  const id = el.dataset.id, qty = f.qty ? num(f.qty) : null;
+  const id = el.dataset.id, qty = f.qty ? num(f.qty) : null, kind = el.dataset.kind;
+  if (needsCount(kind) && f.qty !== undefined && !(qty > 0)) { el.qty?.focus(); return toast(`Enter how many ${kUnit(kind)} first. The kitchen cooks by this count.`, true); }
   if (f.pack_id) { await db.insert('event_menu', { event_id: id, course: f.course, pack_id: f.pack_id, qty }); return refresh(); }
   S.lastCourse = f.course; S.lastCat = f.cat || '';
   if (!f.dish?.trim()) return toast('Type a dish name.', true);
-  const n = await db.rpc('add_menu_text', { p_event: id, p_course: f.course, p_text: f.dish, p_qty: qty });
+  const dish = settleDishName(f.dish);
+  const n = await db.rpc('add_menu_text', { p_event: id, p_course: f.course, p_text: dish, p_qty: qty });
   toast(n > 1 ? `Added as ${n} dishes` : 'Added'); refresh();
 };
 FORMS.addExtra = async (f, el) => {
@@ -1104,7 +1151,7 @@ const ACT = {};
 // the trays/packs, and a note or spec (e.g. sauce on the side). The note shows on the event page, the Events board and the printouts.
 ACT.menuNote = el => {
   const D = el.dataset, box = document.createElement('div'); box.className = 'modal';
-  box.innerHTML = `<form class="card" data-form="menuNoteSave" data-id="${D.id}" data-was="${esc(D.name || '')}"><div class="row"><h2>Edit dish</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+  box.innerHTML = `<form class="card" data-form="menuNoteSave" data-id="${D.id}" data-was="${esc(D.name || '')}" data-count="${D.unit && D.unit !== 'buffet' ? esc(D.unit) : ''}"><div class="row"><h2>Edit dish</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
     ${D.pack ? `<p><b>${esc(D.name)}</b></p>` : `<label>Dish name<input name="name" required maxlength="100" list="dish-names" value="${esc(D.name || '')}"><datalist id="dish-names">${S.dishes.filter(d => d.active).map(d => `<option value="${esc(d.name)}">`).join('')}</datalist></label>`}
     ${D.unit || D.qty ? `<label>${D.unit ? D.unit[0].toUpperCase() + D.unit.slice(1) : 'Quantity'}<input name="qty" type="number" min="0" step="any" inputmode="decimal" value="${esc(D.qty || '')}" class="qty"></label>` : ''}
     ${/^trays?$/.test(D.unit || '') && !D.pack ? `<label>Tray size<select name="size">${opt('', 'Large (standard)', D.size !== 'medium')}${opt('medium', `Medium (serves about ${medServes()})`, D.size === 'medium')}</select></label>` : ''}
@@ -1117,8 +1164,10 @@ ACT.menuNote = el => {
 FORMS.menuNoteSave = async (f, el) => {
   const row = { note: (f.note || '').replace(/\s+/g, ' ').trim() || null };
   if (f.qty !== undefined) row.qty = f.qty === '' ? null : num(f.qty);
+  if (f.qty !== undefined && el.dataset.count && !(num(f.qty) > 0)) { el.qty?.focus(); return toast(`Enter how many ${el.dataset.count}. The kitchen cooks by this count.`, true); }
   if (f.size !== undefined) row.tray_size = f.size === 'medium' ? 'medium' : null;
-  const name = (f.name || '').replace(/\s+/g, ' ').trim();
+  let name = (f.name || '').replace(/\s+/g, ' ').trim();
+  if (name && name !== el.dataset.was) name = settleDishName(name);
   let linked = null;
   if (f.name !== undefined && name && name !== el.dataset.was) {
     const d = await db.rpc('find_dish', { p: name }).catch(() => null);
@@ -1473,6 +1522,57 @@ window.addEventListener('beforeprint',function(){document.body.classList.remove(
 window.addEventListener('load',function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(fit)})<\/script></body></html>`;
 }
 
+// ================= Tray labels: one sticker per tray (client, order no., time, pick-up or delivery, dish, tray x of y) =================
+// For the kitchen and the release counter, so no tray leaves without its owner. Fits 3 x 8 on A4 sticker paper (70 x 37 mm) or plain paper to cut.
+async function trayLabelsOpen(title, evs) {
+  const w = window.open('', '_blank');
+  if (!w) return toast('The browser blocked the labels window. Allow pop-ups for romualdos.ph and try again.', true);
+  w.document.write('<!DOCTYPE html><title>Preparing labels…</title><body style="font:15px Montserrat,Arial,sans-serif;color:#1A2C54;display:grid;place-items:center;height:90vh;margin:0">Preparing tray labels…</body>');
+  try {
+    const ids = evs.map(e => e.id);
+    const [menu, cl] = await Promise.all([db.select('event_menu', { in: { event_id: ids }, order: [['sort'], ['id']] }),
+      db.select('clients', { cols: 'id,name', in: { id: [...new Set(evs.map(e => e.client_id).filter(Boolean))] } }).catch(() => [])]);
+    const cBy = Object.fromEntries(cl.map(c => [c.id, c.name]));
+    const nm = m => m.dish_id ? (S.dishById[m.dish_id]?.name || 'Dish') : m.pack_id ? (S.packs.find(p => p.id === m.pack_id)?.name || 'Packed meal set') : (m.custom_name || 'Item');
+    const labels = [], missing = [];
+    for (const e of evs) {
+      const s = e.sheet || {}, ful = s.fulfil || s.plan?.fulfil || (e.kind === 'buffet' ? 'Catering' : 'Pick-up');
+      const head = { who: cBy[e.client_id] || e.title || 'Order', ref: e.ref, when: `${new Date(e.event_date + 'T00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}${e.serve_time ? ' · ' + fmtClock(e.serve_time) : ''}`, ful };
+      const lines = menu.filter(m => m.event_id === e.id);
+      for (const m of lines) {
+        const q = num(m.qty), n = e.kind === 'trays' ? (q > 0 ? Math.ceil(q) : 1) : 1;
+        if (e.kind !== 'buffet' && !(q > 0)) missing.push(`${e.ref} ${nm(m)}`);
+        for (let i = 1; i <= n; i++) labels.push({ ...head, dish: nm(m), med: isMed(m), note: m.note || '',
+          cnt: e.kind === 'trays' ? (q > 0 ? (n > 1 ? `Tray ${i} of ${n}` : q < 1 ? `${fq(q)} tray` : '1 tray') : 'Tray count missing') : e.kind === 'buffet' ? '' : q > 0 ? `${fq(q)} ${kUnit(e.kind, q)}` : 'Count missing' });
+      }
+    }
+    if (!labels.length) { w.close(); return toast('No dishes to label.', true); }
+    const L = x => `<div class="lb"><div class="t"><b>${esc(x.who)}</b><span>${esc(x.ref)}</span></div><div class="d">${esc(x.dish)}${x.med ? ' <i>MEDIUM</i>' : ''}</div>${x.note ? `<div class="n">${esc(x.note)}</div>` : ''}
+      <div class="f"><span>${esc(x.when)}</span><span class="${/deliver/i.test(x.ful) ? 'dl' : ''}">${esc(x.ful)}</span><b class="${/missing/i.test(x.cnt) ? 'bad' : ''}">${esc(x.cnt)}</b></div></div>`;
+    w.document.open(); w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+<style>*{box-sizing:border-box}body{margin:0;font-family:Montserrat,Inter,Arial,sans-serif;color:#1A2C54;background:#eee}
+.bar{position:sticky;top:0;background:#1A2C54;padding:8px;display:flex;gap:8px;align-items:center;color:#fff;font-size:13px;z-index:2}.bar button{font:600 14px Montserrat,Arial;padding:8px 14px;border:0;border-radius:8px;background:#C9A227;color:#1A2C54}.bar .alt{background:#fff}
+.warn{background:#fdecea;color:#b42318;padding:8px 12px;font-size:13px}
+.pg{width:210mm;margin:10px auto;background:#fff;padding:8mm 4mm;display:grid;grid-template-columns:repeat(3,70mm);grid-auto-rows:37mm;justify-content:center}
+.lb{border:1px dashed #b8bfcc;padding:2.2mm 3mm;display:flex;flex-direction:column;overflow:hidden}
+.t{display:flex;gap:4px;align-items:baseline;justify-content:space-between;border-bottom:1.5px solid #1A2C54;padding-bottom:1mm}.t b{font-size:11.5pt;line-height:1.1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.t span{font-size:7.5pt;color:#4A5265;white-space:nowrap}
+.d{font-weight:800;font-size:12.5pt;line-height:1.12;margin-top:1.2mm;flex:1;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.d i{font-style:normal;font-size:7.5pt;background:#1A2C54;color:#fff;padding:0 3px;border-radius:2px;vertical-align:middle}
+.n{font-size:7.5pt;color:#631b1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f{display:flex;justify-content:space-between;gap:4px;font-size:7.8pt;align-items:baseline;margin-top:auto}.f b{font-size:9pt;white-space:nowrap}.f .dl{font-weight:700}.f .bad{color:#b42318}
+@media print{body{background:#fff}.bar,.warn{display:none}.pg{margin:0;padding:0;width:auto}@page{size:A4;margin:8mm 4mm}}</style></head><body>
+<div class="bar"><button onclick="window.print()">Print labels</button><button class="alt" onclick="window.close()">Close</button><span>${labels.length} label${labels.length > 1 ? 's' : ''} · A4, 3 x 8 per page</span></div>
+${missing.length ? `<div class="warn"><b>No count on ${missing.length} dish${missing.length > 1 ? 'es' : ''}</b> (printed as 1): ${missing.map(esc).join(', ')}. Fix it in the app and print again.</div>` : ''}
+<div class="pg">${labels.map(L).join('')}</div></body></html>`); w.document.close();
+  } catch (e) { w.close(); throw e; }
+}
+ACT.trayLabels = async el => {
+  const cols = 'id,ref,title,kind,status,event_date,serve_time,client_id,sheet';
+  if (el.dataset.id) { const evs = await db.select('events', { cols, eq: { id: el.dataset.id } }); return trayLabelsOpen(`Tray labels - ${evs[0]?.ref || ''}`, evs); }
+  const day = el.dataset.day, evs = (await db.select('events', { cols, eq: { event_date: day } }))
+    .filter(e => ['confirmed', 'in_prep'].includes(e.status) && e.kind !== 'buffet').sort((a, b) => (a.serve_time || '99').localeCompare(b.serve_time || '99') || String(a.ref).localeCompare(String(b.ref)));
+  if (!evs.length) return toast('No confirmed tray or packed orders that day.', true);
+  return trayLabelsOpen(`Tray labels - ${day}`, evs);
+};
 ACT.kitchenPdf = async el => { const [ev] = await db.select('events', { cols: 'ref', eq: { id: el.dataset.id } }); return kitchenOpen(`Kitchen sheet - ${ev?.ref || ''}`, [el.dataset.id]); };
 ACT.kitchenDay = async el => {
   const day = el.dataset.day, evs = (await db.select('events', { cols: 'id,status,serve_time', eq: { event_date: day } })).filter(e => !['cancelled', 'inquiry', 'draft'].includes(e.status))
