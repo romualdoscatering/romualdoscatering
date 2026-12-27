@@ -1728,6 +1728,27 @@ function cleanRef(p){
   return null;
 }
 function cleanPhoto(p){const r=cleanRef(p);if(!r)return null;return {...r,category:PHOTO_CATS.includes(p.category)?p.category:"food",caption:String(p.caption||"").slice(0,140)}}
+/* Owner's tray prices, Dec 27, 2026 (Media Noche menu). Applied on top of the saved tray lists until an admin saves the tray editor again. */
+const TRAY_FIX=[
+  ["pork",/^Patatim\s*\|.*$/m,"Classic Patatim (with shiitake mushrooms and bokchoy) | 1,750"],
+  ["chicken",/^Cordon Bleu\s*\|.*$/m,"Chicken Cordon Bleu (with pepper gravy) | 1,750"],
+  ["seafood",/^Sweet & Sour Lapu-Lapu\s*\|.*$/m,"Steamed Whole Lapu-Lapu (in black bean sauce or sweet and sour) | 2,450"],
+  ["vegetables",/^Lumpia Ubod\s*\|.*$/m,"Lumpia Ubod with Garlic Sauce | 950"],
+  ["vegetables",/^Seafood Chopsuey\s*\|.*$/m,"Seafood Chopsuey (with quail eggs) | 1,350"],
+  ["salads",/^Chicken Macaroni Salad\s*\|\s*[\d,]+\s*$/m,"Chicken Macaroni Salad | Big tub: 1,200"],
+  ["pasta",/^Signature Baked Lasagna\s*\|\s*1,750\s*$/m,"Signature Baked Lasagna | 1,840"]];
+const TRAY_ADD=[
+  ["pasta","Silky Sotanghon (long life noodles) | 950"],
+  ["desserts","Dark Chocolate Brownies | Box of 30: 780"],
+  ["desserts","Romualdo's Biko | 450"],
+  ["desserts","Leche Flan | Tub: 185"],
+  ["desserts","Caramel Maja Blanca | Tub: 185"]];
+function trayPriceFix(n){
+  for(const [k,re,line] of TRAY_FIX){const f="tray_"+k;if(typeof n[f]==="string")n[f]=n[f].replace(re,line)}
+  for(const [k,line] of TRAY_ADD){const f="tray_"+k,nm=line.split("|")[0].replace(/\s*\(.*\)\s*$/,"").trim().toLowerCase();
+    const have=String(n[f]||"").split("\n").some(l=>l.split("|")[0].replace(/\s*\(.*\)\s*$/,"").trim().toLowerCase()===nm);
+    if(!have)n[f]=(String(n[f]||"").trim()?String(n[f]).trim()+"\n":"")+line}
+}
 function applyAbout(a,g){
   if(a&&typeof a==="object"){
     const n=JSON.parse(JSON.stringify(ABOUT_DEFAULT));
@@ -1741,6 +1762,7 @@ function applyAbout(a,g){
     }
     if(typeof n.homeText==="string")n.homeText=n.homeText.replace(/more than 2,000 meals in one order/,"nearly 2,000 meals in a single order");   // record order: 1,873 pax (Aug 2026)
     for(const k of Object.keys(n))if(/^tray/.test(k)&&typeof n[k]==="string")n[k]=n[k].replace(/10\s*(?:–|-|to)\s*12 (guests|pax)/g,"12 $1");  // trays are now good for 12 guests
+    trayPriceFix(n);
     n.rev=ABOUT_REV;
     state.about=n;
     if(fresh&&Array.isArray(g)){g=g.filter(x=>!GALLERY_DROP.some(d=>String(x&&x.src||"").endsWith(d)));const have=new Set(g.map(x=>x&&(x.id||x.src)));g=SHOOT_GALLERY().filter(x=>!have.has(x.id)).concat(g)}
