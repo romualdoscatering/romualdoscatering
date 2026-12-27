@@ -1742,7 +1742,7 @@ const TRAY_ADD=[
   ["desserts","Dark Chocolate Brownies | Box of 30: 780"],
   ["desserts","Romualdo's Biko | 450"],
   ["desserts","Leche Flan | Llanera: 275"],
-  ["desserts","Caramel Maja Blanca | Tub: 185"]];
+  ["desserts","Caramel Maja Blanca | Tub: 275"]];
 function trayPriceFix(n){
   for(const [k,re,line] of TRAY_FIX){const f="tray_"+k;if(typeof n[f]==="string")n[f]=n[f].replace(re,line)}
   for(const [k,line] of TRAY_ADD){const f="tray_"+k,nm=line.split("|")[0].replace(/\s*\(.*\)\s*$/,"").trim().toLowerCase();
