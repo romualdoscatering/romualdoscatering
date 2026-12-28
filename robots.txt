@@ -1,6 +1,7 @@
 User-agent: *
 Disallow: /ops/
 Disallow: /hr/
+Disallow: /hq/
 Disallow: /app/
 Disallow: /staff-reset/
 Disallow: /test/
