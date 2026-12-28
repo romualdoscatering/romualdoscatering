@@ -845,11 +845,11 @@ footer{background:var(--wine);color:#F3E7D3;border-top:4px solid var(--gold)}foo
 .hx-close h2{color:var(--custard);font-size:clamp(28px,3.4vw,42px);margin:0 0 12px;text-align:center}
 .hx-close p{color:#D6DBE8;font-size:17px;margin:0 auto;max-width:52ch}
 .hx-close .hx-cta{justify-content:center}
-html.motion .hx-hero h1,html.motion .hx-hero-t>p,html.motion .hx-hero .hx-cta,html.motion .hx-eb{opacity:0;transform:translateY(14px);filter:blur(4px)}
-html.motion .hx-hero.hero-in h1,html.motion .hx-hero.hero-in .hx-hero-t>p,html.motion .hx-hero.hero-in .hx-cta,html.motion .hx-hero.hero-in .hx-eb{opacity:1;transform:none;filter:none;transition:opacity .9s cubic-bezier(.16,1,.3,1),transform .9s cubic-bezier(.16,1,.3,1),filter .9s cubic-bezier(.16,1,.3,1)}
-html.motion .hx-hero.hero-in .hx-hero-t>p{transition-delay:.12s}html.motion .hx-hero.hero-in .hx-cta{transition-delay:.22s}html.motion .hx-hero.hero-in .hx-eb{transition-delay:.32s}
-html.motion .hx-p1{clip-path:inset(0 0 100% 0 round 22px)}html.motion .hx-hero.hero-in .hx-p1{clip-path:inset(0 0 0 0 round 22px);transition:clip-path 1.2s cubic-bezier(.16,1,.3,1) .1s}
-html.motion .hx-p2{opacity:0;transform:translateY(24px)}html.motion .hx-hero.hero-in .hx-p2{opacity:1;transform:none;transition:opacity .9s cubic-bezier(.16,1,.3,1) .55s,transform .9s cubic-bezier(.16,1,.3,1) .55s}
+html.motion .hx-hero:not(.hero-in) h1,html.motion .hx-hero:not(.hero-in) .hx-hero-t>p,html.motion .hx-hero:not(.hero-in) .hx-cta,html.motion .hx-hero:not(.hero-in) .hx-eb,html.motion .hx-hero:not(.hero-in) .hx-p2{opacity:0;transform:translateY(12px)}
+html.motion .hx-hero.hero-in h1,html.motion .hx-hero.hero-in .hx-hero-t>p,html.motion .hx-hero.hero-in .hx-cta,html.motion .hx-hero.hero-in .hx-eb,html.motion .hx-hero.hero-in .hx-p2{transition:opacity .6s cubic-bezier(.16,1,.3,1),transform .6s cubic-bezier(.16,1,.3,1)}
+html.motion .hx-hero.hero-in .hx-hero-t>p{transition-delay:.08s}html.motion .hx-hero.hero-in .hx-cta{transition-delay:.14s}html.motion .hx-hero.hero-in .hx-eb{transition-delay:.2s}html.motion .hx-hero.hero-in .hx-p2{transition-delay:.3s}
+html.motion .hx-hero:not(.hero-in) .hx-p1{opacity:0}html.motion .hx-hero.hero-in .hx-p1{transition:opacity .7s ease-out}
+.hx-hero.hx-now,.hx-hero.hx-now *{transition:none!important}
 @media (max-width:900px){
   #view .hx-hero{padding:36px 0 44px}
   .hx-hero .hx-in{grid-template-columns:1fr;gap:34px}
@@ -1954,7 +1954,7 @@ function countUp(b){
 function bindMotion(v){
   if(MO.cleanup){MO.cleanup();MO.cleanup=null}
   if(state.view!=="home"||!document.documentElement.classList.contains("motion"))return;
-  const hero=v.querySelector(".hx-hero");if(hero&&!MO.heroDone){hero.classList.add("hero-in");MO.heroDone=true}
+  const hero=v.querySelector(".hx-hero");if(hero){if(MO.heroDone)hero.classList.add("hx-now");hero.classList.add("hero-in");MO.heroDone=true}
   const groups=[[".hx-ways h2",0],[".hx-way",110],[".hx-also",0],[".hx-sig-t",0],[".hx-sig-p",0],[".hx-lead",0],[".hx-quotes figure",110],[".hx-facts",0],[".hx-corp .pf-corp",0],[".hx-steps h2,.hx-sub",60],[".hx-steps li",110],[".hx-pics-h",0],[".hx-mosaic figure",80],[".hx-film",0],[".hx-close .hx-in",0]];
   const vh=innerHeight,todo=[];
   for(const [sel,stepMs] of groups){
