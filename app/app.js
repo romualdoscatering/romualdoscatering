@@ -733,11 +733,24 @@ function evsShow(inp) {
     : `<div class="evs-none">No ${src === 'board' ? 'upcoming ' : ''}event matches “${esc(q)}”.</div>`;
   box.hidden = false;
 }
+// Board: the cards below the search box follow it too, so a search never looks like it did nothing
+function evsFilterBoard(q) {
+  const nq = evsNorm(q || '').trim(); let keep = null;
+  if (nq && EVS.idx.board) { const dt = evsDate(nq), words = (dt ? dt.rest : nq).split(/\s+/).filter(Boolean);
+    keep = new Set(EVS.idx.board.filter(x => (!dt || dt.test(x.e.event_date)) && words.every(w => x.hay.includes(w.replace(/^0/, '')) || x.hay.includes(w))).map(x => 'evb-' + x.e.id)); }
+  document.querySelectorAll('article.evb[id^="evb-"]').forEach(c => { c.style.display = keep && !keep.has(c.id) ? 'none' : ''; });
+  document.querySelectorAll('h4.evb-day').forEach(h => { let n = h.nextElementSibling, any = false;
+    while (n && !n.matches('h4.evb-day')) { if (n.matches('article.evb') && n.style.display !== 'none') any = true; n = n.nextElementSibling; }
+    h.style.display = keep && !any ? 'none' : ''; });
+}
 document.addEventListener('input', async e => {
   const inp = e.target.closest('[data-evsearch]'); if (!inp) return;
-  const src = inp.dataset.evsearch || 'cat';
-  if (!EVS.idx[src] || Date.now() - (EVS.at[src] || 0) > 60000) { try { await evsIndex(src); } catch (x) { return; } }
-  evsShow(inp);
+  const src = inp.dataset.evsearch || 'cat', box = inp.parentElement.querySelector('.evs-sug');
+  if (!EVS.idx[src] || Date.now() - (EVS.at[src] || 0) > 60000) {
+    if (inp.value.trim() && box) { box.innerHTML = '<div class="evs-none">Searching…</div>'; box.hidden = false; }   // slow phone data: show it is working
+    try { await evsIndex(src); } catch (x) { if (box) { box.innerHTML = '<div class="evs-none">Search could not load. Check the internet, then type again.</div>'; box.hidden = false; } return; }
+  }
+  evsShow(inp); if (src === 'board') evsFilterBoard(inp.value);
   // nothing upcoming: load all events once so the board can show past or later ones with that client or dish
   if (src === 'board' && !EVS.hits.length && inp.value.trim() && evsMore() && (!EVS.idx.cat || Date.now() - (EVS.at.cat || 0) > 60000)) { try { await evsIndex('cat'); evsShow(inp); } catch (x) {} }
 });
@@ -752,7 +765,7 @@ function evsJump(href) {
 document.addEventListener('keydown', e => {
   const inp = e.target.closest('[data-evsearch]'); if (!inp) return;
   const box = inp.parentElement.querySelector('.evs-sug'), items = [...box.querySelectorAll('.evs-it')];
-  if (e.key === 'Escape') { inp.value = ''; box.hidden = true; return; }
+  if (e.key === 'Escape') { inp.value = ''; box.hidden = true; if ((inp.dataset.evsearch || 'cat') === 'board') evsFilterBoard(''); return; }
   if (!items.length || box.hidden) return;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); EVS.sel = (EVS.sel + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items.forEach((a, i) => a.classList.toggle('on', i === EVS.sel)); items[EVS.sel].scrollIntoView({ block: 'nearest' }); }
   if (e.key === 'Enter') { e.preventDefault(); const a = items[Math.max(0, EVS.sel)]; if (a) { box.hidden = true; evsJump(a.getAttribute('href')); } }
@@ -1067,7 +1080,7 @@ function sheetHtml(ev, menuRows, client, money) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,500&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
-@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}
+@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 :root{--ink:#14213F;--txt:#1F2433;--lab:#4A5265;--acc:#8A5A00;--rule:#9C9479;--wine:#631B1C}
 body{font-family:Montserrat,Arial,sans-serif;color:var(--txt);font-size:9.6pt;line-height:1.42;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#ECE8DA}
 h1,h2,.who,.hero b,.times b,.menu .d,.items .d{font-family:'Playfair Display',Georgia,serif}
@@ -1285,7 +1298,7 @@ function kitchenSheetHtml(D) {
     else add('borrow', `Resto has ${fq(x.has)}`, `${x.name}${when}. You can ask to borrow.`);
   });
   const short = (req || []).filter(r => num(r.to_buy) > 0).sort((a, b) => num(b.to_buy) - num(a.to_buy));
-  if (short.length) add('stock', 'Low stock', `${short.slice(0, 6).map(r => `${r.item} (need ${fq(r.needed)} ${r.unit || ''}, have ${fq(r.free_stock)})`).join(', ')}${short.length > 6 ? `, and ${short.length - 6} more` : ''}.`);
+  if (short.length) add('stock', 'To buy', `${short.slice(0, 6).map(r => r.item).join(', ')}${short.length > 6 ? `, and ${short.length - 6} more` : ''}. Amounts are in the Ingredients table.`);
   if (!['confirmed', 'in_prep', 'done', 'closed'].includes(ev.status)) add('other', 'Not confirmed', 'The client has not confirmed yet.');
   if (k === 'buffet' && !ev.pax) add('menu', 'No guest count', 'The batches are a guess.');
   const noQty = menu.filter(m => k !== 'buffet' && !num(m.qty)); if (noQty.length) add('menu', 'No quantity', [...new Set(noQty.map(name))].join(', ') + '.');
@@ -1294,7 +1307,7 @@ function kitchenSheetHtml(D) {
   [...new Set(dup)].forEach(n => add('menu', 'On the list 2 times', `${n}. Ask if it is a mistake.`));
   const noRec = [...new Set(menu.filter(m => !m.pack_id && ['none', 'typed'].includes(KL[m.id]?.recipe_status)).map(name))];
   if (noRec.length) add('menu', 'No recipe yet', `${noRec.join(', ')}. Ask the head chef for the amounts.`);
-  if (D.same.length) add('other', 'Also this day', `${D.same.map(x => x.ref).join(', ')}. See the Production sheet.`);
+  if (D.same.length) add('other', 'Also this day', `${D.same.length} other order${D.same.length === 1 ? '' : 's'}. See the Production sheet.`);
   rem.sort((a, b) => G[a.grp] - G[b.grp]);
   // ---- times: the leave time stands out ----
   const times = !plan ? [] : out ? [['Food ready', plan.load], ['Leave', plan.leave, true], ...(k === 'buffet' ? [['Arrive', plan.arrive]] : []), [k === 'buffet' ? 'Serve' : 'Hand over', plan.serve]]
@@ -1315,15 +1328,18 @@ function kitchenSheetHtml(D) {
   const noR = m => !m.pack_id && ['none', 'typed'].includes(KL[m.id]?.recipe_status);
   const cnt = { dishes: menu.length, borrow: menu.filter(isBorrow).length, norec: menu.filter(noR).length, notes: menu.filter(m => m.note).length, twice: menu.filter(m => twice.has(keyOf(m))).length };
   const summary = [[`${cnt.dishes} dish${cnt.dishes === 1 ? '' : 'es'}`, ''], cnt.borrow && [`${cnt.borrow} to borrow`, 'bw'], cnt.norec && [`${cnt.norec} without recipe`, 'nr'], cnt.notes && [`${cnt.notes} with notes`, 'nt'], cnt.twice && [`${cnt.twice} listed twice`, 'nr']].filter(Boolean);
-  const courses = COURSES.concat(['Other']).map(c => [c, sortMenu(menu.filter(m => c === 'Other' ? !COURSES.includes(m.course) : m.course === c))]).filter(([, l]) => l.length);
+  const crs = m => { const dc = m.dish_id && S.dishById[m.dish_id]?.course; return m.course === 'Main' && dc && COURSES.includes(dc) ? dc : m.course; };
+  const courses = COURSES.concat(['Other']).map(c => [c, sortMenu(menu.filter(m => c === 'Other' ? !COURSES.includes(crs(m)) : crs(m) === c))]).filter(([, l]) => l.length);
   const cols = showQty ? 6 : 5;
   const reqRows = (req || []).slice().sort((a, b) => num(b.to_buy) - num(a.to_buy) || a.item.localeCompare(b.item));
   const logo = S.logoData || new URL('../assets/logo.png', location.href).href;
-  const kindTxt = k === 'buffet' ? 'Buffet' : k === 'tasting' ? 'Food tasting' : (k === 'packs' ? 'Food packs' : 'Food trays') + ' · ' + fulfil;
+  const kindTxt = k === 'buffet' ? 'Buffet' : k === 'tasting' ? 'Food tasting' : k === 'packs' ? 'Food packs' : 'Food trays';
+  const realVenue = ev.venue && !/^(pick[- ]?up|delivery|kitchen)$/i.test(ev.venue.trim()) ? ev.venue : '';
+  const placeLab = out ? (k === 'buffet' ? 'Venue' : 'Delivery to') : 'Pick-up', placeTxt = realVenue || (out ? 'Not set' : 'At the kitchen');
   return `<div class="page">
 <header><img src="${logo}" alt="Romualdo's"><div class="hd"><div class="tag">Internal · Not for the client</div><div class="kt">Kitchen Sheet</div><h1>${esc(who)}</h1></div>
 <div class="meta">Ref. ${esc(ev.ref)}<br><span class="status">${esc(EVENT_STATUS[ev.status] || ev.status)}</span></div></header>
-<div class="hero"><div><span>Date</span><b>${esc(fmtLong(ev.event_date).replace(/, \d{4}$/, ''))}</b></div><div><span>${k === 'buffet' ? 'Guests' : 'Order'}</span><b>${k === 'buffet' ? (ev.pax ? ev.pax + ' pax' : 'Not set') : esc(kindTxt)}</b></div><div><span>${out ? 'Venue' : 'Pick-up'}</span><b class="sm">${esc(ev.venue || (out ? 'Not set' : 'Kitchen'))}</b></div></div>
+<div class="hero"><div><span>Date</span><b>${esc(fmtLong(ev.event_date).replace(/, \d{4}$/, ''))}</b></div><div><span>${k === 'buffet' ? 'Guests' : 'Order'}</span><b>${k === 'buffet' ? (ev.pax ? ev.pax + ' pax' : 'Not set') : esc(kindTxt)}</b></div><div><span>${placeLab}</span><b class="sm">${esc(placeTxt)}</b></div></div>
 ${times.length ? `<div class="times">${times.map(([l, t, hi]) => `<div class="${hi ? 'hi' : ''}"><span>${esc(l)}</span><b>${t ? clk(t) : '—'}</b></div>`).join('')}</div>` : ''}
 <section><h2>What to cook<small>Tick when done</small></h2>
 <div class="sum">${summary.map(([t, c]) => `<span class="${c}">${esc(t)}</span>`).join('')}</div>
@@ -1342,7 +1358,7 @@ function kitchenDoc(title, sheets) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,500&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
-@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}
+@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 :root{--ink:#14213F;--txt:#1F2433;--lab:#4A5265;--acc:#8A5A00;--rule:#9C9479;--wine:#631B1C}
 body{font-family:Montserrat,Arial,sans-serif;color:var(--txt);font-size:9.6pt;line-height:1.42;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#ECE8DA}
 h1,h2,.who,.hero b,.times b,.items .d{font-family:'Playfair Display',Georgia,serif}
@@ -8974,7 +8990,7 @@ ACT.soaPdf = async el => {
     w.document.open(); w.document.write(soaHtml(ev, B, set || {})); w.document.close();
   } catch (e) { w.close(); throw e; }
 };
-const SOA_CSS = `@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}
+const SOA_CSS = `@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 :root{--ink:#14213F;--navy:#1A2C54;--txt:#1F2433;--lab:#4A5265;--acc:#8A5A00;--gold:#E89908;--rule:#B9B197;--wine:#631B1C;--cream:#F6F2E4}
 body{font-family:Montserrat,Arial,sans-serif;color:var(--txt);font-size:9.4pt;line-height:1.42;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#ECE8DA}
 h1,.who,.big{font-family:'Playfair Display',Georgia,serif}
