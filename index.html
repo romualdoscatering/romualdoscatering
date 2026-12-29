@@ -1024,7 +1024,7 @@ function formulaHeld(tier,cat,dish){const f=formulaRate(cat,dish),r=baseRate(tie
    and the recipe formula, unless the formula is held back as suspicious. */
 /* Owner-approved dish prices (Dec 2026) while their recipe cards are being re-checked with the chefs.
    A price set on Menu items replaces these. */
-const SET_DISH_PRICES={"standard|pork|Lumpia Shanghai":55,"premium|soup|Shiitake Mushroom Soup":85,"premium|appetizer|Caesar Salad":110,"premium|pasta|Signature Baked Lasagna":120,"standard|appetizer|Fried Lumpia Ubod with Garlic Sauce":75,"standard|chicken|Chicken Afritada":90,"standard|dessert|Mango Tapioca":60};
+const SET_DISH_PRICES={"standard|pork|Lumpia Shanghai":55,"premium|soup|Shiitake Mushroom Soup":100,"premium|appetizer|Caesar Salad":120,"premium|pasta|Signature Baked Lasagna":120,"standard|appetizer|Fried Lumpia Ubod with Garlic Sauce":85,"standard|chicken|Chicken Afritada":95,"standard|dessert|Mango Tapioca":70,"premium|dessert|Buko Pandan Salad":75};
 /* Expected price per head for each dish on the Dec 6 menu (by ingredients and effort), used until its recipe is encoded.
    A recipe price higher than this still wins (unless held back as a likely mistake). */
 const EXPECTED_DISH_PRICES={"standard|soup|Cream of Mushroom": 55, "standard|soup|Cream of Corn": 50, "standard|soup|Egg Drop Soup": 55, "standard|soup|Chicken Mami": 65, "standard|soup|Hinalang": 75, "standard|soup|Pochero (Pork/Beef)": 85, "standard|soup|Pares Station (with chili oil, fried garlic, spring onions, boiled eggs)": 120, "standard|appetizer|Tea Sandwiches/Mini Sandwiches": 50, "standard|appetizer|Fried Lumpia Ubod with Garlic Sauce": 75, "standard|appetizer|Assorted Finger Food (Cheese Stick, Dynamite, Kwek-Kwek, etc.)": 60, "standard|appetizer|Tofu & Pork Ears": 55, "standard|appetizer|Garden Salad (your choice of dressing)": 55, "standard|chicken|Sweet & Tangy Chicken": 80, "standard|chicken|Chicken Curry": 85, "standard|chicken|Chicken Pastel": 95, "standard|chicken|Chicken Afritada": 85, "standard|chicken|Chopped Pinoy BBQ": 85, "standard|chicken|Chicken Lumpia Shanghai": 80, "standard|pork|Embutido": 80, "standard|pork|Lumpia Shanghai": 55, "standard|pork|Pork Binagoongan": 85, "standard|pork|Pork Picadillo": 75, "standard|pork|Adobo": 80, "standard|pork|Hamonado": 90, "standard|beef|Pinoy-Style Caldereta": 110, "standard|beef|Kare-Kare Karinderya-Style": 120, "standard|beef|Beef with Stir-Fried Veggies": 100, "standard|beef|Beef in Mushroom Sauce": 105, "standard|fish|Fish Fillet with Tartar Sauce (Cream Dory)": 85, "standard|fish|Fish Fillet with Lemon Butter (Cream Dory)": 85, "standard|fish|Sweet & Sour Fish (Cream Dory)": 85, "standard|veg|Cabbage and Carrot Slaw": 40, "standard|veg|Creamy Cucumber": 45, "standard|veg|Buttered Veggies": 45, "standard|veg|Chopsuey": 55, "standard|veg|Buttered Veggies with Bean Sprouts": 45, "standard|veg|Pinakbet": 60, "standard|pasta|Macaroni with Red Sauce": 55, "standard|pasta|Filipino Spaghetti": 60, "standard|pasta|Aglio Olio": 60, "standard|pasta|Bam-I (Chicken or Pork)": 65, "standard|pasta|Silky Sotanghon": 65, "standard|pasta|Pancit Canton": 60, "standard|pasta|Bihon Guisado": 55, "standard|pasta|Palabok": 70, "standard|dessert|Mango Tapioca": 55, "standard|dessert|Buko Gulaman": 40, "standard|dessert|Cathedral Window Jelly": 45, "standard|dessert|Mini Classic Turon": 45, "standard|dessert|Maja Blanca with Caramel": 45, "standard|dessert|Classic Brownies": 50, "standard|dessert|Banana Cupcakes": 45, "standard|dessert|Fruit Salad": 50, "standard|dessert|Caramel Bars": 50, "standard|dessert|Cheese Bars": 50, "premium|soup|Molo Soup": 75, "premium|soup|Native Chicken Tinola": 110, "premium|soup|Shiitake Mushroom Soup": 85, "premium|soup|Potato Leek Soup": 75, "premium|soup|Pumpkin Soup": 70, "premium|soup|Bulalo": 160, "premium|soup|Cream of Asparagus Soup": 85, "premium|soup|Kimchi Sinigang sa Watermelon": 150, "premium|appetizer|Baked Eggplant Roll": 70, "premium|appetizer|Larry's Bacon-Wrapped Hotdogs": 75, "premium|appetizer|Kinilaw na Malasugue": 120, "premium|appetizer|Pomelo't Dilis Salad": 80, "premium|appetizer|Bacon & Potato Salad": 80, "premium|appetizer|Signature Chicken Macaroni Salad": 70, "premium|appetizer|Fresh Lumpia": 75, "premium|appetizer|Fried Lumpia": 65, "premium|appetizer|Hot Shrimp Salad": 110, "premium|appetizer|Caesar Salad": 110, "premium|appetizer|Roasted Grape and Apple Salad": 95, "premium|appetizer|Chopped Asian Salad": 85, "premium|appetizer|Roasted Chicken with Mixed Greens and Vinaigrette": 100, "premium|chicken|Boneless Chicken Steak with Garlic Gravy": 110, "premium|chicken|Chicken Cordon Bleu with Pepper Gravy": 130, "premium|chicken|Baked Garlic & Rosemary Chicken": 135, "premium|chicken|Assorted Chicken Wings (your flavor of choice)": 120, "premium|chicken|Chicken Parmigiana": 125, "premium|chicken|Chicken Teriyaki (Slices or Skewers)": 115, "premium|chicken|Chicken Inasal (Chopped or Skewers)": 110, "premium|chicken|Pandan Chicken": 115, "premium|chicken|Hainanese Chicken": 120, "premium|pork|Menudo Overload": 115, "premium|pork|Humba Binisaya (slow-cooked)": 130, "premium|pork|Triple Chili Bicol Express": 120, "premium|pork|Crispy Roast Pork": 145, "premium|pork|Baby Back Ribs with Homemade BBQ Apple Sauce": 170, "premium|pork|Crispy Pork Kare-Kare": 150, "premium|pork|Grilled Pork Belly": 135, "premium|pork|Pork Pata Kare-Kare": 165, "premium|beef|Bistek Tagalog": 140, "premium|beef|Beef Mechado": 140, "premium|beef|Salisbury Steak": 135, "premium|beef|Beef with Brocolli": 140, "premium|beef|3-Cheese Caldereta": 175, "premium|beef|Lengua in Mushroom Sauce": 190, "premium|beef|Callos": 165, "premium|beef|Roast Beef": 195, "premium|beef|Mongolian Beef": 150, "premium|beef|Oxtail, Tripe, & Beef Kare-Kare": 215, "premium|beef|Ossobuco Milanese": 165, "premium|beef|Beef Stew Red Wine": 160, "premium|beef|Beef Rendang": 165, "premium|beef|Beef Salpicao": 175, "premium|fish|Tuna Bicol Express": 130, "premium|fish|Garlic Butter Shrimp": 165, "premium|fish|Bangus Sisig": 115, "premium|fish|Fish Fillet Sweet and Sour (Tuna or Malasugue)": 130, "premium|fish|Garlic Tuna Steak": 145, "premium|fish|Ebi Tempura": 170, "premium|fish|Seafood Curry": 160, "premium|fish|Rellenong Bangus": 140, "premium|fish|Signature Baked Salmon": 220, "premium|veg|Roasted Veggies": 65, "premium|veg|Laing with Crabmeat and Aligue": 110, "premium|veg|Garlic Bokchoy": 55, "premium|veg|Seafood Chopsuey with Quail Egg": 90, "premium|pasta|Beef Stroganoff": 150, "premium|pasta|Seafood Bam-i": 95, "premium|pasta|Signature Baked Lasagna": 120, "premium|pasta|Chicken Fettuccine in White Sauce": 90, "premium|pasta|Baked Macaroni": 85, "premium|pasta|Tuna, Tomato, and Olive Pasta": 95, "premium|pasta|Spaghetti Bolognese": 90, "premium|pasta|Pesto Pasta with Grilled Chicken": 110, "premium|pasta|Romualdo's Baked Spaghetti": 95, "premium|dessert|Raisin Walnut Cookies": 55, "premium|dessert|Fresh Fruits in Cups": 60, "premium|dessert|Buko Pandan Salad": 65, "premium|dessert|Tiramisu in Cups": 95, "premium|dessert|Mango Float": 75, "premium|dessert|Mango Lychee Tapioca": 75, "premium|dessert|Mango Panna Cotta": 80, "premium|dessert|Leche Flan": 70, "premium|dessert|Banana Walnut Cupcakes": 60, "premium|dessert|Lemon or Chocolate Cupcakes": 60, "premium|dessert|Food for The Gods": 65, "premium|dessert|Dark Choco Fudge Brownies": 70, "premium|dessert|Pistachio Sans Rival Cake": 110};
@@ -1040,7 +1040,11 @@ function b64e(str){const b=new TextEncoder().encode(str);let s="";b.forEach(x=>s
 function b64d(str){const s=atob(str);const b=new Uint8Array(s.length);for(let i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return new TextDecoder().decode(b)}
 
 /* ============ ESTIMATES ============ */
-function pkgEstimate(p){return {perHead:p.price,total:p.price*paxVal()}}
+/* Premium-list dishes that cost much more than the rest: a small add-on per head when picked in a package (Dec 29, 2026). */
+const PKG_ADDON={"beef|Oxtail, Tripe, & Beef Kare-Kare":40,"beef|Roast Beef":40,"fish|Signature Baked Salmon":40,"pork|Baby Back Ribs with Homemade BBQ Apple Sauce":40,"soup|Bulalo":40};
+function pkgAddon(p,k){return p.list==="premium"?(PKG_ADDON[k]||0):0}
+function pkgAddons(p){return state.chefPick?0:p.slots.reduce((a,s)=>a+(state.pkgSel[s.id]||[]).slice(0,s.n).reduce((b,k)=>b+pkgAddon(p,k),0),0)}
+function pkgEstimate(p){const add=pkgAddons(p),ph=p.price+add;return {perHead:ph,addons:add,total:ph*paxVal()}}
 function customItems(){
   const items=[];
   for(const key of state.custom){const [tier,cat,dish]=key.split("|");items.push({tier,cat,dish,perHead:dishRate(tier,cat,dish)})}
@@ -1050,11 +1054,13 @@ function customItems(){
 function customEstimate(){
   const items=customItems();const dishes=items.reduce((s,i)=>s+i.perHead,0);
   const base=Number(state.rates.base)||0;const raw=items.length?base+dishes:0;
-  const floor=customMinPerHead(),pax=paxVal(),perHead=items.length?Math.max(raw,floor):0;
-  const minTotal=floor*customMinPax(),food=items.length?Math.max(perHead*pax,minTotal):0;
-  const waiters=items.length&&waiterFee()>0?Math.ceil(pax/guestsPerWaiter()):0,service=waiters*waiterFee(),total=food+service;
+  /* The minimum per head is all in: food and service together (owner, Dec 2026). */
+  const floor=customMinPerHead(),pax=paxVal(),minTotal=floor*customMinPax();
+  const waiters=items.length&&waiterFee()>0?Math.ceil(pax/guestsPerWaiter()):0,service=waiters*waiterFee();
+  const sub=items.length?raw*pax+service:0,total=items.length?Math.max(sub,floor*pax,minTotal):0;
+  const food=total-service,perHead=items.length&&pax?Math.round(food/pax):0;
   const finalPerHead=items.length&&pax?Math.round(total/pax):0;
-  return {items,base,dishes,raw,perHead,food,waiters,service,total,finalPerHead,floor,minTotal,lifted:items.length>0&&raw<floor};
+  return {items,base,dishes,raw,perHead,food,waiters,service,total,finalPerHead,floor,minTotal,lifted:items.length>0&&total>sub};
 }
 function closestPackageHint(perHead){
   const cheaper=PACKAGES.filter(p=>p.price<=perHead).pop();
@@ -1326,7 +1332,7 @@ function paxBox(){
     <label for="pax">Number of guests</label>
     <div class="row"><input id="pax" type="number" min="${mp}" step="1" value="${esc(state.pax)}" inputmode="numeric"><span>pax</span></div>
     <div class="q">${(state.view==="custom"?[30,50,75,100,150,200]:[50,75,100,150,200,300]).map(n=>`<button data-pax="${n}">${n}</button>`).join("")}</div>
-    <small>Minimum of ${mp} guests${state.view==="custom"&&customMinPerHead()>0?` and ${peso(customMinPerHead())}/head (${peso(customMinPerHead()*mp)} minimum)`:""}. Estimates update as you type.</small>
+    <small>Minimum of ${mp} guests${state.view==="custom"&&customMinPerHead()>0?` and ${peso(customMinPerHead())}/head all in (${peso(customMinPerHead()*mp)} minimum)`:""}. Estimates update as you type.</small>
   </div>`;
 }
 
@@ -1365,7 +1371,7 @@ function viewPackages(){
 function slotOptions(p,slot){
   const chosen=state.pkgSel[slot.id]||[];
   return slot.cats.map(cat=>`${slot.cats.length>1?`<div class="sub">${esc(COURSES[cat])}</div>`:""}
-    <div class="chips">${MENU[p.list][cat].map(d=>{const k=cat+"|"+d;return `<button class="chip" data-slot="${slot.id}" data-k="${esc(k)}" aria-pressed="${chosen.includes(k)}">${dn(d)}</button>`}).join("")}</div>`).join("");
+    <div class="chips">${MENU[p.list][cat].map(d=>{const k=cat+"|"+d;const ad=pkgAddon(p,k);return `<button class="chip" data-slot="${slot.id}" data-k="${esc(k)}" aria-pressed="${chosen.includes(k)}">${dn(d)}${ad?` <small style="opacity:.75">+${peso(ad)}/head</small>`:""}</button>`}).join("")}</div>`).join("");
 }
 function pkgSelCount(p){return p.slots.reduce((a,s)=>a+Math.min(s.n,(state.pkgSel[s.id]||[]).length),0)}
 function pkgTotalDishes(p){return p.slots.reduce((a,s)=>a+s.n,0)}
@@ -1403,6 +1409,7 @@ function pkgSummary(p){
     <h3>Your estimate</h3>
     <div class="line"><span>Package</span><span>${p.name}</span></div>
     <div class="line"><span>Price per head</span><span>${peso(p.price)}</span></div>
+    ${e.addons?`<div class="line"><span>Premium dish add-ons</span><span>+${peso(e.addons)}/head</span></div><div class="line" style="font-weight:700"><span>Per head with add-ons</span><span>${peso(e.perHead)}</span></div>`:""}
     <div class="line"><span>Guests</span><span>${paxVal()} pax</span></div>
     <div class="line"><span>Dishes chosen</span><span>${state.chefPick?"Chef's choice":pkgSelCount(p)+" / "+pkgTotalDishes(p)}</span></div>
     ${list}
@@ -1462,7 +1469,7 @@ function customSummary(){
     <div class="total">
       <div class="line"><span>Rice & softdrinks</span><span>${e.items.length?peso(e.base):"—"}/head</span></div>
       <div class="line"><span>Your dishes</span><span>${peso(e.dishes)}/head</span></div>
-      ${e.lifted?`<div class="line"><span>Dishes subtotal</span><span>${peso(e.raw)}/head</span></div><div class="line" style="color:var(--custard)"><span>Minimum per head</span><span>${peso(e.floor)}</span></div>`:""}
+      ${e.lifted?`<div class="line"><span>Dishes subtotal</span><span>${peso(e.raw)}/head</span></div><div class="line" style="color:var(--custard)"><span>Minimum per head, all in</span><span>${peso(e.floor)}</span></div>`:""}
       ${e.service?`<div class="line"><span>Food per head</span><span>${peso(e.perHead)}</span></div>
       <div class="line svc"><span>Service team<small>${e.waiters} waiter${e.waiters>1?"s":""} · 1 per ${guestsPerWaiter()} guests</small></span><span>${peso(e.service)}<small>≈ ${peso(Math.round(e.service/paxVal()))}/head</small></span></div>
       <div class="line"><span><b>Estimated per head</b><small>food &amp; service, all in</small></span><span><b>${peso(e.finalPerHead)}</b></span></div>`:`<div class="line"><span><b>Estimated per head</b></span><span><b>${peso(e.perHead)}</b></span></div>`}
@@ -1470,7 +1477,7 @@ function customSummary(){
       ${e.service?`<p class="svc-note">Our uniformed waiters set up, serve your guests and clear — so you can simply enjoy your event.</p>`:""}
     </div>
     ${hint?`<p style="font-size:12.5px;margin:8px 0 0;color:var(--custard)">${esc(hint)}</p>`:""}
-    ${e.floor>0?`<p style="font-size:12.5px;margin:8px 0 0;color:${e.lifted?"var(--custard)":"inherit"};opacity:${e.lifted?1:.8}">Custom menus start at ${customMinPax()} guests and ${peso(e.floor)}/head (minimum ${peso(e.minTotal)}).${e.lifted?" Your dishes come to less, so the minimum applies. Add more dishes at no extra cost up to "+peso(e.floor)+"/head.":""}</p>`:""}
+    ${e.floor>0?`<p style="font-size:12.5px;margin:8px 0 0;color:${e.lifted?"var(--custard)":"inherit"};opacity:${e.lifted?1:.8}">Custom menus start at ${customMinPax()} guests and ${peso(e.floor)}/head, food and service included (minimum ${peso(e.minTotal)}).${e.lifted?" Your dishes and service come to less, so the minimum applies. You can add more dishes at no extra cost until it passes "+peso(e.floor)+"/head.":""}</p>`:""}
     ${e.items.some(i=>i.tier==="request")?`<p style="font-size:12.5px;margin:8px 0 0;color:var(--custard)">Special requests are estimated at the Standard rate for their course; our chef confirms the final price in your quotation.</p>`:""}
     <div class="disclaim">This is an <b>estimate only</b>, not a final quotation. Custom menus are priced per dish and confirmed by our team after review.</div>
   </div>`;
@@ -3243,7 +3250,7 @@ function buildInquiry(){
   if(state.view==="choose"){
     const p=PACKAGES.find(x=>x.id===state.pkg);
     const items=state.chefPick?[]:p.slots.flatMap(s=>(state.pkgSel[s.id]||[]).map(k=>{const [cat,dish]=k.split("|");return {cat,dish,tier:p.list,slot:s.label}}));
-    return {...base,plan:{kind:"package",packageId:p.id,packageName:p.name[0]+p.name.slice(1).toLowerCase(),pricePerHead:p.price,chefPick:state.chefPick},items,estimate:pkgEstimate(p)};
+    return {...base,plan:{kind:"package",packageId:p.id,packageName:p.name[0]+p.name.slice(1).toLowerCase(),pricePerHead:p.price,addonsPerHead:pkgEstimate(p).addons,chefPick:state.chefPick},items,estimate:pkgEstimate(p)};
   }
   const e=customEstimate();
   return {...base,plan:{kind:"custom",basePerHead:e.base,chefPick:false,waiters:e.waiters,serviceFee:e.service,foodPerHead:e.perHead},items:e.items.map(i=>({cat:i.cat,dish:i.dish,tier:i.tier,perHead:i.perHead})),estimate:{perHead:e.finalPerHead||e.perHead,total:e.total}};
