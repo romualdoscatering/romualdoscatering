@@ -7781,11 +7781,13 @@ async function teamCa() {
     return { n, next: days[0], last: days[n - 1], lastAmt: Math.round((bal - per * (n - 1)) * 100) / 100 }; };
   const limitCard = L.no_rate ? `<section class="card"><p>Your pay rate is not set yet, so a cash advance can't be worked out. Ask HR.</p></section>`
     : `<section class="card ca-lim"><div class="ca-big"><span>You can ask for up to</span><b>${peso(L.limit)}</b><small>right now</small></div>
-      <div class="ca-how"><div><span>Days worked this cut-off (${esc(caShort(L.cutoff_start))} to today)</span><b>${L.days}</b></div>
+      <div class="ca-how">${L.prev_start && !L.prev_paid ? `<div><span>Days worked last cut-off (${esc(caShort(L.prev_start))} to ${esc(caShort(L.prev_end))}), not paid out yet</span><b>${L.prev_days}</b></div>` : ''}
+        <div><span>Days worked this cut-off (${esc(caShort(L.cutoff_start))} to today)</span><b>${L.cur_days ?? L.days}</b></div>
         <div><span>Earned so far (${L.days} × ${peso(L.rate)})</span><b>${peso(L.earned)}</b></div>
         <div><span>${num(L.pct)}% of that</span><b>${peso(num(L.earned) * num(L.pct) / 100)}</b></div>
+        ${num(L.limit) < num(L.earned) * num(L.pct) / 100 - num(L.due_this_cutoff) ? `<div><span>Rounded down to the nearest ₱50</span><b>${peso(L.limit)}</b></div>` : ''}
         ${num(L.due_this_cutoff) ? `<div><span>Less cash advance already deducted this cut-off</span><b>−${peso(L.due_this_cutoff)}</b></div>` : ''}</div>
-      <p class="small mut">The limit grows with every day you work in this cut-off and starts again each cut-off. Need more? Talk to the owner.</p></section>`;
+      <p class="small mut">The limit counts the days you worked last cut-off until that pay is released, plus every day you work in this cut-off. Need more? Talk to the owner.</p></section>`;
   return `${back}<h1>Cash advance</h1>
     ${open.length ? `<section class="card"><h2>What I still owe: ${peso(open.reduce((t, a) => t + num(a.balance), 0))}</h2><div class="list">${open.map(a => { const x = sched(a);
       return `<div class="li"><div class="li-main"><b>${peso(a.balance)} left of ${peso(a.amount)}</b><span class="mut small">${esc(a.purpose || '')} · released ${esc(fmtD(a.released_on))}</span>
