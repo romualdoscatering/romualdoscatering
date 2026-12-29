@@ -136,10 +136,28 @@ header{padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,e
 #board .pg i{font-style:normal;padding:6px 10px;border-radius:8px;background:var(--blue);color:var(--ink);font-size:14px;text-decoration:none}
 #board li.w .pg i{background:#231500;color:#fff}
 #board li.none{background:none;padding:2px 0;color:var(--soft)}
+#bDraft li{padding:0;background:none}
+#bDraft button{display:grid;grid-template-columns:1fr auto;gap:2px 12px;width:100%;min-height:56px;padding:10px 12px 11px;border-radius:10px;background:var(--custard);color:#1a2442;text-align:left;font-size:15px}
+#bDraft button:hover{background:#fff}
+#board #bDraft b{display:inline;font-size:16px;color:#1a2442}
+#bDraft span{font-size:14px;color:#4a5474}#bDraft .p{font-size:15px;font-weight:600;color:#1a2442}#bDraft .o{align-self:end;color:#631b1c;font-weight:600}
+#draft{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0;border:0;border-radius:16px;background:var(--custard);color:#1a2442;overflow:hidden}
+#draft[open]{display:flex;flex-direction:column}
+#draft::backdrop{background:rgba(10,17,36,.72)}
+#draft>div{overflow-y:auto;padding:20px 20px 16px;overscroll-behavior:contain}
+#draft h2{font-size:26px;padding-right:48px}#draft .m{color:#4a5474;margin:3px 0 14px}
+#draft h3{font:600 15px/1.3 Figtree,sans-serif;margin:0 0 6px;color:#631b1c}
+#draft ul{margin:0 0 16px;padding-left:20px;display:grid;gap:4px}
+#dBody{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:14px 16px;border-radius:10px;background:#fff;user-select:text;-webkit-user-select:text}
+#draft footer{padding:12px 20px calc(14px + env(safe-area-inset-bottom));border-top:1px solid #d8d2b0;display:grid;gap:8px;font-size:14px;color:#4a5474}
+#dCopy{min-height:48px;border-radius:10px;background:var(--navy);color:#fff;font-weight:600;font-size:16px}#dCopy:hover{background:var(--blue)}
+#dX{position:absolute;right:8px;top:8px;width:44px;height:44px;font-size:24px}
+#draft :focus-visible{outline:3px solid #b86a00;outline-offset:2px}
 #board li b.n{margin-top:4px;font-weight:400;overflow-wrap:anywhere}
 </style>
 <section id="board" aria-label="Board">
   <div id="day" hidden><h2>Today at Romualdo's</h2><ul id="bDay"></ul><p id="bNext"></p><p id="bFresh"></p></div>
+  <div id="drafts" hidden><h2>Drafts to approve</h2><ul id="bDraft"></ul></div>
   <h2>Waiting for you</h2><ul id="bWait"></ul><button id="more" hidden></button>
   <h2>In progress</h2><ul id="bWork"></ul>
   <div id="feed" hidden><h2>Latest in the staff app</h2><ul id="bFeed"></ul></div>
@@ -162,6 +180,8 @@ header{padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,e
 </style>
 <nav id="team" aria-label="Team"></nav>
 </div>
+<dialog id="draft" aria-labelledby="dName"><button id="dX" aria-label="Close">&times;</button><div tabindex="0"><h2 id="dName"></h2><p class="m" id="dMeta"></p><h3>Check before sending</h3><ul id="dNeed"></ul><h3>Message to the client</h3><p id="dBody"></p></div>
+<footer><button id="dCopy">Copy message</button><span>Nothing has been sent. To approve or change this draft, tell Claude in your Romualdo's project.</span></footer></dialog>
 
 <script src="three.min.js"></script>
 <script>
@@ -488,8 +508,19 @@ function today(b){$('day').hidden=!b;$('feed').hidden=!b||!b.acts;if(!b)return;c
  put($('bDay'),b.events.map(e=>{const h=e.time?e.time.split(':'):null;return`<li><b>${h?`${(+h[0]%12)||12}:${h[1]} ${+h[0]<12?'AM':'PM'}`:'No time'}</b><span>${esc(tidy(e.title))}, ${KIND[e.kind]||e.kind}${e.pax?`, ${plural(e.pax,'guest')}`:''}${/done|closed/.test(e.status)?' (done)':''}</span></li>`}).join('')||'<li class="none">No events today.</li>');
  put($('bNext'),b.days.filter(d=>d.d>b.today).map(d=>`<span><b>${dl(d.d)}:</b> ${plural(d.n,'event')}${d.trays?`, ${d.trays} of them trays`:''}</span>`).join(''));
  put($('bFeed'),b.acts.slice(0,10).map(a=>`<li class="d"><b>${SRC[a.src]}, ${ago(a.t)}</b>${esc(tidy(a.what))}${a.d?` (${dl(a.d)})`:''}</li>`).join('')||'<li class="none">Nothing in the last 24 hours.</li>')}
+/* replies the Operations bots wrote, waiting for Chef JP. Read and copy only: nothing is sent from here */
+const php=n=>'PHP '+Number(n).toLocaleString('en-US',{maximumFractionDigits:2}),hour=x=>(String(x||'').match(/^\s*\d{1,2}(:\d\d)?\s*[AP]M(\s+(delivery|pick-?up))?/i)||[''])[0].trim(),when=d=>[d.d?dl(d.d):'No date yet',hour(d.time)].filter(Boolean).join(', ');
+let dList=[];
+function drafts(b){const l=b&&Array.isArray(b.drafts)?b.drafts:[];dList=l;$('drafts').hidden=!l.length;put($('bDraft'),l.map(d=>`<li><button data-id="${Number(d.id)}"><b>${esc(d.name)}</b><span class="p">${d.total!=null?php(d.total):''}</span><span>${esc(when(d))}</span><span class="o">Read</span></button></li>`).join(''))}
+$('bDraft').onclick=e=>{const k=e.target.closest('button'),d=k&&dList.find(x=>x.id===+k.dataset.id);if(!d)return;
+ $('dName').textContent=d.name;$('dMeta').textContent=[when(d),d.total!=null?php(d.total)+(d.fee?' for the food':''):'','written '+ago(d.t)].filter(Boolean).join(' · ');
+ $('dNeed').innerHTML=[d.moved&&'Staff have already handled this booking. Check with them first.',d.fee&&'Add the delivery fee.',d.mismatch&&'The website showed a different price. Choose which one to use.',d.unverified&&'One price still needs your OK.','Make sure the kitchen can take this order.'].filter(Boolean).map(x=>`<li>${x}</li>`).join('');
+ $('dBody').textContent=d.body||'';$('dCopy').textContent='Copy message';$('draft').showModal();$('draft').children[1].scrollTop=0};
+$('dX').onclick=()=>$('draft').close();$('draft').onclick=e=>{if(e.target===$('draft'))$('draft').close()};
+$('draft').onclose=()=>{$('dBody').textContent=''};
+$('dCopy').onclick=async()=>{const x=$('dBody');try{await navigator.clipboard.writeText(x.textContent);$('dCopy').textContent='Copied'}catch(e){const r=document.createRange();r.selectNodeContents(x);const s=getSelection();s.removeAllRanges();s.addRange(r);$('dCopy').textContent='Text selected. Copy it now'}};
 const bizWait=b=>!b||!b.waiting?[]:b.waiting.map(w=>({col:'wait',agent:'manager',head:'New inquiry',text:`${w.name}: ${KIND[w.kind]||'an inquiry'}${w.d?` for ${dl(w.d)}`:''}`,note:`Came in ${ago(w.t)}. Still marked New in the staff app`})).concat(b.needs.map(n=>({col:'wait',agent:'manager',head:'Operations bot needs you',text:`${n.ref}: ${tidy(n.topic)}`,note:`${n.deadline&&Date.parse(n.deadline)<Date.now()?'Overdue. ':''}Answer it with your Operations bots`})));
-function paint(){const s=snap;if(!s)return;today(s.biz);const o=[],live=s.workers.concat(s.manager.status==='waiting'?[{role:'manager',status:'waiting',now:s.manager.now,since:0}]:[]);
+function paint(){const s=snap;if(!s)return;today(s.biz);drafts(s.biz);const o=[],live=s.workers.concat(s.manager.status==='waiting'?[{role:'manager',status:'waiting',now:s.manager.now,since:0}]:[]);
  const who=w=>w.key&&slot[w.key]&&A[slot[w.key]]?A[slot[w.key]].name:nice(w.role);
  for(const w of live)if(w.status==='waiting')o.push({agent:w.role,who:who(w),text:w.now,col:'wait',note:'Answer in Claude on your Mac'});
  o.push(...bizWait(s.biz));
@@ -535,7 +566,7 @@ function makeBiz() {
 const biz=makeBiz(),API='https://skqmlqujmjkzmiykkand.supabase.co',PUB='sb_publishable_FWjts74xJz3wuGA0bhMXfQ_5iQhckcf';
 let sb=null,office=null,officeAt=0,inside=false,busy=false,shownRev='';
 const EMPTY={manager:{on:false,status:'idle',now:''},workers:[],saves:0,board:{work:[],wait:[],next:[],done:[]}};
-const gate=(msg,form,err)=>{$('gate').hidden=false;$('gMsg').textContent=msg;$('gForm').hidden=!form;$('gErr').textContent=err||'';$('gGo').disabled=false;$('gGo').textContent='Sign in'};
+const gate=(msg,form,err)=>{if($('draft').open)$('draft').close();$('gate').hidden=false;$('gMsg').textContent=msg;$('gForm').hidden=!form;$('gErr').textContent=err||'';$('gGo').disabled=false;$('gGo').textContent='Sign in'};
 const render=()=>{biz.step();const live=Date.now()-officeAt<15e4,key=[biz.rev,officeAt,live].join();if(!inside||key===shownRev)return;shownRev=key;
  const s=JSON.parse(JSON.stringify(office||EMPTY));if(!live){s.manager=EMPTY.manager;s.workers=[]}s.biz=biz.view();apply(s);
  $('sub').textContent=live?(s.manager.on?'Live from your Mac and the staff app':'Staff app is live. Claude is not running on your Mac'):officeAt?`Staff app is live. Your Mac last checked in ${ago(new Date(officeAt).toISOString())}`:'Staff app is live. Your Mac has not checked in yet'};
