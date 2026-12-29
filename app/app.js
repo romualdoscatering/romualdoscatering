@@ -221,7 +221,24 @@ async function route() {
   window.scrollTo(0, 0);
 }
 async function refresh() { const y = scrollY; await route(); window.scrollTo(0, y); }
-window.addEventListener('hashchange', route);
+// A dish typed in the Add a dish box but never added is NOT on the order. Ask before leaving the event page,
+// so nobody walks away thinking it was saved.
+let LAST_HASH = location.hash;
+function pendingDish() { if (current !== 'c/event') return ''; const i = document.querySelector('#main form[data-form="addMenu"] [name=dish]'); return i?.value.trim() || ''; }
+window.addEventListener('hashchange', () => {
+  const t = pendingDish();
+  if (t && !confirm(`"${t}" is typed in the Add a dish box but was NOT added to this order.\n\nOK = leave without adding it\nCancel = stay, then tap Add`)) {
+    history.replaceState(null, '', LAST_HASH); document.querySelector('#main form[data-form="addMenu"] [name=dish]')?.focus(); return;
+  }
+  LAST_HASH = location.hash; route();
+});
+// Same box: show plainly that the typed dish is not added yet
+document.addEventListener('input', e => {
+  if (e.target.name !== 'dish') return; const f = e.target.closest('form[data-form="addMenu"]'); if (!f) return;
+  let w = f.parentElement.querySelector('.add-pending');
+  if (!w) { f.insertAdjacentHTML('afterend', '<p class="add-pending small bad-t">Not added yet. Tap Add to put it on the order.</p>'); w = f.parentElement.querySelector('.add-pending'); }
+  w.hidden = !e.target.value.trim();
+});
 function go(h) { if (location.hash === h) refresh(); else location.hash = h; }
 function afterRender() {
   recalcCosting(); recalcCostTab();
@@ -1177,9 +1194,17 @@ FORMS.menuNoteSave = async (f, el) => {
   el.closest('.modal')?.remove(); toast(linked ? `Saved, linked to ${linked} on the menu list` : 'Saved'); refresh();
 };
 ACT.install = () => doInstall();
+// Before deleting an event that has a twin (same client or name, same date): list the dishes only this copy has,
+// because they go with it.
+async function twinWarning(id) {
+  try { const x = await db.rpc('event_twin_extras', { p_event: id }); if (!x?.twins?.length) return '';
+    return x.extras?.length ? `\n\nWATCH OUT: ${x.twins.join(', ')} is the same client on the same date, and these dishes are only on this copy. They will be lost:\n- ${x.extras.join('\n- ')}\n\nAdd them to ${x.twins[0]} first, or use Keep this one on the Duplicates page (it moves them over).`
+      : `\n\n${x.twins.join(', ')} is the same client on the same date and already has every dish on this copy.`;
+  } catch (e) { return ''; }
+}
 ACT.delEvent = async el => {
   const what = [el.dataset.name, el.dataset.ref].filter(Boolean).join(' · ');
-  if (!confirm(`Delete this event?\n\n${what}\n\nIts menu and draft purchase requests are deleted too. This can't be undone.`)) return;
+  if (!confirm(`Delete this event?\n\n${what}\n\nIts menu and draft purchase requests are deleted too. This can't be undone.${await twinWarning(el.dataset.id)}`)) return;
   try { const ref = await db.rpc('delete_event', { p_event: el.dataset.id }); EVW.dirty = false; toast(`${ref || 'Event'} deleted`); go('#/c/events'); }
   catch (err) { toast(/delete_event|function/i.test(err.message) && /not find|exist/i.test(err.message) ? 'Deleting needs the latest database update — ask the owner to run it.' : err.message, true); }
 };
@@ -5948,12 +5973,12 @@ routes['c/duplicates'] = async () => {
 ACT.dupPv = el => { const c = el.closest('.dup-ev'); c.classList.toggle('pv-open'); el.textContent = c.classList.contains('pv-open') ? 'Hide preview' : 'Preview'; };
 ACT.evKeep = async el => {
   const drop = el.dataset.drop.split(',').filter(Boolean);
-  if (!confirm(`Keep ${el.dataset.ref} and merge the other ${drop.length > 1 ? drop.length + ' copies' : 'copy'} into it? The other copy is removed. This can't be undone from the app.`)) return;
+  if (!confirm(`Keep ${el.dataset.ref} and merge the other ${drop.length > 1 ? drop.length + ' copies' : 'copy'} into it? The other copy is removed. Any dish that is only on the other copy is moved to ${el.dataset.ref} (marked "from" its old number). This can't be undone from the app.`)) return;
   for (const d of drop) await db.rpc('event_merge', { p_drop: d, p_keep: el.dataset.keep });
   toast(`Merged into ${el.dataset.ref}`); refresh();
 };
 ACT.evDelete = async el => {
-  if (!confirm(`Delete ${el.dataset.ref}? Its menu and checklists go with it. This can't be undone from the app.`)) return;
+  if (!confirm(`Delete ${el.dataset.ref}? Its menu and checklists go with it. This can't be undone from the app.${await twinWarning(el.dataset.id)}`)) return;
   try { await db.rpc('event_delete', { p_event: el.dataset.id, p_reason: null }); toast(`${el.dataset.ref} deleted`); el.dataset.back ? refresh() : go('#/c/events'); }
   catch (err) { toast(err.message, true); }
 };
