@@ -3168,13 +3168,82 @@ routes['c/inquiries'] = async arg => {
       ${b.status === 'new' ? `<span class="bk-wait${Date.now() - new Date(b.received_at) > 6 * 36e5 ? ' late' : ''}">No reply yet · ${waited(b)}</span>` : ''}</div>
       ${chip(BK_STATUS[b.status], BK_TONE[b.status])}</a>
       ${btns ? `<div class="bk-btns"><button type="button" class="sm pri" data-act="bkSet" data-id="${b.id}" data-st="won">We got it</button><button type="button" class="sm ghost" data-act="bkSet" data-id="${b.id}" data-st="lost">Lost</button></div></div>` : ''}`;
-  return `<h1>Inquiries</h1><p class="lede">Bookings and quote requests sent from romualdos.ph. Turn one into an event to plan the menu and purchasing.</p>
+  return `<div class="row"><h1>Inquiries</h1><span class="sp"></span><button type="button" class="pdf" data-act="inqSum" data-tab="${esc(tab)}">Print summary</button></div><p class="lede">Bookings and quote requests sent from romualdos.ph. Turn one into an event to plan the menu and purchasing.</p>
    ${all.n ? `<div class="bk-rate"><div><b>${all.n}</b><span>inquiries, last 60 days</span></div><div><b>${all.w}</b><span>won</span></div><div><b>${all.l}</b><span>lost</span></div><div><b>${pct(all)}</b><span>win rate</span></div>
      <p class="small mut">${byKind.map(([k, x]) => `${esc(k)}: ${x.w} of ${x.n} won${x.open ? ` (${x.open} still open)` : ''}`).join(' · ')}. An inquiry turns Won by itself when its event is confirmed.</p></div>` : ''}
    <div class="seg">${tabs.map(([k, l]) => `<a href="#/c/inquiries/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>
    ${gone.length ? `<section class="card bk-gone"><h2>The date has passed. Did we get these?</h2><p class="small mut">Tap one so the win rate stays true.</p><div class="list">${gone.map(b => item(b, true)).join('')}</div></section>` : ''}
    ${list.length ? `<div class="list">${list.map(b => item(b)).join('')}</div>` : '<div class="empty">Nothing here.</div>'}`;
 };
+/* ================= INQUIRY SUMMARY: print or save the inquiries with their details, like the events summary ================= */
+const INQ_TABS = { open: ['Open', ['new', 'contacted', 'quoted']], won: ['Won', ['won']], closed: ['Lost / spam', ['lost', 'spam']], all: ['All', null] };
+ACT.inqSum = async el => {
+  const box = document.createElement('div'); box.className = 'modal'; let tab = el.dataset.tab || 'open', rows = [];
+  box.innerHTML = `<form class="card sum-card" data-form="none" id="inqForm"><div class="row"><h2>Inquiries summary</h2><span class="sp"></span><button type="button" class="x" data-close>✕</button></div>
+    <div class="seg">${Object.entries(INQ_TABS).map(([k, [l]]) => `<button type="button" data-inqtab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <p class="small mut">Tick the inquiries to include, then print or save as PDF. Grouped by event date. No prices.</p>
+    <div class="row" style="align-items:center;margin-top:6px"><b class="small">Inquiries</b><span class="inq-n small mut" style="margin-left:6px"></span><span class="sp"></span><button type="button" class="lnk small" data-inqall="1">Select all</button><button type="button" class="lnk small" data-inqall="0">None</button></div>
+    <div class="sum-list"><p class="small mut">Loading…</p></div>
+    <label class="inline"><input type="checkbox" name="menu" checked> Include menus picked</label>
+    <label class="inline"><input type="checkbox" name="phone"> Include mobile numbers (for follow-up calls)</label>
+    <div class="row end mt"><button type="button" class="pri" data-inqgo="1">Print / save PDF</button></div></form>`;
+  document.body.appendChild(box);
+  const f = box.querySelector('#inqForm'), listEl = box.querySelector('.sum-list');
+  const count = () => { const n = box.querySelectorAll('.inq-ck:checked').length; box.querySelector('.inq-n').textContent = rows.length ? `${n} of ${rows.length} selected` : ''; };
+  const load = async () => {
+    listEl.innerHTML = '<p class="small mut">Loading…</p>';
+    const st = INQ_TABS[tab][1];
+    rows = (await db.select('bookings', { cols: 'id,ref,website_ref,kind,status,received_at,client_name,phone,event_date,pax,event_type,source,payload', order: [['received_at', false]], limit: 300 }))
+      .filter(r => !st || st.includes(r.status));
+    listEl.innerHTML = rows.length ? inqGroups(rows).map(([d, l]) => `<div class="sum-day">${d ? esc(fmtD(d)) + (d < today() ? ' <span class="sum-tent">Date passed</span>' : '') : 'No event date yet'}</div>${l.map(b => `<label class="sum-row"><input type="checkbox" class="inq-ck" value="${b.id}" checked><span><b>${esc(b.client_name || 'No name')}</b> <span class="small mut">${esc(inqKind(b))}${b.pax ? ' · ' + esc(b.pax) + ' pax' : ''} · ${esc(BK_STATUS[b.status] || b.status)}</span></span></label>`).join('')}`).join('')
+      : '<p class="small mut">No inquiries in this list.</p>';
+    count();
+  };
+  listEl.addEventListener('change', count); load().catch(e => { listEl.innerHTML = `<p class="small bad-t">${esc(e.message)}</p>`; });
+  box.addEventListener('click', async ev => {
+    if (ev.target.closest('[data-close]') || ev.target === box) return box.remove();
+    const t = ev.target.closest('[data-inqtab]'); if (t) { tab = t.dataset.inqtab; box.querySelectorAll('[data-inqtab]').forEach(b => b.classList.toggle('on', b === t)); return load(); }
+    const all = ev.target.closest('[data-inqall]'); if (all) { box.querySelectorAll('.inq-ck').forEach(c => c.checked = all.dataset.inqall === '1'); return count(); }
+    if (!ev.target.closest('[data-inqgo]')) return;
+    const ids = new Set([...box.querySelectorAll('.inq-ck:checked')].map(c => c.value)), pick = rows.filter(b => ids.has(b.id));
+    if (!pick.length) return toast('Tick at least one inquiry.', true);
+    const w = window.open('', '_blank'); if (!w) return toast('The browser blocked the window. Allow pop-ups for romualdos.ph and try again.', true);
+    try { await loadLogo(); w.document.open(); w.document.write(inqDoc(pick, INQ_TABS[tab][0], f.menu.checked, f.phone.checked)); w.document.close(); } catch (e) { w.close(); toast(e.message, true); }
+  });
+};
+const inqKind = b => b.source === 'facebook' ? 'Facebook message' : b.source === 'instagram' ? 'Instagram message' : (BK_KIND[b.kind] || BK_KIND[b.payload?.plan?.kind] || 'Inquiry');
+function inqGroups(rows) {
+  const by = {}; rows.forEach(b => (by[b.event_date || b.payload?.event?.date || ''] ||= []).push(b));
+  return Object.entries(by).sort(([a], [b]) => !a ? 1 : !b ? -1 : a.localeCompare(b));
+}
+function inqDoc(rows, label, withMenu, withPhone) {
+  const css = (sumDoc([], today(), today(), false, '').match(/<style>[\s\S]*?<\/style>/) || [''])[0];
+  const logo = S.logoData || new URL('../assets/logo.png', location.href).href, open = s => ['new', 'contacted', 'quoted'].includes(s);
+  const waited = b => { const h = Math.floor((Date.now() - new Date(b.received_at)) / 36e5); return h < 48 ? `${h} h` : `${Math.floor(h / 24)} days`; };
+  let n = 0;
+  const card = b => {
+    const p = b.payload || {}, c = p.customer || {}, ev = p.event || {}, pl = p.plan || {}, k = p.corp || {}, items = (p.items || []).filter(i => i.dish);
+    const date = b.event_date || ev.date, pax = b.pax || ev.pax, tray = pl.kind === 'tray' || b.kind === 'tray';
+    const byC = {}; items.forEach(i => (byC[COURSE_OF[i.cat] || i.cat || (tray ? 'Trays' : 'Menu')] ||= []).push(i));
+    const facts = [date ? `<span>${esc(fmtD(date))}${ev.time ? ' · ' + esc(fmtClock(ev.time)) : ''}</span>` : '<span>No date yet</span>', pax ? `<span><b>${esc(pax)}</b> pax</span>` : '',
+      ev.venue && normName(ev.venue) !== normName(pl.fulfil) ? `<span>${esc(ev.venue)}</span>` : '', pl.kind === 'package' && pl.packageName ? `<span>${esc(pl.packageName)} package</span>` : '', pl.fulfil ? `<span>${esc(pl.fulfil)}</span>` : '',
+      k.company ? `<span>${esc([k.company, k.position].filter(Boolean).join(' · '))}</span>` : '', withPhone && (c.phone || b.phone) ? `<span>${esc(c.phone || b.phone)}</span>` : ''].filter(Boolean).join('');
+    const menu = !withMenu ? '' : items.length ? `<div class="menu">${Object.entries(byC).map(([cat, l]) => `<div><i>${esc(cat)}</i><span>${l.map(i => esc(i.dish) + (i.qty && tray ? ` (${esc(i.qty)} tray${num(i.qty) > 1 ? 's' : ''})` : '') + (i.tier === 'request' ? ' <em>(special request)</em>' : '')).join(', ')}</span></div>`).join('')}</div>`
+      : pl.chefPick ? '<div class="menu none">Chef to recommend the menu</div>' : '';
+    const note = noPrice(p.notes), msg = b.source !== 'website' && p.last_text ? noPrice(p.last_text) : '';
+    const follow = b.status === 'new' ? `No reply yet · waiting ${waited(b)}` : open(b.status) && p.last_in_at && p.last_in_at > (p.last_out_at || '') ? 'Customer wrote again · no reply yet' : open(b.status) && date && date < today() ? 'Date has passed · mark it won or lost' : '';
+    return `<div class="ev${open(b.status) ? ' tent' : ''}"><div class="eh"><span class="no">${++n}</span><div><div class="k">${esc(inqKind(b))}${(b.event_type || ev.type) && !/tray order/i.test(b.event_type || ev.type) ? ' · ' + esc(b.event_type || ev.type) : ''}</div><div class="c">${esc(b.client_name || c.name || 'No name')}</div></div><span class="st">${esc(BK_STATUS[b.status] || b.status)}</span></div>
+      <div class="facts">${facts}</div>${menu}
+      ${note ? `<div class="nt"><b>Note</b> ${esc(note)}</div>` : ''}${msg ? `<div class="nt"><b>Last message</b> “${esc(msg.slice(0, 220))}”</div>` : ''}
+      ${follow ? `<div class="tn">${esc(follow)}</div>` : ''}<div class="ref">${esc(b.ref || '')} · received ${esc(fmtT(b.received_at))}</div></div>`;
+  };
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inquiries - ${esc(label)} - ${esc(fmtD(today()))}</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">${css}</head><body>
+<div class="bar"><button onclick="window.print()">Save as PDF / Print</button><button class="alt" onclick="window.close()">Close</button></div>
+<div class="sheet"><header><img src="${logo}" alt="Romualdo's"><div><div class="tag">Inquiries summary · Internal</div><h1>${esc(label)} inquiries</h1><div class="cnt">${rows.length} inquir${rows.length > 1 ? 'ies' : 'y'} · printed ${esc(fmtLong(today()))}</div></div></header>
+${inqGroups(rows).map(([d, l]) => `<h2>${d ? esc(fmtLong(d)) + (d < today() ? ' <small>date passed</small>' : '') : 'No event date yet'}</h2><div class="evs${l.length < 2 ? ' one' : ''}">${l.map(card).join('')}</div>`).join('')}
+<footer>Full details, replies and quotations in the staff app · romualdos.ph/app → Inquiries</footer></div></body></html>`;
+}
 ACT.bkSet = async el => {
   try { await db.update('bookings', { status: el.dataset.st, handled_by: S.user.id }, { id: el.dataset.id }); toast(el.dataset.st === 'won' ? 'Marked won' : 'Marked lost'); refresh(); } catch (err) { toast(err.message, true); }
 };
