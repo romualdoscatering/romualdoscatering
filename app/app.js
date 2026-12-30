@@ -516,10 +516,16 @@ function boardCard(e, open) {
     </div></article>`;
 }
 routes.events = async () => {
-  clearTimeout(S.evTimer); const tick = () => { if (!location.hash.startsWith('#/events')) return; if (document.querySelector('.modal') || document.querySelector('[data-evsearch]')?.value) { S.evTimer = setTimeout(tick, 30000); return; } refresh(); };
-  S.evTimer = setTimeout(tick, 60000);   // new bookings show up within a minute
-  const t = today(), tm = addDays(t, 1);
+  clearTimeout(S.evTimer);
+  const t = today(), tm = addDays(t, 1), sig = r => JSON.stringify(r);
+  const tick = async () => { if (!location.hash.startsWith('#/events')) return;
+    if (document.hidden || document.querySelector('.modal') || document.querySelector('[data-evsearch]')?.value) { S.evTimer = setTimeout(tick, 30000); return; }
+    try { const fresh = await db.rpc('events_board', { p_from: today(), p_to: addDays(today(), BOARD_DAYS) });
+      if (sig(fresh) === S.evSig) { S.evTimer = setTimeout(tick, 60000); return; } } catch (e) { S.evTimer = setTimeout(tick, 60000); return; }
+    refresh(); };
+  S.evTimer = setTimeout(tick, 60000);   // new bookings show up within a minute; the cards redraw only when something changed
   const [all] = await Promise.all([db.rpc('events_board', { p_from: t, p_to: addDays(t, BOARD_DAYS) }), appCfg()]);
+  S.evSig = sig(all);
   const FIN = ['done', 'closed'], rows = all.filter(e => !FIN.includes(e.status)), fin = all.filter(e => FIN.includes(e.status));
   const on = d => rows.filter(e => e.event_date === d), later = rows.filter(e => e.event_date > tm);
   const lbl = d => on(d).some(e => e.kind !== 'buffet' && ['confirmed', 'in_prep'].includes(e.status)) ? `<button class="ghost sm evb-lbl" data-act="trayLabels" data-day="${d}" title="One label per tray for every confirmed order this day">Tray labels</button>` : '';
@@ -668,7 +674,7 @@ const EVS = { at: {}, idx: {}, sel: -1 };
 const evsNorm = x => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’‘]/g, "'").toLowerCase();
 async function evsIndex(src) {
   src = src || 'cat';
-  if (EVS.idx[src] && Date.now() - (EVS.at[src] || 0) < 60000) return EVS.idx[src];
+  if (EVS.idx[src] && Date.now() - (EVS.at[src] || 0) < (src === 'board' ? 60000 : 300000)) return EVS.idx[src];
   if (src === 'board') {   // the team board: upcoming events only, no client phones; menus are searchable too
     const rows = (await db.rpc('events_board', { p_from: today(), p_to: addDays(today(), BOARD_DAYS) })).filter(e => !['done', 'closed'].includes(e.status));
     EVS.idx.board = rows.map(e => ({ e, name: e.client || e.title, href: '#evb-' + e.id, dishes: (e.menu || []).map(m => m.name).filter(Boolean),
@@ -746,13 +752,13 @@ function evsFilterBoard(q) {
 document.addEventListener('input', async e => {
   const inp = e.target.closest('[data-evsearch]'); if (!inp) return;
   const src = inp.dataset.evsearch || 'cat', box = inp.parentElement.querySelector('.evs-sug');
-  if (!EVS.idx[src] || Date.now() - (EVS.at[src] || 0) > 60000) {
+  if (!EVS.idx[src] || Date.now() - (EVS.at[src] || 0) > (src === 'board' ? 60000 : 300000)) {
     if (inp.value.trim() && box) { box.innerHTML = '<div class="evs-none">Searching…</div>'; box.hidden = false; }   // slow phone data: show it is working
     try { await evsIndex(src); } catch (x) { if (box) { box.innerHTML = '<div class="evs-none">Search could not load. Check the internet, then type again.</div>'; box.hidden = false; } return; }
   }
   evsShow(inp); if (src === 'board') evsFilterBoard(inp.value);
   // nothing upcoming: load all events once so the board can show past or later ones with that client or dish
-  if (src === 'board' && !EVS.hits.length && inp.value.trim() && evsMore() && (!EVS.idx.cat || Date.now() - (EVS.at.cat || 0) > 60000)) { try { await evsIndex('cat'); evsShow(inp); } catch (x) {} }
+  if (src === 'board' && !EVS.hits.length && inp.value.trim() && evsMore() && (!EVS.idx.cat || Date.now() - (EVS.at.cat || 0) > 300000)) { try { await evsIndex('cat'); evsShow(inp); } catch (x) {} }
 });
 document.addEventListener('focusin', e => { const i = e.target.closest('[data-evsearch]'); if (i) evsIndex(i.dataset.evsearch || 'cat').catch(() => {}); });
 // Board: a suggestion scrolls to that event's card, opens its menu and flashes it
